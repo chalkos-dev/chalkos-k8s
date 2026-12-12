@@ -77,7 +77,7 @@ func TestKubernetesContainers(t *testing.T) {
 
 	startRegistry(t, prefix, network)
 
-	tag := load(t, filepath.Join(image, "oci"))
+	tag := load(t, filepath.Join(image, "stream"))
 	states := t.TempDir()
 	for _, n := range nodes {
 		state := filepath.Join(states, n.name)
