@@ -1,0 +1,23 @@
+# The cluster of TestKubernetesContainers: a control plane and a worker of the container platform's
+# image, which run as Docker containers on the test's network, 192.168.100.0/24 and fd00:100::/64,
+# at the addresses of the lab's VMs, so the lab's Kubernetes documents serve them as they are.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: k8s
+  images:
+    k8s-container: {source: {directory: images/k8s-container}}
+  # The test writes a copy of the test secrets there.
+  secrets: {file: {path: secrets.json}}
+  files: [../lab/cluster/k8s.yaml, registries.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: containers}
+spec:
+  clusterRef: {name: lab}
+  imageName: k8s-container
+  machines:
+    cp1: {address: 192.168.100.11, files: [nodes/cp1.yaml]}
+    w1: {address: 192.168.100.12, files: [nodes/w1.yaml]}

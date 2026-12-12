@@ -33,6 +33,10 @@
 - name: e2e:ha
   color: "5319e7"
   description: Runs the end-to-end check ha, which e2e leaves to the nightly run
+# The container test, which CI runs outside the end-to-end checks: e2e runs it too.
+- name: e2e:container
+  color: "5319e7"
+  description: Runs the container test, a cluster in Docker containers
 # The VM checks of nix/checks, which CI runs on a pull request with their label: vm runs them all,
 # and vm:<check> one.
 - name: vm

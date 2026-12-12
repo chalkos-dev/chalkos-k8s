@@ -1,0 +1,16 @@
+# w1's documents. A container has no disk of its own, so its SystemDisk encrypts nothing, and
+# Docker gives eth0, which the node leaves unmanaged, the addresses of the Node.
+apiVersion: storage.chalkos.dev/v1alpha1
+kind: SystemDisk
+metadata: {name: system}
+spec:
+  disk: {path: /dev/null}
+  encryption: {mode: none, fallback: none}
+---
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Node
+metadata: {name: default}
+spec:
+  type: worker
+  nodeIP:
+    addresses: [192.168.100.12, "fd00:100::12"]

@@ -67,6 +67,18 @@
         inherit pkgs;
         kubernetesReleases = releases;
       };
+      # The container test's program, image and registry: nix run .#container-test runs the newest
+      # minor's container image in Docker, outside the Nix sandbox.
+      containerTest = import ./nix/container-test.nix {
+        inherit
+          pkgs
+          lib
+          chalkos-k8s
+          kubernetesImages
+          ;
+        chalkctl = chalkos.packages.${system}.chalkctl;
+        image = images.${imageName newest "container"};
+      };
       # The kubelet of each release, built from its source, such as kubelet-1-37.
       kubelets = lib.mapAttrs' (
         minor: r:
@@ -163,6 +175,11 @@
       };
 
       apps.${system} = {
+        container-test = {
+          type = "app";
+          meta.description = "Bring a cluster of a control plane and a worker up in Docker containers and run a pod";
+          program = lib.getExe containerTest;
+        };
         # nix run .#govulncheck: chalkos's govulncheck, with the Go release chalkos's go.mod
         # names, which go.mod here follows; it checks the Go code of the working directory.
         govulncheck = chalkos.apps.${system}.govulncheck;
