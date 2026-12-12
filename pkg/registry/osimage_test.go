@@ -55,7 +55,10 @@ func TestOSImageThroughTheClusterRegistry(t *testing.T) {
 	edgeNode := reader(t, edge, "edge", "router")
 	h, contract := ocitest.Header(), ocitest.Contract()
 	contract.Metadata = []byte(`{"schemaVersion": 0, "id": "chalkos", "name": "node-metal", "platform": "metal", "rootHash": "` + h.RootHash + `", "kinds": []}`)
-	img := ocitest.Image(t, h, contract)
+	img, err := ociimage.NewManifests(t.Context(), ocitest.Image(t, h, contract))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, readers := range []bool{true, false} {
 		var o registrytest.Options
