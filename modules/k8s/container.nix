@@ -17,16 +17,4 @@ lib.mkIf (config.chalkos.platform.name == "container") {
   };
 
   chalkos.flavorFacts.container = true;
-
-  # chalkos's container platform module will take the two settings below over; they go with the
-  # bump of chalkos that brings it.
-  #
-  # Docker configures eth0, which the node leaves unmanaged, before the container starts. With no
-  # link of its own to wait for, systemd-networkd-wait-online would fail after its timeout and
-  # hold the kubelet's start back until then; k8s-prepare waits for the node's addresses itself.
-  systemd.network.wait-online.enable = false;
-
-  # containerlab runs its nodes with a writable root, where systemd-machine-id-commit tries to
-  # write the machine ID that container-init mounts from STATE, fails and leaves a failed unit.
-  systemd.suppressedSystemUnits = [ "systemd-machine-id-commit.service" ];
 }
