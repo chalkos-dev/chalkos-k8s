@@ -133,10 +133,16 @@ type kubeProxyConfiguration struct {
 	ClientConnection struct {
 		Kubeconfig string `json:"kubeconfig"`
 	} `json:"clientConnection"`
-	ClusterCIDR       string   `json:"clusterCIDR"`
-	Kind              string   `json:"kind"`
-	Mode              string   `json:"mode"`
-	NodePortAddresses []string `json:"nodePortAddresses"`
+	ClusterCIDR string `json:"clusterCIDR"`
+	// Conntrack is set on the container platform alone.
+	Conntrack         *kubeProxyConntrack `json:"conntrack,omitempty"`
+	Kind              string              `json:"kind"`
+	Mode              string              `json:"mode"`
+	NodePortAddresses []string            `json:"nodePortAddresses"`
+}
+
+type kubeProxyConntrack struct {
+	MaxPerCore int `json:"maxPerCore"`
 }
 
 func kubeProxy(c kubernetes.Cluster) ([]any, error) {
@@ -158,6 +164,19 @@ func kubeProxy(c kubernetes.Cluster) ([]any, error) {
 		NodePortAddresses: []string{"primary"},
 	}
 	proxyConfig.ClientConnection.Kubeconfig = "/var/lib/kube-proxy/kubeconfig.conf"
+	mounts := []*corev1ac.VolumeMountApplyConfiguration{
+		mount("kube-proxy", "/var/lib/kube-proxy"),
+		mount("xtables-lock", "/run/xtables.lock"),
+	}
+	volumes := []*corev1ac.VolumeApplyConfiguration{configMapVolume("kube-proxy", "kube-proxy"), xtablesLock()}
+	if c.Container {
+		// On the container platform, as on kind, nf_conntrack_max is the host kernel's, which
+		// kube-proxy leaves as it is, and the node's root holds no /lib/modules.
+		proxyConfig.Conntrack = &kubeProxyConntrack{MaxPerCore: 0}
+	} else {
+		mounts = append(mounts, mount("lib-modules", "/lib/modules").WithReadOnly(true))
+		volumes = append(volumes, hostPath("lib-modules", "/lib/modules"))
+	}
 	config, err := compact(proxyConfig)
 	if err != nil {
 		return nil, err
@@ -207,16 +226,8 @@ func kubeProxy(c kubernetes.Cluster) ([]any, error) {
 							).
 							WithEnv(fieldRef("NODE_NAME", "spec.nodeName")).
 							WithSecurityContext(corev1ac.SecurityContext().WithPrivileged(true)).
-							WithVolumeMounts(
-								mount("kube-proxy", "/var/lib/kube-proxy"),
-								mount("xtables-lock", "/run/xtables.lock"),
-								mount("lib-modules", "/lib/modules").WithReadOnly(true),
-							)).
-						WithVolumes(
-							configMapVolume("kube-proxy", "kube-proxy"),
-							xtablesLock(),
-							hostPath("lib-modules", "/lib/modules"),
-						)))),
+							WithVolumeMounts(mounts...)).
+						WithVolumes(volumes...)))),
 	}, nil
 }
 

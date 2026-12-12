@@ -67,14 +67,20 @@ type kubeletConfiguration struct {
 	ClusterDNS               []string `json:"clusterDNS"`
 	ClusterDomain            string   `json:"clusterDomain"`
 	ContainerRuntimeEndpoint string   `json:"containerRuntimeEndpoint"`
-	Kind                     string   `json:"kind"`
-	ProtectKernelDefaults    bool     `json:"protectKernelDefaults"`
-	ReadOnlyPort             int      `json:"readOnlyPort"`
-	ResolvConf               string   `json:"resolvConf"`
-	RotateCertificates       bool     `json:"rotateCertificates"`
-	ServerTLSBootstrap       bool     `json:"serverTLSBootstrap"`
-	StaticPodPath            string   `json:"staticPodPath"`
-	TLSMinVersion            string   `json:"tlsMinVersion"`
+	// EvictionHard is set on the container platform alone.
+	EvictionHard map[string]string `json:"evictionHard,omitempty"`
+	// FailSwapOn is set on the container platform alone.
+	FailSwapOn *bool `json:"failSwapOn,omitempty"`
+	// ImageGCHighThresholdPercent is set on the container platform alone.
+	ImageGCHighThresholdPercent *int   `json:"imageGCHighThresholdPercent,omitempty"`
+	Kind                        string `json:"kind"`
+	ProtectKernelDefaults       bool   `json:"protectKernelDefaults"`
+	ReadOnlyPort                int    `json:"readOnlyPort"`
+	ResolvConf                  string `json:"resolvConf"`
+	RotateCertificates          bool   `json:"rotateCertificates"`
+	ServerTLSBootstrap          bool   `json:"serverTLSBootstrap"`
+	StaticPodPath               string `json:"staticPodPath"`
+	TLSMinVersion               string `json:"tlsMinVersion"`
 }
 
 type enabled struct {
@@ -107,6 +113,16 @@ func kubeletConfig(p Paths, c kubernetes.Cluster) kubeletConfiguration {
 	config.Authentication.Webhook.Enabled = true
 	config.Authentication.X509.ClientCAFile = p.KubeletCA()
 	config.Authorization.Mode = "Webhook"
+	if c.Container {
+		// A container node runs on its host's kernel and disk, as kind's nodes do: the host's
+		// swap is the host's business, and the host's disk fills with more than the node's
+		// files, so the kubelet neither evicts pods nor collects images by the disk's usage. The
+		// kernel's tunables stay protected: the container cannot write them, so the kubelet
+		// checks them on the host and names the value it needs.
+		config.FailSwapOn = new(false)
+		config.EvictionHard = map[string]string{"imagefs.available": "0%", "nodefs.available": "0%", "nodefs.inodesFree": "0%"}
+		config.ImageGCHighThresholdPercent = new(100)
+	}
 	return config
 }
 

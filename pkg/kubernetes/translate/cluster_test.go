@@ -92,6 +92,15 @@ func TestClusterFromDefaults(t *testing.T) {
 	}
 }
 
+// A node of the container platform's image has a cluster on the container platform.
+func TestClusterOfAContainerImage(t *testing.T) {
+	img := testImage
+	img.Container = true
+	if c, err := Cluster(kubernetesSet(t, "{}", "").Documents(), img); err != nil || !c.Container {
+		t.Errorf("container = %v, %v; want true", c.Container, err)
+	}
+}
+
 func TestClusterFromSettings(t *testing.T) {
 	s := kubernetesNodeSet(t, `{ipFamilies: [ipv6, ipv4], serviceCIDRs: {ipv4: 10.100.0.0/16}, vip: {endpointRef: {name: api}}}`,
 		`kubeletExtraArgs: {v: "2"}`, flannelDoc("default", `{mtu: 1430, vxlanSourceSubnets: ["fd00:1::/64", "10.0.0.0/24"]}`))

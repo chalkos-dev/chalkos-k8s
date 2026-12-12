@@ -82,6 +82,11 @@ type Cluster struct {
 	// leading dashes; the protected flags are refused.
 	ExtraArgs map[string]map[string]string `json:"extraArgs"`
 	Images    Images                       `json:"images"`
+	// Container is whether the node runs on chalkos's container platform, as its image records:
+	// the kubelet and, on a control plane's cluster, kube-proxy leave the host's kernel-wide
+	// settings and disk alone. kube-proxy's DaemonSet follows the control plane that renders the
+	// add-ons, so a cluster's nodes are all on the container platform or none.
+	Container bool `json:"container,omitempty"`
 }
 
 // ByFamily holds a value of each address family.
