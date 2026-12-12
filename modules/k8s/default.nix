@@ -41,6 +41,7 @@ in
     ./operations.nix
     ./rotations.nix
     ./orchestration.nix
+    ./container.nix
   ];
 
   options.chalkos.k8s = {

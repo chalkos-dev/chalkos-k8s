@@ -38,15 +38,21 @@ in
     "vxlan"
   ];
   # The bridge's packets pass iptables, as kube-proxy needs; the rest are the values the kubelet's
-  # protectKernelDefaults checks, beside chalkos's kernel.panic and kernel.panic_on_oops.
-  boot.kernel.sysctl = {
-    "net.bridge.bridge-nf-call-iptables" = 1;
-    "net.bridge.bridge-nf-call-ip6tables" = 1;
-    "vm.overcommit_memory" = 1;
-    "vm.panic_on_oom" = 0;
-    "kernel.keys.root_maxkeys" = 1000000;
-    "kernel.keys.root_maxbytes" = 25000000;
-  };
+  # protectKernelDefaults checks, beside chalkos's kernel.panic and kernel.panic_on_oops. Those
+  # are kernel-wide, so on the container platform the host sets them, as
+  # docs/guides/containers.md lists them, and the image sets the network namespace's alone.
+  boot.kernel.sysctl = lib.mkMerge [
+    {
+      "net.bridge.bridge-nf-call-iptables" = 1;
+      "net.bridge.bridge-nf-call-ip6tables" = 1;
+    }
+    (lib.mkIf (config.chalkos.platform.name != "container") {
+      "vm.overcommit_memory" = 1;
+      "vm.panic_on_oom" = 0;
+      "kernel.keys.root_maxkeys" = 1000000;
+      "kernel.keys.root_maxbytes" = 25000000;
+    })
+  ];
 
   # The materials the preparation reads: every one a control plane holds, and a worker's trust and
   # kubelet client certificate. A unit is granted those the node

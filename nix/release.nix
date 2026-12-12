@@ -1,6 +1,7 @@
 # The images a release of chalkos-k8s publishes, by the name of the repository each is pushed to
-# below ghcr.io/chalkos-dev/chalkos-k8s: every image of the flake, k8s-<minor>-<platform> for each
-# Kubernetes minor of releases.nix, on metal and KVM. Each is mkImage's image, with its repository
+# below ghcr.io/chalkos-dev/chalkos-k8s: every image of the flake on metal and KVM,
+# k8s-<minor>-<platform> for each Kubernetes minor of releases.nix; the container platform's
+# images, for tests and labs, are left out. Each is mkImage's image, with its repository
 # and tag besides: the tag is v<version> of version.nix, which the images record as their tag, with
 # the commit's revision. They carry no Bootstrap CA, so in maintenance mode they accept any client
 # until they are installed, and are unsigned for Secure Boot: whoever enrols Secure Boot keys signs

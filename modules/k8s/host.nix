@@ -27,8 +27,9 @@
       message = "chalkos.k8s.hostTools names ${n}, which is no file name";
     }) (lib.attrNames config.chalkos.k8s.hostTools);
 
-    # The root is a tmpfs, so the link is made at each boot.
-    systemd.tmpfiles.settings.k8s-lib-modules = {
+    # The root is a tmpfs, so the link is made at each boot. A container's root is the image's,
+    # read-only, and the modules are its host kernel's.
+    systemd.tmpfiles.settings.k8s-lib-modules = lib.mkIf (config.chalkos.platform.name != "container") {
       "/lib".d.mode = "0755";
       "/lib/modules"."L+".argument = "${config.system.build.chalkosKernelModules}/lib/modules";
     };

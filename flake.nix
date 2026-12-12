@@ -37,11 +37,14 @@
       minors = lib.attrNames releases;
       newest = lib.last (lib.sort lib.versionOlder minors);
       # The images of every Kubernetes minor of releases.nix and every platform, such as
-      # k8s-1-37-kvm: an image's name takes no dot.
+      # k8s-1-37-kvm: an image's name takes no dot. A container image, such as
+      # k8s-1-37-container, runs as a Docker container for tests and labs, which releases leave
+      # out.
       imageName = minor: platform: "k8s-${lib.replaceStrings [ "." ] [ "-" ] minor}-${platform}";
       platforms = [
         "kvm"
         "metal"
+        "container"
       ];
       # Each image as mkImages takes it.
       imageList = lib.concatMap (
@@ -153,10 +156,10 @@
         k8s = self.nixosModules.k8s;
       };
 
-      # The images a release publishes, as nix/release.nix describes them.
+      # The images a release publishes, as nix/release.nix describes them: those of metal and KVM.
       releaseImages.${system} = import ./nix/release.nix {
         inherit self lib chalkos;
-        images = imageList;
+        images = builtins.filter (i: i.platform != "container") imageList;
       };
 
       apps.${system} = {
