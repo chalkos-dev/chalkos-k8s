@@ -435,16 +435,11 @@ etcd's data. The node is `Ready` again within a minute, and a new pod on w1 comp
 
 ## Remove the cluster
 
-systemd marks `/var/empty` immutable in a privileged container, so Docker cannot remove a VAR
-volume until the flag is cleared. Remove the containers, clear the flag in each VAR volume, then
-remove the volumes and the network:
+Remove the containers, their VAR volumes and the network:
 
 ```sh
 docker rm -f cp1 w1
-for n in cp1 w1; do
-  docker run --rm --privileged -v $n-var:/var busybox chattr -i /var/empty
-  docker volume rm $n-var
-done
+docker volume rm cp1-var w1-var
 docker network rm lab
 ```
 
@@ -509,9 +504,8 @@ cp1    Ready    control-plane   89s   v1.37.3
 w1     Ready    <none>          33s   v1.37.3
 ```
 
-`sudo containerlab destroy -t lab.clab.yaml` removes the nodes and the network. `var/` holds the
-same immutable `empty` directories as a VAR volume, so clear them with `sudo chattr -i
-var/*/empty` before `sudo rm -rf var state`.
+`sudo containerlab destroy -t lab.clab.yaml` removes the nodes and the network, and
+`sudo rm -rf var state` removes the nodes' directories.
 
 containerlab adds links between its nodes after the containers start; `Network` documents match
 them by name, such as `eth1`, as chalkos's [Run a node in a container](https://chalkos.dev/operate/container/#configure-its-networks)
