@@ -11,10 +11,10 @@ kubelet and, on a control plane, etcd and the control plane's static pods, and t
 kinds of `k8s.chalkos.dev/v1alpha1`. A Kubernetes node installs, upgrades and recovers like any
 chalkos node, as [Operate nodes](https://chalkos.dev/operate/) describes.
 
-chalkos-k8s publishes one image per Kubernetes minor release and platform, such as `k8s-1-37-kvm`
-and `k8s-1-37-metal`, to `ghcr.io/chalkos-dev/chalkos-k8s`. Its flake also builds
-`k8s-1-37-container` and the other minors' container images, which run nodes as Docker
-containers for tests and labs. The flavor's operations run as
+chalkos-k8s publishes one image per Kubernetes minor release and platform, such as `k8s-1-37-kvm`,
+`k8s-1-37-metal` and `k8s-1-37-container`, to `ghcr.io/chalkos-dev/chalkos-k8s`. A container
+image runs nodes as Docker containers for tests and labs, as
+[Run a cluster in containers](guides/containers.md) describes. The flavor's operations run as
 `chalkctl k8s <operation>`, such as `chalkctl k8s kubeconfig`, which writes an admin kubeconfig.
 
 ## Where to start

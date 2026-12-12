@@ -27,8 +27,8 @@ nix flake init -t github:chalkos-dev/chalkos-k8s#lab
 
 The `cluster-metal` template runs three control planes on real machines, the `homelab` example a
 router and three nodes on an IPv6 fabric, and the `bgp-extension` example a BGP speaker of your
-own. Each release also publishes signed images, `k8s-<minor>-kvm` and `k8s-<minor>-metal`, to
-`ghcr.io/chalkos-dev/chalkos-k8s`.
+own. Each release also publishes signed images, `k8s-<minor>-kvm`, `k8s-<minor>-metal` and
+`k8s-<minor>-container`, to `ghcr.io/chalkos-dev/chalkos-k8s`.
 
 ## Releases
 

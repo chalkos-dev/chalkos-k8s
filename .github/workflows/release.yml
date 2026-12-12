@@ -3,9 +3,9 @@
 # Commits since the last release. Once a maintainer has marked that pull request ready for review
 # and merged it, release-please tags the release and creates its GitHub release. The same run then
 # publishes the release from the tagged commit: it pushes each image of the flake output
-# releaseImages to its repository below ghcr.io/chalkos-dev/chalkos-k8s, signs it with cosign and
-# attests its provenance and its SBOM, does the same for a KVM image's KubeVirt containerDisk but
-# for the SBOM, uploads the images' SBOMs with their checksums, signatures and attestations, and
+# releaseImages to its repository below ghcr.io/chalkos-dev/chalkos-k8s, signs it and a container
+# image's contract with cosign and attests its provenance and its SBOM, does the same for a KVM
+# image's KubeVirt containerDisk but for the SBOM, uploads the images' SBOMs with their checksums, signatures and attestations, and
 # adds the images' digests to the release notes. chalkos-k8s has no installer or programs of its
 # own: chalkos's release carries them.
 #
@@ -106,8 +106,8 @@ jobs:
           done
 
   # The commit to build, whether the run publishes, and the release images to build, from
-  # releaseImages, one job each, with the repository of a KVM image's containerDisk as disk, empty
-  # for a metal image. The tag is v<version> of version.nix, which every image records; a release
+  # releaseImages, one job each, with its platform and the repository of a KVM image's
+  # containerDisk as disk, empty for the other platforms. The tag is v<version> of version.nix, which every image records; a release
   # without images publishes its assets alone. A run started by hand with tag builds that tag's
   # commit and publishes it unless it is a dry run.
   # Publishes start one at a time and are never cancelled; dry runs queue by ref. The lock is on
@@ -145,7 +145,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           images=$(nix eval --json .#releaseImages.x86_64-linux --apply \
-            'images: builtins.attrValues (builtins.mapAttrs (name: image: { inherit name; inherit (image) repository tag; disk = image.containerDisk.repository or ""; }) images)')
+            'images: builtins.attrValues (builtins.mapAttrs (name: image: { inherit name; inherit (image) repository tag platform; disk = image.containerDisk.repository or ""; }) images)')
           jq . <<<"$images"
           tag=v$(nix eval --raw --file version.nix)
           jq -e --arg tag "$tag" 'all(.tag == $tag)' <<<"$images" >/dev/null || {
@@ -188,7 +188,8 @@ jobs:
           } >>"$GITHUB_OUTPUT"
 
   # Builds a release image's OCI layout and its SBOM and, when the run publishes, pushes it, signs
-  # its digest and attests its provenance and its SBOM in the registry. A KVM image's job does the
+  # its digest and the digest of each manifest that refers to it, such as a container image's
+  # contract, and attests its provenance and its SBOM in the registry. A KVM image's job does the
   # same for its containerDisk, without an SBOM.
   image:
     needs: plan
@@ -222,7 +223,9 @@ jobs:
           NAME: ${{ matrix.name }}
           REPOSITORY: ${{ matrix.repository }}
           TAG: ${{ matrix.tag }}
+          PLATFORM: ${{ matrix.platform }}
         run: |
+          set -euo pipefail
           installable=".#releaseImages.x86_64-linux.\"$NAME\".oci"
           if ! nix build --print-build-logs -o oci "$installable"; then
             echo "::warning title=Retried $NAME::the build of $NAME failed; building it once more"
@@ -230,12 +233,17 @@ jobs:
           fi
           # chalkbuild of the chalkos that flake.lock pins.
           nix build -o chalkbuild --inputs-from . chalkos#chalkbuild
-          digest=$(jq -r '.manifests[0].digest' oci/index.json)
+          # The layout through its format: the image's digest and those of the manifests that refer
+          # to it, such as a container image's contract, which chalkbuild push attaches.
+          layout=$(chalkbuild/bin/chalkbuild inspect --json oci)
+          digest=$(jq -r .manifest <<<"$layout")
+          referrers=$(jq -c '.referrers | if type == "array" then map(.digest | if type == "string" then . else error("a referrer names no digest") end) else error("chalkbuild inspect reports no referrers array") end' <<<"$layout")
           mkdir image
-          jq -n --arg name "$NAME" --arg repository "$REPOSITORY" --arg tag "$TAG" --arg digest "$digest" \
-            '{$name, $repository, $tag, $digest}' >"image/$NAME.json"
+          jq -n --arg name "$NAME" --arg repository "$REPOSITORY" --arg tag "$TAG" --arg digest "$digest" --argjson referrers "$referrers" \
+            '{$name, $repository, $tag, $digest, $referrers}' >"image/$NAME.json"
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
-          echo "- \`$REPOSITORY:$TAG@$digest\`" >>"$GITHUB_STEP_SUMMARY"
+          echo "referrers=$referrers" >>"$GITHUB_OUTPUT"
+          echo "- \`$REPOSITORY:$TAG@$digest\` ($PLATFORM)" >>"$GITHUB_STEP_SUMMARY"
       # The image's SBOM, which lists the packages of its system's closure and its kernel.
       - name: Build the SBOM
         env:
@@ -270,6 +278,18 @@ jobs:
           REPOSITORY: ${{ matrix.repository }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: cosign sign --yes "$REPOSITORY@$DIGEST"
+      - name: Sign the image's referrers
+        if: needs.plan.outputs.publish == 'true'
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          REFERRERS: ${{ steps.build.outputs.referrers }}
+        run: |
+          set -euo pipefail
+          # A missing or malformed list fails the step; an empty one signs nothing.
+          referrers=$(jq -r 'if type == "array" then .[] else error("no referrers list") end' <<<"${REFERRERS:?the build named no referrers}")
+          for referrer in $referrers; do
+            cosign sign --yes "$REPOSITORY@$referrer"
+          done
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         if: needs.plan.outputs.publish == 'true'
         with:
@@ -452,6 +472,14 @@ jobs:
               jq -rs 'sort_by(.name) | .[] | "\(.repository):\(.tag)@\(.digest)"' images/*.json
               echo '```'
               echo
+              if jq -se 'any(.referrers // [] | length > 0)' images/*.json >/dev/null; then
+                echo 'A container image carries its contract as an OCI referrer, which cosign signed too:'
+                echo
+                echo '```text'
+                jq -rs 'sort_by(.name) | .[] | .repository as $r | (.referrers // [])[] | "\($r)@\(.)"' images/*.json
+                echo '```'
+                echo
+              fi
             fi
             if [ -n "$first" ]; then
               echo '## Verify'

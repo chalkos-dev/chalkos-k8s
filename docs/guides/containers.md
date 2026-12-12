@@ -26,7 +26,7 @@ sudo sysctl -w vm.overcommit_memory=1 vm.panic_on_oom=0 kernel.panic=10 kernel.p
 nix build .#k8s-container -o images/k8s-container
 chalkctl node state cp1 --out state/cp1
 chalkctl node state w1 --out state/w1
-./images/k8s-container/oci | docker load
+./images/k8s-container/stream | docker load
 docker network create --ipv6 --subnet 192.168.100.0/24 --subnet fd00:100::/64 lab
 docker run -d --name cp1 --hostname cp1 --privileged --cgroupns=private --tty --read-only \
   --tmpfs /run:nosuid,nodev,noexec --tmpfs /tmp:nosuid,nodev,noexec \
@@ -150,9 +150,43 @@ nix build .#k8s-container -o images/k8s-container
 ```
 
 The build gives two things. `images/k8s-container/image` is the image directory that chalkctl
-reads, and `images/k8s-container/oci` is a program that writes the runnable OCI image for
+reads, and `images/k8s-container/stream` is a program that writes the runnable OCI image for
 `docker load`. chalkos-k8s's own flake builds `k8s-<minor>-container` for each Kubernetes minor
 it pins, such as `k8s-1-37-container`.
+
+### Use a published image instead
+
+Each chalkos-k8s release publishes `k8s-<minor>-container` beside the KVM and metal images, such
+as `ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-container`. The release notes list each image's
+reference with its digest. The image carries its contract, the metadata and schemas that chalkctl
+checks a config against, as an OCI referrer of the runnable image, signed with cosign like the
+image itself. chalkos's [Container images in registries](https://chalkos.dev/reference/image-layout/#container-referrers)
+describes the layout.
+
+One reference then serves chalkctl and Docker. The cluster files name it as an `oci` source in
+place of the `directory` source below, and chalkctl finds the contract through the runnable
+image:
+
+```yaml title="chalkos.yaml"
+spec:
+  images:
+    k8s-container:
+      source: {oci: "ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-container:<tag>@sha256:<digest>"}
+```
+
+Docker pulls the same reference, which the `docker run` lines and containerlab's `image` then
+name in place of the local tag `chalkos/k8s-container:7c6def917514`:
+
+```sh
+image=ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-container:<tag>@sha256:<digest>
+docker pull "$image"
+```
+
+Pin the image by its digest in both places. chalkctl resolves a tag once per command and Docker
+at each pull, so a tag that moves in between would give the container another image than the one
+`chalkctl node state` wrote the config slot for. The digest also fixes the contract, because the
+runnable image pins it. `cosign verify` checks the image as the release notes show; the contract's
+digest, which the notes list too, verifies the same way.
 
 ## Write the cluster files
 
@@ -249,7 +283,7 @@ The nodes hold no Kubernetes materials yet; the bring-up delivers them.
 Load the OCI image into Docker. The tag is the first 12 characters of the image's root hash:
 
 ```console
-$ ./images/k8s-container/oci | docker load
+$ ./images/k8s-container/stream | docker load
 Loaded image: chalkos/k8s-container:7c6def917514
 ```
 
