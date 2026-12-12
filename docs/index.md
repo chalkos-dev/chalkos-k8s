@@ -12,7 +12,9 @@ kinds of `k8s.chalkos.dev/v1alpha1`. A Kubernetes node installs, upgrades and re
 chalkos node, as [Operate nodes](https://chalkos.dev/operate/) describes.
 
 chalkos-k8s publishes one image per Kubernetes minor release and platform, such as `k8s-1-37-kvm`
-and `k8s-1-37-metal`, to `ghcr.io/chalkos-dev/chalkos-k8s`. The flavor's operations run as
+and `k8s-1-37-metal`, to `ghcr.io/chalkos-dev/chalkos-k8s`. Its flake also builds
+`k8s-1-37-container` and the other minors' container images, which run nodes as Docker
+containers for tests and labs. The flavor's operations run as
 `chalkctl k8s <operation>`, such as `chalkctl k8s kubeconfig`, which writes an admin kubeconfig.
 
 ## Where to start
@@ -30,8 +32,9 @@ cluster from its plan to its upgrades:
 
 The guides build whole clusters: the [home lab](guides/home-lab.md) of a router and three nodes
 as virtual machines, the same lab [without internet access](guides/home-lab-air-gap.md), a
-[cluster on real machines](guides/cluster-on-machines.md) and an
-[air-gapped cluster](guides/air-gapped.md). The chalkos controller's site runs a
+[cluster on real machines](guides/cluster-on-machines.md), an
+[air-gapped cluster](guides/air-gapped.md) and a
+[cluster in Docker or containerlab containers](guides/containers.md). The chalkos controller's site runs a
 [cluster on KubeVirt](https://controller.chalkos.dev/guides/kubevirt/).
 [Write a BGP extension](extend/bgp-extension.md) builds an image with a routing daemon of your
 own. [How it works](how-it-works/overview.md) explains what runs on a node and why, and the

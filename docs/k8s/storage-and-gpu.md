@@ -11,7 +11,9 @@ node's kernel loads modules only from its image, and no container can load one, 
 carry the modules these workloads use. Each workload has a feature of the flavor that adds them,
 which an option `chalkos.k8s.<feature>.enable` of the image's modules turns on or off. `ceph` and
 `kubevirt` are on by default, so the images chalkos-k8s publishes carry them; `longhorn` and
-`nvidia` are off.
+`nvidia` are off. On the container platform all four are off by default, because a container node
+runs on its host's kernel, which loads the modules; [Run a cluster in containers](../guides/containers.md)
+describes that platform.
 
 ## Before you begin
 
