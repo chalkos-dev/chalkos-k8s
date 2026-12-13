@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.14.3...v0.15.0) (2026-12-13)
+
+
+### Features
+
+* run Kubernetes nodes as containers on chalkos's container platform ([#108](https://github.com/chalkos-dev/chalkos-k8s/issues/108)) ([432409c](https://github.com/chalkos-dev/chalkos-k8s/commit/432409c6f4acb15e7c7d2f618580348683a2c6a0))
+
+
+### Dependencies
+
+* update chalkos to v0.36.0 ([#109](https://github.com/chalkos-dev/chalkos-k8s/issues/109)) ([68966f1](https://github.com/chalkos-dev/chalkos-k8s/commit/68966f1ec59d737de97b46246d0f4b0362729ca5))
+* update chalkos-router to v0.17.0 ([#112](https://github.com/chalkos-dev/chalkos-k8s/issues/112)) ([bfc269b](https://github.com/chalkos-dev/chalkos-k8s/commit/bfc269bd709c58606b0644b30b969be08c6bfac5))
+
 ## [0.14.3](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.14.2...v0.14.3) (2026-12-12)
 
 
