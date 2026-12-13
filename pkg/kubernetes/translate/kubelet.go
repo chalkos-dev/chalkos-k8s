@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	"github.com/chalkos-dev/chalkos/pkg/config"
@@ -43,8 +45,8 @@ func refusedLabel(key string) bool {
 // Node is the Kubernetes settings of the node called name from its documents: those of its Node
 // document, which the cluster c was built with, its Host's hostname and its Network documents'
 // static addresses. It refuses settings the kubelet would not start with. The errors come in this
-// order: a provider ID that is no single kubelet argument, refused labels and swap volumes by name,
-// then the node's addresses.
+// order: a provider ID that is no single kubelet argument, refused labels and taints, swap volumes
+// by name, then the node's addresses.
 func Node(docs config.Documents, name string, c kubernetes.Cluster) (kubernetes.NodeSettings, error) {
 	if name == "" {
 		return kubernetes.NodeSettings{}, errors.New("the node has no name")
@@ -63,7 +65,7 @@ func Node(docs config.Documents, name string, c kubernetes.Cluster) (kubernetes.
 	}
 	static := config.StaticAddresses(docs)
 	ips, ipErrs := nodeIPs(spec, c, static)
-	errs := slices.Concat(checkProviderID(deref(spec.ProviderID)), checkLabels(spec.Labels), checkSwap(docs), ipErrs)
+	errs := slices.Concat(checkProviderID(deref(spec.ProviderID)), checkLabels(spec.Labels), checkTaints(taints), checkSwap(docs), ipErrs)
 	if len(errs) > 0 {
 		return kubernetes.NodeSettings{}, fmt.Errorf("invalid Kubernetes settings:\n- %s", strings.Join(errs, "\n- "))
 	}
@@ -86,15 +88,47 @@ func checkProviderID(id string) []string {
 	return []string{fmt.Sprintf("Node: providerID %q: a provider ID cannot hold whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments", id)}
 }
 
-// checkLabels refuses the labels a kubelet may not set on its own Node, by key.
+// checkLabels refuses, by key, the labels the kubelet does not parse and those it may not set on
+// its own Node. A label that parses holds no whitespace, quotes or backslashes, so it stays within
+// its kubelet argument.
 func checkLabels(labels map[string]string) []string {
 	var errs []string
 	for _, key := range slices.Sorted(maps.Keys(labels)) {
-		if refusedLabel(key) {
+		if why := checkKeyValue(key, labels[key]); len(why) > 0 {
+			errs = append(errs, fmt.Sprintf("Node: label %q: %s", key, strings.Join(why, "; ")))
+		} else if refusedLabel(key) {
 			errs = append(errs, fmt.Sprintf("Node: label %q: the kubelet sets labels in the kubernetes.io and k8s.io namespaces on its own node only under kubelet.kubernetes.io/ and node.kubernetes.io/ or from the list %s", key, strings.Join(kubeletLabels, ", ")))
 		}
 	}
 	return errs
+}
+
+// checkTaints refuses the taints the kubelet does not parse, by key, in the order given.
+func checkTaints(taints []kubernetes.Taint) []string {
+	var errs []string
+	for _, t := range taints {
+		why := checkKeyValue(t.Key, t.Value)
+		if !slices.Contains([]string{"NoSchedule", "PreferNoSchedule", "NoExecute"}, t.Effect) {
+			why = append(why, fmt.Sprintf("effect %q: not NoSchedule, PreferNoSchedule or NoExecute", t.Effect))
+		}
+		if len(why) > 0 {
+			errs = append(errs, fmt.Sprintf("Node: taint %q: %s", t.Key, strings.Join(why, "; ")))
+		}
+	}
+	return errs
+}
+
+// checkKeyValue is why the kubelet refuses key and value as a label's or taint's, or none if it
+// takes them.
+func checkKeyValue(key, value string) []string {
+	var why []string
+	if errs := validation.IsQualifiedName(key); len(errs) > 0 {
+		why = append(why, "key: "+strings.Join(errs, ", "))
+	}
+	if errs := validation.IsValidLabelValue(value); len(errs) > 0 {
+		why = append(why, fmt.Sprintf("value %q: %s", value, strings.Join(errs, ", ")))
+	}
+	return why
 }
 
 // checkSwap refuses swap volumes, by name, which the kubelet does not run with.
