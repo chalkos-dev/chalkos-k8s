@@ -54,16 +54,16 @@
         ]
       },
       "locked": {
-        "lastModified": 1797143970,
-        "narHash": "sha256-2q8slJuDg5GpuWKexsN40btYpcCWGIy0s3Kk5xdyUVM=",
+        "lastModified": 1797191076,
+        "narHash": "sha256-jY2sXKbOD/X7D9q0bL/+kddPVQ41XvK8zJ8bu2Jareo=",
         "owner": "chalkos-dev",
         "repo": "chalkos-router",
-        "rev": "fcbd0bac7ad9675a751e2711191946de1f44d10f",
+        "rev": "5eb4194094f9c689346732499668e2a850508d04",
         "type": "github"
       },
       "original": {
         "owner": "chalkos-dev",
-        "ref": "v0.17.0",
+        "ref": "v0.17.1",
         "repo": "chalkos-router",
         "type": "github"
       }
