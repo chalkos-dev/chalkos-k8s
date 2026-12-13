@@ -74,8 +74,8 @@ github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UF
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/chalkos-dev/chalkos v0.36.1 h1:mqOD0D04DlYsxmYWstDcF3DGpTvHFYyDAE6ToEKW140=
 github.com/chalkos-dev/chalkos v0.36.1/go.mod h1:9+/5EEaGDtV9t2eq6t3wnTK0zdCFz4IoFwyOH4eOw5A=
-github.com/chalkos-dev/chalkos-router v0.17.0 h1:/hHcUYim0bcwptSrzK2viFgqS+mNIuBMRte+viZAQO0=
-github.com/chalkos-dev/chalkos-router v0.17.0/go.mod h1:ASaOOFTaWesLjSR8X4d5hW88KfPa6j8UZOS34ZaEgCY=
+github.com/chalkos-dev/chalkos-router v0.17.1 h1:VBTRAwvWXI4iN4/gE7E/uvOrfbOpe0oXoVtIg3KLJ6A=
+github.com/chalkos-dev/chalkos-router v0.17.1/go.mod h1:GJUkcPW+rXanoCtMqN+5vJ3D9iHzdIDjEYpK0jq2qZM=
 github.com/chzyer/logex v1.1.10/go.mod h1:+Ywpsq7O8HXn0nuIou7OrIPyXbp3wmkHB+jjWRnGsAI=
 github.com/chzyer/readline v0.0.0-20180603132655-2972be24d48e/go.mod h1:nSuG5e5PlCu98SY8svDHJxuZscDgtXS6KTTbou5AhLI=
 github.com/chzyer/test v0.0.0-20180213035817-a1ea475d72b1/go.mod h1:Q3SI9o4m/ZMnBNeIyt5eFwwo7qiLfzFZmjNmxjkiQlU=
