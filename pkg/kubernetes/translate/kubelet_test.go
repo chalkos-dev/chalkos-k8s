@@ -101,6 +101,12 @@ func TestKubeletChecks(t *testing.T) {
 		families   []string
 	}{
 		"refused label":            {`labels: {kubernetes.io/role: x}`, "kubernetes.io/role", nil},
+		"label value with a space": {`labels: {example.com/x: "a --read-only-port=10255"}`, `Node: label "example.com/x": value "a --read-only-port=10255": a valid label must be`, nil},
+		"label value with a slash": {`labels: {example.com/x: a/b}`, `Node: label "example.com/x": value "a/b"`, nil},
+		"long label value":         {`labels: {example.com/x: ` + strings.Repeat("a", 64) + `}`, "must be no more than 63 bytes", nil},
+		"invalid label key":        {`labels: {"a b": x}`, `Node: label "a b": key: name part must consist of`, nil},
+		"invalid taint key":        {`taints: [{key: "a,b", effect: NoSchedule}]`, `Node: taint "a,b": key: name part must consist of`, nil},
+		"invalid taint value":      {`taints: [{key: dedicated, value: "a b", effect: NoSchedule}]`, `Node: taint "dedicated": value "a b": a valid label must be`, nil},
 		"two of a family":          {`nodeIP: {addresses: [10.0.0.1, 10.0.0.2]}`, "more than one ipv4", nil},
 		"bad subnet":               {`nodeIP: {validSubnets: [nope]}`, `Node: nodeIP: validSubnets: "nope"`, nil},
 		"family the cluster lacks": {`nodeIP: {addresses: [10.0.0.1]}`, "an ipv4 address", []string{"ipv6"}},
@@ -357,5 +363,22 @@ func TestNodeProviderIDIsOneKubeletArgument(t *testing.T) {
 				t.Fatalf("err = %v, want the provider ID refused", err)
 			}
 		})
+	}
+}
+
+// Labels and taints the kubelet parses, with prefixed and empty values, pass as given.
+func TestValidLabelsAndTaints(t *testing.T) {
+	s := kubernetesNodeSet(t, "{}", `labels: {example.com/team: a-b_c.d, zone: ""}, `+
+		`taints: [{key: example.com/dedicated, value: db, effect: NoExecute}, {key: spot, effect: PreferNoSchedule}]`, "")
+	got, err := nodeOn(s, "n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"example.com/team": "a-b_c.d", "zone": ""}; !reflect.DeepEqual(got.Labels, want) {
+		t.Errorf("labels = %v, want %v", got.Labels, want)
+	}
+	want := []kubernetes.Taint{{Key: "example.com/dedicated", Value: "db", Effect: "NoExecute"}, {Key: "spot", Effect: "PreferNoSchedule"}}
+	if !reflect.DeepEqual(got.Taints, want) {
+		t.Errorf("taints = %v, want %v", got.Taints, want)
 	}
 }

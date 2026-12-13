@@ -245,6 +245,16 @@ the config changes the node's type from "worker" to "controlplane"; a node keeps
 A taint's `effect` is `NoSchedule`, `PreferNoSchedule` or `NoExecute`, and its `value` may be left
 out.
 
+Label keys and values, and taint keys and values, follow the Kubernetes syntax for labels. A key is
+a name of at most 63 characters with an optional DNS subdomain prefix, such as `example.com/rack`.
+A value is empty or at most 63 letters, digits, `-`, `_` and `.`, starting and ending with a letter
+or digit. The node refuses any other at `config apply`, as the kubelet would not start with it:
+
+```text
+invalid Kubernetes settings:
+- Node: label "example.com/rack": value "row 4": a valid label must be an empty string or consist of alphanumeric characters, '-', '_' or '.', and must start and end with an alphanumeric character (e.g. 'MyValue',  or 'my_value',  or '12345', regex used for validation is '(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])?')
+```
+
 The kubelet sets the labels on its own node, so the labels it may set limit yours. In the
 `kubernetes.io` and `k8s.io` namespaces it sets only labels under `kubelet.kubernetes.io/` and
 `node.kubernetes.io/`, and a short list of well-known labels. The node refuses any other, such as a

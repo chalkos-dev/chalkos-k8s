@@ -905,9 +905,13 @@ func TestPrepareRefusesMismatchedShare(t *testing.T) {
 
 func TestKubeletFlags(t *testing.T) {
 	c := kubernetes.Cluster{Kind: kubernetes.KindControlPlane, AllowSchedulingOnControlPlanes: true}
-	n := kubernetes.Node{Name: "cp1", Taints: []kubernetes.Taint{{Key: "dedicated", Value: "db", Effect: "NoSchedule"}, {Key: "spot", Effect: "PreferNoSchedule"}}}
+	n := kubernetes.Node{
+		Name:   "cp1",
+		Labels: map[string]string{"zone": "", "example.com/rack": "r4"},
+		Taints: []kubernetes.Taint{{Key: "dedicated", Value: "db", Effect: "NoSchedule"}, {Key: "spot", Effect: "PreferNoSchedule"}},
+	}
 	got := strings.Join(kubeletFlags(c, n), " ")
-	if got != "--hostname-override=cp1 --register-with-taints=dedicated=db:NoSchedule,spot:PreferNoSchedule" {
+	if got != "--hostname-override=cp1 --node-labels=example.com/rack=r4,zone= --register-with-taints=dedicated=db:NoSchedule,spot:PreferNoSchedule" {
 		t.Errorf("flags = %s", got)
 	}
 	// One address per family, the primary family's first.
