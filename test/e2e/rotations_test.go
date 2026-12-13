@@ -9,6 +9,7 @@ import (
 	"time"
 
 	authenticationv1 "k8s.io/api/authentication/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -125,4 +126,58 @@ func (c *kubernetesCluster) tokenAuthenticates(t *testing.T, token string) error
 	}
 	_, err = cs.AuthenticationV1().SelfSubjectReviews().Create(t.Context(), &authenticationv1.SelfSubjectReview{}, metav1.CreateOptions{})
 	return err
+}
+
+// rotateCAs rotates the Kubernetes CAs of the three control planes. Only the leading
+// controller-manager publishes kube-root-ca.crt, so the add-ons restart in the last control
+// plane's turn alone, once in each of the accept, the switch and the finish, which is when every
+// controller-manager runs on the phase's CAs. No pod is left that started before the rotation and
+// mounts kube-root-ca.crt, so the rotation finishes without --finish-now. The add-ons' pods then
+// run, started during the rotation, and a kubeconfig of the new CA reaches every API server.
+func (c *haCluster) rotateCAs(t *testing.T) {
+	ctx := t.Context()
+	target := clusterName + "/cas"
+	begin := time.Now()
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "rotate", target)
+	if err != nil {
+		t.Fatalf("rotate %s: %v\n%s", target, err, out)
+	}
+	t.Logf("the rotation took %v", time.Since(begin).Round(time.Second))
+	last := haNodes[len(haNodes)-1]
+	if n := strings.Count(out, "hooks[0] restart-addons on "+last+": OK"); n != 3 {
+		t.Errorf("rotate %s restarted the add-ons on %s %d times, want once in each of the accept, the switch and the finish:\n%s", target, last, n, out)
+	}
+	for _, name := range haNodes[:len(haNodes)-1] {
+		if strings.Contains(out, "restart-addons on "+name) {
+			t.Errorf("rotate %s restarted the add-ons on %s, which is not the last control plane in turn:\n%s", target, name, out)
+		}
+	}
+	if !strings.Contains(out, "is finished") {
+		t.Fatalf("rotate %s did not finish:\n%s", target, out)
+	}
+	c.makeClients(t)
+	cs := c.clients["cp1"]
+	labtest.WaitFor(t, 5*time.Minute, "the add-ons' pods running, started during the rotation", func() error {
+		pods, err := cs.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return err
+		}
+		for _, p := range pods.Items {
+			// The control plane's static pods mount no kube-root-ca.crt; their mirror pods are
+			// owned by their Node.
+			if len(p.OwnerReferences) == 0 || p.OwnerReferences[0].Kind == "Node" {
+				continue
+			}
+			if p.Status.Phase != corev1.PodRunning || p.Status.StartTime == nil || p.Status.StartTime.Time.Before(begin) {
+				return fmt.Errorf("%s/%s is %s, started %v, before the rotation began at %v", p.Namespace, p.Name, p.Status.Phase, p.Status.StartTime, begin)
+			}
+		}
+		return nil
+	})
+	for _, name := range haNodes {
+		if _, err := c.clients[name].Discovery().ServerVersion(); err != nil {
+			t.Errorf("the kubeconfig of the new Kubernetes CA at %s's API server: %v", name, err)
+		}
+	}
+	c.checkHealthy(t)
 }
