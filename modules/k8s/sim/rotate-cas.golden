@@ -1,5 +1,4 @@
 lab/cas: the accept phase
-  cp-1: hooks[0] restart-addons on cp-1: OK ""
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the accept phase
   cp-2: hooks[0] restart-addons on cp-2: OK ""
@@ -9,7 +8,6 @@ lab/cas: the accept phase
   w-1 holds its materials as the secrets have them
 lab/cas: every node applied the accept phase
 lab/cas: the switch phase
-  cp-1: hooks[0] restart-addons on cp-1: OK ""
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the switch phase
   cp-2: hooks[0] restart-addons on cp-2: OK ""
@@ -28,7 +26,6 @@ lab/cas: the refresh phase
   refresh renew-kubelet-serving on w-1: OK ""
 lab/cas: every node applied the refresh phase
 lab/cas: the finish phase
-  cp-1: hooks[0] restart-addons on cp-1: OK ""
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the finish phase
   cp-2: hooks[0] restart-addons on cp-2: OK ""

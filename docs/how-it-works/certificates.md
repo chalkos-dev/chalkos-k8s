@@ -266,10 +266,12 @@ the control planes take each phase one at a time, and each counts once its hook
 `components-current` finds its Node Ready and its control-plane pods current. The workers get their
 materials after them.
 
-- `cas` replaces the four CAs together. In its turn, each control plane restarts the add-ons'
-  workloads once `kube-root-ca.crt` holds its CAs, since their pods read the CAs at start. Once
-  every node applied the refresh, every kubelet, the workers' included, removes its serving
-  certificate and requests a new one, which the new kubelet serving CA signs.
+- `cas` replaces the four CAs together. In the last control plane's turn of the accept, the switch
+  and the finish, the add-ons' workloads restart once `kube-root-ca.crt` holds that node's CAs,
+  since their pods read the CAs at start. Only the leading controller-manager publishes
+  `kube-root-ca.crt`, and by the last turn every control plane runs on the phase's CAs, whichever
+  one leads. Once every node applied the refresh, every kubelet, the workers' included, removes
+  its serving certificate and requests a new one, which the new kubelet serving CA signs.
 - `serviceAccountKey` replaces the key that signs service-account tokens. Once every control plane
   applied the refresh, the add-ons' workloads restart, so their pods get tokens of the new key.
 - `encryptionKey` replaces the key that encrypts Secrets in etcd. Once every control plane applied

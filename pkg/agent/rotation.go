@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	kapply "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/apply"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
@@ -42,14 +44,15 @@ type Restarted struct {
 
 // RestartAddons restarts the workloads of the cluster's add-ons once kube-root-ca.crt holds the
 // control plane's CAs in their namespaces, as a pod reads its service account's CAs and tokens at
-// start, and waits for their rollouts. The node must be a control plane that is an etcd member.
+// start, and waits for their rollouts. The add-ons are those every control plane applied, its
+// Addon documents' included. The node must be a control plane that is an etcd member.
 func (a *Agent) RestartAddons(ctx context.Context) (Restarted, error) {
 	k := a.k
 	client, cp, err := k.apiClient(k.etcdMember)
 	if err != nil {
 		return Restarted{}, err
 	}
-	restarted, notWaited, err := k.restartAddons(ctx, cp.cluster, client, cp.share.CABundle())
+	restarted, notWaited, err := k.restartAddons(ctx, client, cp.share.CABundle())
 	return Restarted{Restarted: orEmpty(restarted), NotWaited: orEmpty(notWaited)}, err
 }
 
@@ -256,54 +259,55 @@ func (k *side) countEncrypted(ctx context.Context, c k8s.Cluster, share kpki.Sec
 	return counts, nil
 }
 
-// workload is a Deployment, DaemonSet or StatefulSet of the cluster's manifests.
+// workload is a Deployment, DaemonSet or StatefulSet that chalkd applied.
 type workload struct{ kind, namespace, name string }
 
 func (w workload) String() string { return w.namespace + "/" + w.kind + "/" + w.name }
 
-// restartAddons restarts the workloads of the cluster's manifests once kube-root-ca.crt holds all
-// of bundle's CAs in their namespaces, as a pod reads its service account's CAs at start, and
-// waits for their rollouts. A workload that only updates its pods when they are deleted is
-// restarted and returned in notWaited instead.
-func (k *side) restartAddons(ctx context.Context, c k8s.Cluster, client kubernetes.Interface, bundle string) (restarted, notWaited []string, err error) {
-	objects, err := k.hooks.Objects(c)
-	if err != nil {
-		return nil, nil, err
-	}
-	var workloads []workload
-	for _, o := range objects {
-		kind, _ := o["kind"].(string)
-		if o["apiVersion"] != "apps/v1" || !slices.Contains([]string{"Deployment", "DaemonSet", "StatefulSet"}, kind) {
-			continue
-		}
-		meta, _ := o["metadata"].(map[string]any)
-		name, _ := meta["name"].(string)
-		namespace, _ := meta["namespace"].(string)
-		if namespace == "" {
-			namespace = metav1.NamespaceDefault
-		}
-		workloads = append(workloads, workload{kind, namespace, name})
-	}
+// restartAddons restarts the workloads chalkd applied once kube-root-ca.crt holds all of bundle's
+// CAs in their namespaces, as a pod reads its service account's CAs at start, and waits for their
+// rollouts. A workload that only updates its pods when they are deleted is restarted and returned
+// in notWaited instead.
+func (k *side) restartAddons(ctx context.Context, client kubernetes.Interface, bundle string) (restarted, notWaited []string, err error) {
 	want, err := pki.Fingerprints(bundle)
 	if err != nil {
 		return nil, nil, err
 	}
 	slices.Sort(want)
+	// The workloads are listed again after each wait, until a list names no namespace not waited
+	// for, so one applied during a wait is restarted too.
 	waited := map[string]bool{}
-	for _, w := range workloads {
-		if waited[w.namespace] {
-			continue
-		}
-		waited[w.namespace] = true
-		if err := poll.UntilDone(ctx, "kube-root-ca.crt of "+w.namespace+" to hold the Kubernetes CAs", k.timing.Poll, func(ctx context.Context) error {
-			return rootCAHolds(ctx, client, w.namespace, want)
-		}); err != nil {
+	var workloads []workload
+	for {
+		if workloads, err = appliedWorkloads(ctx, client); err != nil {
 			return nil, nil, err
+		}
+		more := false
+		for _, w := range workloads {
+			if waited[w.namespace] {
+				continue
+			}
+			waited[w.namespace], more = true, true
+			if err := poll.UntilDone(ctx, "kube-root-ca.crt of "+w.namespace+" to hold the Kubernetes CAs", k.timing.Poll, func(ctx context.Context) error {
+				return rootCAHolds(ctx, client, w.namespace, want)
+			}); err != nil {
+				return nil, nil, err
+			}
+		}
+		if !more {
+			break
 		}
 	}
 	patch := fmt.Appendf(nil, `{"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, restartedAnnotation, time.Now().UTC().Format(time.RFC3339))
 	var rollouts []workload
 	for _, w := range workloads {
+		// A workload replaced since the list by one chalkd did not apply is not an add-on.
+		if ok, err := stillApplied(ctx, client, w); err != nil {
+			return restarted, notWaited, fmt.Errorf("read %s: %w", w, err)
+		} else if !ok {
+			log.Printf("rotation: %s is gone or no longer applied by chalkd; not restarted", w)
+			continue
+		}
 		apps := client.AppsV1()
 		var rollsOut bool
 		var err error
@@ -342,6 +346,89 @@ func (k *side) restartAddons(ctx context.Context, c k8s.Cluster, client kubernet
 		}
 	}
 	return restarted, notWaited, nil
+}
+
+// stillApplied reports whether the workload exists and chalkd applied it.
+func stillApplied(ctx context.Context, client kubernetes.Interface, w workload) (bool, error) {
+	apps := client.AppsV1()
+	var meta metav1.ObjectMeta
+	var err error
+	switch w.kind {
+	case "Deployment":
+		var d *appsv1.Deployment
+		if d, err = apps.Deployments(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
+			meta = d.ObjectMeta
+		}
+	case "DaemonSet":
+		var d *appsv1.DaemonSet
+		if d, err = apps.DaemonSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
+			meta = d.ObjectMeta
+		}
+	case "StatefulSet":
+		var st *appsv1.StatefulSet
+		if st, err = apps.StatefulSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
+			meta = st.ObjectMeta
+		}
+	}
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil && appliedByChalkd(meta), err
+}
+
+// appliedByChalkd reports whether chalkd applied the object.
+func appliedByChalkd(meta metav1.ObjectMeta) bool {
+	return slices.ContainsFunc(meta.ManagedFields, func(f metav1.ManagedFieldsEntry) bool {
+		return f.Manager == kapply.FieldManager && f.Operation == metav1.ManagedFieldsOperationApply
+	})
+}
+
+// appliedWorkloads lists the Deployments, DaemonSets and StatefulSets that chalkd applied, each
+// kind in namespace and name order: chalkos's add-ons and the objects of the Addon documents of
+// every control plane, which may differ from one control plane to another.
+func appliedWorkloads(ctx context.Context, client kubernetes.Interface) ([]workload, error) {
+	apps := client.AppsV1()
+	var workloads []workload
+	// add adds a kind's workloads that chalkd applied, in namespace and name order.
+	add := func(kind string, metas []metav1.ObjectMeta) {
+		start := len(workloads)
+		for _, m := range metas {
+			if appliedByChalkd(m) {
+				workloads = append(workloads, workload{kind, m.Namespace, m.Name})
+			}
+		}
+		slices.SortFunc(workloads[start:], func(a, b workload) int {
+			return cmp.Or(strings.Compare(a.namespace, b.namespace), strings.Compare(a.name, b.name))
+		})
+	}
+	deployments, err := apps.Deployments(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	var metas []metav1.ObjectMeta
+	for _, d := range deployments.Items {
+		metas = append(metas, d.ObjectMeta)
+	}
+	add("Deployment", metas)
+	daemonSets, err := apps.DaemonSets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	metas = nil
+	for _, d := range daemonSets.Items {
+		metas = append(metas, d.ObjectMeta)
+	}
+	add("DaemonSet", metas)
+	statefulSets, err := apps.StatefulSets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	metas = nil
+	for _, s := range statefulSets.Items {
+		metas = append(metas, s.ObjectMeta)
+	}
+	add("StatefulSet", metas)
+	return workloads, nil
 }
 
 // rootCAHolds checks that a namespace's kube-root-ca.crt holds the CAs of the fingerprints, which

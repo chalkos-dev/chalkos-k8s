@@ -1,0 +1,27 @@
+# The rotation of the cluster's CAs on three control planes and a worker. Only the leading
+# controller-manager publishes kube-root-ca.crt, from the CAs it read when it started, and nothing
+# moves its lease to the control plane in turn: in cp-1's and cp-2's turns kube-root-ca.crt holds
+# another control plane's CAs, and restart-addons answers RETRY there until the rotation's
+# timeout. In cp-3's turn every other controller-manager runs on the phase's CAs, so whichever
+# leads publishes them: the add-ons restart there alone, once kube-root-ca.crt caught up with
+# cp-3's own restart. Its trail is rotate-cas-ha.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: rotate-cas-ha
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - {name: cp-1}
+      - {name: cp-2}
+      - {name: cp-3}
+      - {name: w-1, config: worker.yaml}
+runs:
+  - {name: rotate, cluster: lab, kind: rotate, target: cas}
+hooks:
+  - {hook: restart-addons, on: cp-1, answers: ["RETRY 10s kube-root-ca.crt of kube-system to hold the Kubernetes CAs: it holds 1 CA certificate, not the 2 the control plane trusts"]}
+  - {hook: restart-addons, on: cp-2, answers: ["RETRY 10s kube-root-ca.crt of kube-system to hold the Kubernetes CAs: it holds 1 CA certificate, not the 2 the control plane trusts"]}
+  - {hook: restart-addons, on: cp-3, answers: ["RETRY 10s kube-root-ca.crt of kube-system to hold the Kubernetes CAs: it holds 1 CA certificate, not the 2 the control plane trusts", OK restarted 4 workloads]}
+golden: rotate-cas-ha.golden
+expect:
+  - trail: {run: rotate, has: ["  cp-3: hooks[0] restart-addons on cp-3: OK", "lab/cas: the switch phase", "  cp-3: hooks[0] restart-addons on cp-3: OK", "lab/cas: the finish phase", "  cp-3: hooks[0] restart-addons on cp-3: OK", "rotation lab/cas is finished"]}

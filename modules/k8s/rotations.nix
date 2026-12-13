@@ -2,13 +2,13 @@
 # switch, refresh and finish, which deliver every holder its materials. None pauses: each finish
 # waits for its guards instead, which --finish-now passes unless a guard keeps data readable.
 #   - cas, the group of the cluster's four CAs: the control planes take each phase one at a time,
-#     each counting once its components run on the new files and restarting the add-ons in its
-#     turn, whose pods read the CAs at start; once every node applied the refresh, every node's
-#     kubelet, workers' included, gets a serving certificate of the new kubelet serving CA. The
-#     API server serves the new Kubernetes CA cross-signed by the old one from the switch to the
-#     finish, so kubeconfigs and pods that trust the old CA alone keep verifying it. The finish
-#     waits for the kubeconfigs k8s kubeconfig wrote (derivesFrom) to be refreshed, and for
-#     podsTrustCA: no running pod read its service account's CAs before the rotation began.
+#     each counting once its components run on the new files; the last one restarts the add-ons
+#     in its turn, whose pods read the CAs at start. Once every node applied the refresh, every
+#     node's kubelet, workers' included, gets a serving certificate of the new kubelet serving
+#     CA. The API server serves the new Kubernetes CA cross-signed by the old one from the switch
+#     to the finish, so kubeconfigs and pods that trust the old CA alone keep verifying it. The
+#     finish waits for the kubeconfigs k8s kubeconfig wrote (derivesFrom) to be refreshed, and
+#     for podsTrustCA: no running pod read its service account's CAs before the rotation began.
 #   - serviceAccountKey: the control planes in turn; once every one applied the refresh, the
 #     add-ons restart, so their pods get tokens of the new key. The finish comes no earlier than
 #     the cluster's longest token lifetime after the switch, and waits for tokensCurrent: no pod
@@ -29,7 +29,14 @@ in
 {
   chalkos.orchestration.rotations = {
     cas = inTurn // {
-      hooks = [ hooks.restart-addons ];
+      # Only the leading controller-manager publishes kube-root-ca.crt, from the CAs it read when it
+      # started, and the lease does not follow the turn. In the last control plane's turn every
+      # other one runs on the phase's CAs, so kube-root-ca.crt gets them whichever one leads.
+      hooks = [
+        (hooks.restart-addons.on on.target {
+          when = cel "cel.bind(cps, cluster.nodes.filter(n, n.role.coordinator), cps[size(cps) - 1].name == node.name)";
+        })
+      ];
       # Once every node applied the refresh, the new kubelet serving CA issues: every kubelet,
       # workers' too, gets a serving certificate of it, which the finish leaves the only one the
       # API server trusts for exec, logs and port forwards.

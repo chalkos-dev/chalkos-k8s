@@ -1,0 +1,45 @@
+lab/cas: the accept phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the accept phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the accept phase
+  cp-3: hooks[0] restart-addons on cp-3: RETRY "kube-root-ca.crt of kube-system to hold the Kubernetes CAs: it holds 1 CA certificate, not the 2 the control plane trusts"
+  cp-3: hooks[0] restart-addons on cp-3: OK "restarted 4 workloads"
+  cp-3: gate components-current on cp-3: OK ""
+  cp-3 applied the accept phase
+  w-1 holds its materials as the secrets have them
+lab/cas: every node applied the accept phase
+lab/cas: the switch phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the switch phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the switch phase
+  cp-3: hooks[0] restart-addons on cp-3: OK "restarted 4 workloads"
+  cp-3: gate components-current on cp-3: OK ""
+  cp-3 applied the switch phase
+  w-1 holds its materials as the secrets have them
+lab/cas: every node applied the switch phase
+lab/cas: the refresh phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the refresh phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the refresh phase
+  cp-3: gate components-current on cp-3: OK ""
+  cp-3 applied the refresh phase
+  w-1 holds its materials as the secrets have them
+  refresh renew-kubelet-serving on cp-1: OK ""
+  refresh renew-kubelet-serving on cp-2: OK ""
+  refresh renew-kubelet-serving on cp-3: OK ""
+  refresh renew-kubelet-serving on w-1: OK ""
+lab/cas: every node applied the refresh phase
+lab/cas: the finish phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the finish phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the finish phase
+  cp-3: hooks[0] restart-addons on cp-3: OK "restarted 4 workloads"
+  cp-3: gate components-current on cp-3: OK ""
+  cp-3 applied the finish phase
+  w-1 holds its materials as the secrets have them
+lab/cas: every node applied the finish phase
+rotation lab/cas is finished: every holder has the new value only
