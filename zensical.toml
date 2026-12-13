@@ -21,6 +21,7 @@ nav = [
     { "Real machines" = "guides/cluster-on-machines.md" },
     { "Air-gapped cluster" = "guides/air-gapped.md" },
     { "KubeVirt" = "guides/kubevirt.md" },
+    { "Cluster in containers" = "guides/containers.md" },
   ] },
   { "Operate" = [
     { "Overview" = "k8s/index.md" },

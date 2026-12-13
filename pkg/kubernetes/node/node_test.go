@@ -1350,6 +1350,19 @@ func TestKubeletConfig(t *testing.T) {
 	if got := kubeletConfig(s.Paths, c).ClusterDNS; !slices.Equal(got, []string{"10.100.0.10"}) {
 		t.Errorf("clusterDNS with IPv4 primary = %v", got)
 	}
+	// On the container platform the host's swap and disk are the host's: the kubelet starts
+	// with swap, evicts by no disk usage and collects images only of a full disk. It still
+	// checks the kernel's tunables.
+	c.Container = true
+	got, err = json.Marshal(kubeletConfig(s.Paths, c))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"evictionHard":{"imagefs.available":"0%","nodefs.available":"0%","nodefs.inodesFree":"0%"},"failSwapOn":false,"imageGCHighThresholdPercent":100,`, `"protectKernelDefaults":true`} {
+		if !strings.Contains(string(got), want) {
+			t.Errorf("container config =\n%s\nholds no %s", got, want)
+		}
+	}
 }
 
 func TestCheckPrepared(t *testing.T) {

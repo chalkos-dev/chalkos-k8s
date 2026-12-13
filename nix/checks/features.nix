@@ -1,7 +1,9 @@
-# The check features: the storage and GPU features of an image that turns them all on, and of one
-# that turns them all off, against what each feature adds to the image, at evaluation; each
-# image's system evaluates whole. The NVIDIA driver is unfree, so the image with the features
-# allows it; nothing builds it.
+# The check features: the storage and GPU features of an image that turns them all on, of one
+# that turns them all off, and of the container platform's, which turns those that need kernel
+# modules of their own off and records the platform in its flavor facts, against what each
+# feature adds to the image, at evaluation; each image's system evaluates whole, the container
+# image's with its assertion that it sets the network namespace's sysctls alone. The NVIDIA
+# driver is unfree, so the image with the features allows it; nothing builds it.
 {
   pkgs,
   chalkos,
@@ -44,6 +46,11 @@ let
           }
         ];
       }
+      {
+        name = "k8s-features-container";
+        platform = "container";
+        modules = [ k8s ];
+      }
     ];
   };
   nixos = chalkos.lib.nixosOf images;
@@ -65,6 +72,7 @@ let
         && config.systemd.services ? k8s-nvidia-cdi
         && config.chalkos.k8s.containerd.runtimes ? nvidia;
       kubernetesGroup = lib.elem "kubernetes" config.chalkos.kernel.moduleGroups;
+      container = config.chalkos.flavorFacts.container or false;
     };
   want = {
     k8s-features-on = {
@@ -74,6 +82,7 @@ let
       longhorn = true;
       nvidia = true;
       kubernetesGroup = true;
+      container = false;
     };
     k8s-features-off = {
       ceph = false;
@@ -82,6 +91,16 @@ let
       longhorn = false;
       nvidia = false;
       kubernetesGroup = true;
+      container = false;
+    };
+    k8s-features-container = {
+      ceph = false;
+      kubevirt = false;
+      iommu = false;
+      longhorn = false;
+      nvidia = false;
+      kubernetesGroup = true;
+      container = true;
     };
   };
   got = lib.mapAttrs (name: _: summary nixos.${name}.config) want;

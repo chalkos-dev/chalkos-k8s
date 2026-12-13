@@ -5,7 +5,9 @@
 # vm:<check> one, as .github/labels.yml defines them; adding a label runs the workflow again. The
 # nightly run, which calls this workflow, runs every end-to-end check. Every run but a draft's also
 # runs govulncheck, which reads the Go vulnerability database from the network and so runs outside
-# the flake's checks, and the release pull request runs release-pr. A pull request's title, which
+# the flake's checks, and the release pull request runs release-pr. The container test, which runs
+# Docker and so runs outside the flake's checks too, runs on every push to main, in the nightly run
+# and on a pull request labelled e2e or e2e:container. A pull request's title, which
 # a squash merge makes the subject of its commit on main, must be a Conventional Commit, and each
 # of its commits must carry its author's DCO sign-off. A push to main and the nightly run open or
 # update an issue labelled ci-failure when a check fails. The job result is the one check that
@@ -139,6 +141,35 @@ jobs:
       - name: Check for vulnerabilities the Go code calls
         run: nix run .#govulncheck
 
+  # The container test brings a cluster of the container platform's image up in Docker, which the
+  # Nix sandbox cannot reach, as the app container-test. The runner is the nodes' host: it loads the
+  # kernel modules and sets the kernel's sysctls that docs/guides/containers.md lists, which the
+  # nodes leave to it, before the test. The test checks that the host's core pattern and watchdogs
+  # stay as they were.
+  container:
+    if: >-
+      ${{ github.event_name != 'pull_request'
+      || contains(github.event.pull_request.labels.*.name, 'e2e')
+      || contains(github.event.pull_request.labels.*.name, 'e2e:container') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Hestia checks which cached packs GitHub has evicted.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/nix
+      - name: Prepare the nodes' host
+        run: |
+          sudo modprobe -a overlay br_netfilter vxlan nf_tables
+          sudo sysctl -w vm.overcommit_memory=1 vm.panic_on_oom=0 kernel.panic=10 kernel.panic_on_oops=1 \
+            kernel.keys.root_maxkeys=1000000 kernel.keys.root_maxbytes=25000000
+      - name: Bring a cluster up in containers
+        run: nix run .#container-test
+
   # The release pull request holds exactly one commit, release-please's, on the tip of its base.
   # Its versioned files and changelog are then those of every pull request merged before it.
   # Branch protection does not require branches to be up to date, and GitHub runs no check again
@@ -242,7 +273,7 @@ jobs:
   # The jobs of pull requests alone pass on a push or the nightly run when skipped, and govulncheck
   # on a draft pull request.
   result:
-    needs: [check, e2e-checks, e2e, govulncheck, release-pr, pr-title, dco]
+    needs: [check, e2e-checks, e2e, govulncheck, container, release-pr, pr-title, dco]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -254,23 +285,25 @@ jobs:
           E2E_CHECKS: ${{ needs.e2e-checks.result }}
           E2E: ${{ needs.e2e.result }}
           GOVULNCHECK: ${{ needs.govulncheck.result }}
+          CONTAINER: ${{ needs.container.result }}
           RELEASE_PR: ${{ needs.release-pr.result }}
           PR_TITLE: ${{ needs.pr-title.result }}
           DCO: ${{ needs.dco.result }}
         run: |
-          echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, govulncheck: $GOVULNCHECK, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
+          echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, govulncheck: $GOVULNCHECK, container: $CONTAINER, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
           passed() { [ "$1" = success ] || { [ "$EVENT" != pull_request ] && [ "$1" = skipped ]; }; }
-          # The e2e job skips when no label names a check, and release-pr on every pull request
-          # but the release's.
+          # The e2e job skips when no label names a check, container without its labels, and
+          # release-pr on every pull request but the release's.
           [ "$CHECK" = success ] && passed "$PR_TITLE" && passed "$DCO" && passed "$E2E_CHECKS" &&
             { [ "$E2E" = success ] || [ "$E2E" = skipped ]; } &&
             { [ "$GOVULNCHECK" = success ] || { [ "$DRAFT" = true ] && [ "$GOVULNCHECK" = skipped ]; }; } &&
+            { [ "$CONTAINER" = success ] || { [ "$EVENT" = pull_request ] && [ "$CONTAINER" = skipped ]; }; } &&
             { [ "$RELEASE_PR" = success ] || [ "$RELEASE_PR" = skipped ]; }
 
   # A failed check on a push to main or in the nightly run opens the issue labelled ci-failure, or
   # comments on the open one.
   report:
-    needs: [check, e2e-checks, e2e, govulncheck]
+    needs: [check, e2e-checks, e2e, govulncheck, container]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

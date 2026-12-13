@@ -1,0 +1,29 @@
+# The nodes pull every image through the test's registry, a container at 192.168.100.100 on their
+# network, which serves plain HTTP.
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: e2e}
+spec:
+  host: "192.168.100.100:5000"
+  insecure: true
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: docker.io}
+spec:
+  registry: docker.io
+  endpoints: ["http://192.168.100.100:5000"]
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: ghcr.io}
+spec:
+  registry: ghcr.io
+  endpoints: ["http://192.168.100.100:5000"]
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: registry.k8s.io}
+spec:
+  registry: registry.k8s.io
+  endpoints: ["http://192.168.100.100:5000"]

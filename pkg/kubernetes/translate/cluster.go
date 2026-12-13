@@ -53,6 +53,7 @@ func Cluster(docs config.Documents, img kubernetes.Image) (kubernetes.Cluster, e
 		VIP:                            kubernetes.VIP{Mode: k.VIP.Mode, Interface: deref(node.VIP.Interface)},
 		ServiceAccount:                 k.ServiceAccount,
 		ExtraArgs:                      maps.Clone(k.ExtraArgs),
+		Container:                      img.Container,
 	}
 	// A reference without a version tag is refused by the schema and by Validate, which names it.
 	if v, err := c.Images.APIServerVersion(); err == nil {

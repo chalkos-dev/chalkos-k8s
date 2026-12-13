@@ -20,8 +20,10 @@
       ../../test/fixtures
       ../../test/nodecheck
       ../../test/registrycheck
-      # The end-to-end tests, which nix/e2e.nix builds as a test program.
+      # The end-to-end tests, which nix/e2e.nix builds as a test program, and the container
+      # test, which nix/container-test.nix builds.
       ../../test/e2e
+      ../../test/container
     ];
   };
   vendorHash = "sha256-tHxzBYkCq8YBQL4oxB8sSU8Bpf1Y+jRpxvaRdyHKAqQ=";
