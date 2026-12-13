@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.1](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.0...v0.15.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* **node:** refuse labels and taints the kubelet does not parse ([#128](https://github.com/chalkos-dev/chalkos-k8s/issues/128)) ([dd62c42](https://github.com/chalkos-dev/chalkos-k8s/commit/dd62c42b6f6b931944c97e5d815cd6a234a0383b))
+* **rotation:** restart the add-ons in the last control plane's turn of a CA rotation ([#125](https://github.com/chalkos-dev/chalkos-k8s/issues/125)) ([a875d3e](https://github.com/chalkos-dev/chalkos-k8s/commit/a875d3e28cc0e08afc221231e0348ab201b3a759))
+
+
+### Dependencies
+
+* update chalkos to v0.36.1 ([#130](https://github.com/chalkos-dev/chalkos-k8s/issues/130)) ([b8f8530](https://github.com/chalkos-dev/chalkos-k8s/commit/b8f853072670c0a2f0d431bea4af84a2b3a4b9e7))
+* update chalkos-router to v0.17.1 ([#137](https://github.com/chalkos-dev/chalkos-k8s/issues/137)) ([59189c4](https://github.com/chalkos-dev/chalkos-k8s/commit/59189c4d6c9abf5d8c4efda1f9b3ec2c90b4f600))
+
 ## [0.15.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.14.3...v0.15.0) (2026-12-13)
 
 
