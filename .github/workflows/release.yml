@@ -132,6 +132,8 @@ jobs:
         with:
           ref: ${{ needs.release-please.outputs.sha || (inputs.tag != '' && format('refs/tags/{0}', inputs.tag)) || github.sha }}
           persist-credentials: false
+          # main's history, to check that a published commit is on main.
+          fetch-depth: 0
       - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
       - name: List the release images
         id: plan
@@ -179,6 +181,13 @@ jobs:
             fi
           else
             publish=false
+          fi
+          # GitHub serves a commit of any fork by its SHA. A published commit must be on main, but
+          # need not be main's head: release-please tags the merge of the release pull request,
+          # which a later push may have passed.
+          if [ "$publish" = true ] && ! git merge-base --is-ancestor HEAD refs/remotes/origin/main; then
+            echo "::error title=Not on main::$(git rev-parse HEAD) is not a commit of main; only a commit of main is published"
+            exit 1
           fi
           {
             echo "sha=$(git rev-parse HEAD)"
