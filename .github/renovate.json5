@@ -134,6 +134,31 @@
       automerge: true,
     },
     {
+      // The actions of the jobs that hold id-token: write, which can sign as the release workflow,
+      // or the release GitHub App's private key or a token made from it, which can write to
+      // chalkos-k8s: those of the nix composite, cosign's installer, the attest actions, the App
+      // token action, release-please and the first-party actions beside them. An action added to
+      // such a job joins this list. Their updates get a pull request of their own, which a
+      // maintainer merges after reading the diff.
+      matchManagers: ['github-actions', 'custom.regex'],
+      matchDepNames: [
+        'cachix/install-nix-action',
+        'Mic92/hestia',
+        'sigstore/cosign-installer',
+        'actions/checkout',
+        'actions/upload-artifact',
+        'actions/download-artifact',
+        'actions/attest',
+        'actions/attest-build-provenance',
+        'actions/create-github-app-token',
+        'googleapis/release-please-action',
+      ],
+      matchUpdateTypes: ['minor', 'patch', 'digest', 'pin', 'pinDigest'],
+      groupName: "the release jobs' actions",
+      groupSlug: 'github-actions-release',
+      automerge: false,
+    },
+    {
       // Every other Go module's patch and minor releases together; the vendor hash moves with
       // them.
       matchManagers: ['gomod'],
