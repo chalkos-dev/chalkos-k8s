@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -28,6 +27,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	kapply "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/apply"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
@@ -204,8 +204,10 @@ func TestListTokenSecrets(t *testing.T) {
 	}
 }
 
-// TestRestartAddons checks that the workloads of the cluster's manifests restart once
-// kube-root-ca.crt holds every Kubernetes CA, and that the step waits until they rolled out.
+// TestRestartAddons checks that the workloads chalkd applied restart once kube-root-ca.crt holds
+// every Kubernetes CA, and that the step waits until they rolled out. They include those of
+// another control plane's Addon documents, which the node's own objects lack, and exclude what
+// another manager applied.
 func TestRestartAddons(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -214,20 +216,26 @@ func TestRestartAddons(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		s.k.hooks.Objects = objectsOf(t, `[
-		  {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "coredns", "namespace": "kube-system"}},
-		  {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "coredns", "namespace": "kube-system"}},
-		  {"apiVersion": "apps/v1", "kind": "DaemonSet", "metadata": {"name": "kube-flannel-ds", "namespace": "kube-flannel"}}
-		]`)
 		two := int32(2)
 		other := secretsCA(t)
+		meta := func(namespace, name, manager string) metav1.ObjectMeta {
+			return metav1.ObjectMeta{Namespace: namespace, Name: name,
+				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: manager, Operation: metav1.ManagedFieldsOperationApply}}}
+		}
 		client := withAPI(s,
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-flannel", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": other}},
-			&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "coredns"}, Spec: appsv1.DeploymentSpec{Replicas: &two},
+			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "monitoring", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
+			&appsv1.Deployment{ObjectMeta: meta("kube-system", "coredns", kapply.FieldManager), Spec: appsv1.DeploymentSpec{Replicas: &two},
 				Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}},
-			&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-flannel", Name: "kube-flannel-ds"},
+			&appsv1.DaemonSet{ObjectMeta: meta("kube-flannel", "kube-flannel-ds", kapply.FieldManager),
 				Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 2, UpdatedNumberScheduled: 1, NumberAvailable: 2}},
+			// An Addon document of another control plane, which this node does not hold.
+			&appsv1.Deployment{ObjectMeta: meta("monitoring", "exporter", kapply.FieldManager),
+				Status: appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}},
+			// The cluster's own workload, which kubectl applied.
+			&appsv1.Deployment{ObjectMeta: meta("default", "web", "kubectl"),
+				Status: appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}},
 		)
 		ctx := context.Background()
 
@@ -257,8 +265,11 @@ func TestRestartAddons(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !slices.Equal(resp.Restarted, []string{"kube-system/Deployment/coredns", "kube-flannel/DaemonSet/kube-flannel-ds"}) {
-			t.Errorf("restarted %v", resp.Restarted)
+		if want := []string{"kube-system/Deployment/coredns", "monitoring/Deployment/exporter", "kube-flannel/DaemonSet/kube-flannel-ds"}; !slices.Equal(resp.Restarted, want) {
+			t.Errorf("restarted %v, want %v", resp.Restarted, want)
+		}
+		if d, _ := client.AppsV1().Deployments("default").Get(ctx, "web", metav1.GetOptions{}); d.Spec.Template.Annotations[restartedAnnotation] != "" {
+			t.Error("the cluster's own workload restarted")
 		}
 		d, _ := client.AppsV1().Deployments("kube-system").Get(ctx, "coredns", metav1.GetOptions{})
 		ds, _ := client.AppsV1().DaemonSets("kube-flannel").Get(ctx, "kube-flannel-ds", metav1.GetOptions{})
@@ -426,6 +437,63 @@ func TestRewriteEncryptedErrorsHoldNoData(t *testing.T) {
 	}
 }
 
+// TestRestartAddonsListsAfterTheWait checks that a workload chalkd applies while the step waits
+// for kube-root-ca.crt is restarted too, and that one replaced by a workload chalkd did not apply
+// after the last list is not.
+func TestRestartAddonsListsAfterTheWait(t *testing.T) {
+	s, _, _ := memberNode(t)
+	share, err := s.k.state.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := func(namespace, name, manager string) metav1.ObjectMeta {
+		return metav1.ObjectMeta{Namespace: namespace, Name: name,
+			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: manager, Operation: metav1.ManagedFieldsOperationApply}}}
+	}
+	ready := appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}
+	client := withAPI(s,
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
+		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "late", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
+		&appsv1.Deployment{ObjectMeta: meta("kube-system", "coredns", kapply.FieldManager), Status: ready},
+		&appsv1.Deployment{ObjectMeta: meta("kube-system", "replaced", kapply.FieldManager), Status: ready},
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	lists := 0
+	client.PrependReactor("list", "deployments", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		handled, list, err := k8stesting.ObjectReaction(client.Tracker())(action)
+		lists++
+		switch lists {
+		case 1:
+			// Applied during the wait, in a namespace not waited for yet.
+			d := &appsv1.Deployment{ObjectMeta: meta("late", "addon", kapply.FieldManager), Status: ready}
+			if err := client.Tracker().Add(d); err != nil {
+				t.Error(err)
+			}
+		case 3:
+			// Replaced after the last list by a workload of another manager.
+			d := &appsv1.Deployment{ObjectMeta: meta("kube-system", "replaced", "kubectl"), Status: ready}
+			if err := client.Tracker().Delete(appsv1.SchemeGroupVersion.WithResource("deployments"), "kube-system", "replaced"); err != nil {
+				t.Error(err)
+			}
+			if err := client.Tracker().Add(d); err != nil {
+				t.Error(err)
+			}
+		}
+		return handled, list, err
+	})
+	resp, err := rotationStep(ctx, s, stepRestartAddons)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"kube-system/Deployment/coredns", "late/Deployment/addon"}; !slices.Equal(resp.Restarted, want) {
+		t.Errorf("restarted %v, want %v", resp.Restarted, want)
+	}
+	if d, _ := client.AppsV1().Deployments("kube-system").Get(ctx, "replaced", metav1.GetOptions{}); d.Spec.Template.Annotations[restartedAnnotation] != "" {
+		t.Error("the replacement chalkd did not apply restarted")
+	}
+}
+
 // TestRestartAddonsDoesNotWaitForWhatNeverRollsOut checks that workloads whose pods a restart does
 // not replace are restarted and reported, but not waited for.
 func TestRestartAddonsDoesNotWaitForWhatNeverRollsOut(t *testing.T) {
@@ -434,29 +502,26 @@ func TestRestartAddonsDoesNotWaitForWhatNeverRollsOut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.k.hooks.Objects = objectsOf(t, `[
-	  {"apiVersion": "apps/v1", "kind": "DaemonSet", "metadata": {"name": "on-delete", "namespace": "apps"}},
-	  {"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "on-delete", "namespace": "apps"}},
-	  {"apiVersion": "apps/v1", "kind": "StatefulSet", "metadata": {"name": "partitioned", "namespace": "apps"}},
-	  {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "paused", "namespace": "apps"}},
-	  {"apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "rolls", "namespace": "apps"}}
-	]`)
 	one, two := int32(1), int32(2)
+	meta := func(name string) metav1.ObjectMeta {
+		return metav1.ObjectMeta{Namespace: "apps", Name: name,
+			ManagedFields: []metav1.ManagedFieldsEntry{{Manager: kapply.FieldManager, Operation: metav1.ManagedFieldsOperationApply}}}
+	}
 	withAPI(s,
 		&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
-		&appsv1.DaemonSet{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "on-delete"},
+		&appsv1.DaemonSet{ObjectMeta: meta("on-delete"),
 			Spec:   appsv1.DaemonSetSpec{UpdateStrategy: appsv1.DaemonSetUpdateStrategy{Type: appsv1.OnDeleteDaemonSetStrategyType}},
 			Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 2, NumberAvailable: 2}},
-		&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "on-delete"},
+		&appsv1.StatefulSet{ObjectMeta: meta("on-delete"),
 			Spec:   appsv1.StatefulSetSpec{Replicas: &two, UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: appsv1.OnDeleteStatefulSetStrategyType}},
 			Status: appsv1.StatefulSetStatus{ReadyReplicas: 2}},
-		&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "partitioned"},
+		&appsv1.StatefulSet{ObjectMeta: meta("partitioned"),
 			Spec: appsv1.StatefulSetSpec{Replicas: &two, UpdateStrategy: appsv1.StatefulSetUpdateStrategy{Type: appsv1.RollingUpdateStatefulSetStrategyType,
 				RollingUpdate: &appsv1.RollingUpdateStatefulSetStrategy{Partition: &one}}},
 			Status: appsv1.StatefulSetStatus{ReadyReplicas: 2}},
-		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "paused"}, Spec: appsv1.DeploymentSpec{Replicas: &two, Paused: true},
+		&appsv1.Deployment{ObjectMeta: meta("paused"), Spec: appsv1.DeploymentSpec{Replicas: &two, Paused: true},
 			Status: appsv1.DeploymentStatus{Replicas: 2, AvailableReplicas: 2}},
-		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "apps", Name: "rolls"}, Spec: appsv1.DeploymentSpec{Replicas: &two},
+		&appsv1.Deployment{ObjectMeta: meta("rolls"), Spec: appsv1.DeploymentSpec{Replicas: &two},
 			Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}},
 	)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -468,20 +533,10 @@ func TestRestartAddonsDoesNotWaitForWhatNeverRollsOut(t *testing.T) {
 	if len(resp.Restarted) != 5 {
 		t.Errorf("restarted %v, want every workload", resp.Restarted)
 	}
-	want := []string{"apps/DaemonSet/on-delete", "apps/StatefulSet/on-delete", "apps/StatefulSet/partitioned", "apps/Deployment/paused"}
+	want := []string{"apps/Deployment/paused", "apps/DaemonSet/on-delete", "apps/StatefulSet/on-delete", "apps/StatefulSet/partitioned"}
 	if !slices.Equal(resp.NotWaited, want) {
 		t.Errorf("not waited for %v, want %v", resp.NotWaited, want)
 	}
-}
-
-// objectsOf is an Objects hook that returns the objects of the JSON list.
-func objectsOf(t *testing.T, list string) func(k8s.Cluster) ([]map[string]any, error) {
-	t.Helper()
-	var objects []map[string]any
-	if err := json.Unmarshal([]byte(list), &objects); err != nil {
-		t.Fatal(err)
-	}
-	return func(k8s.Cluster) ([]map[string]any, error) { return objects, nil }
 }
 
 // startedPod is a pod of the namespace and name that started at start, nil for one not started

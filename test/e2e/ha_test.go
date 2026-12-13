@@ -43,16 +43,17 @@ type haCluster struct {
 	clients  map[string]kubernetes.Interface
 }
 
-// TestKubernetesHA brings a cluster of three control planes behind a VIP up and reboots each in
-// turn, the VIP's holder whenever one is left to reboot, so the VIP moves. A pod on a node that
-// stays up probes the API server's /readyz at the VIP throughout each reboot, and the longest gap
-// must stay within vipGap. It runs each night, not with a pull request's e2e label: three VMs take long.
+// TestKubernetesHA brings a cluster of three control planes behind a VIP up, rotates its
+// Kubernetes CAs and reboots each control plane in turn, the VIP's holder whenever one is left to
+// reboot, so the VIP moves. A pod on a node that stays up probes the API server's /readyz at the
+// VIP throughout each reboot, and the longest gap must stay within vipGap. It runs each night, not
+// with a pull request's e2e label: three VMs take long.
 func TestKubernetesHA(t *testing.T) {
 	c := startHA(t)
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"rolling-reboot", c.rollingReboot}} {
+	}{{"bring-up", c.bringUp}, {"rotate-cas", c.rotateCAs}, {"rolling-reboot", c.rollingReboot}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}

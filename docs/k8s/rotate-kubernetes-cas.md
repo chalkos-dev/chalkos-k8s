@@ -61,13 +61,17 @@ chalkctl rotate lab/cas --secrets=lab.json
 ```
 
 In accept, each control plane in turn takes both CAs and restarts its components on its new files.
-In its turn it also restarts the workloads of chalkos-k8s's add-ons and of the
-[`Addon`](../reference/kinds.md#addon) documents, the Deployments, DaemonSets and StatefulSets
-among them, once `kube-root-ca.crt` in their namespaces holds both CAs, because a pod reads its
-service account's CAs when it starts. Workers trust both CAs.
+In the last control plane's turn, the rotation also restarts the workloads of chalkos-k8s's add-ons
+and of the [`Addon`](../reference/kinds.md#addon) documents of every control plane, the
+Deployments, DaemonSets and StatefulSets that chalkd applied, once `kube-root-ca.crt` in their
+namespaces holds both CAs, because a pod reads its service account's CAs when it starts. Only the
+leading controller-manager publishes `kube-root-ca.crt`, from the CAs it read when it started. By
+the last turn every control plane runs on both CAs, so the add-ons get both CAs whichever
+controller-manager leads. Workers trust both CAs.
 
 The switch makes the new CAs issue on each control plane in turn, which restarts its components on
-certificates of the new CAs, and the add-ons again. The rotation's begin cross-signed the new
+certificates of the new CAs, and the add-ons again in the last turn. The finish restarts them once
+more in the last turn, so they stop trusting the old CA. The rotation's begin cross-signed the new
 Kubernetes CA with the old one, and from the switch to the finish the API server serves that cross
 certificate after its own. A client that trusts the old CA alone, such as a kubeconfig from before
 the rotation or a pod that started before it, verifies the API server through it. Once every node
