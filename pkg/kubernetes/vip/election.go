@@ -9,7 +9,6 @@ import (
 	"errors"
 	"log"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -36,6 +35,9 @@ const releaseMargin = 2 * time.Second
 // failures is how many health checks in a row fail before the node resigns.
 const failures = 3
 
+// releaseRetry is the time between two attempts to remove the VIPs while the node still leads.
+const releaseRetry = 250 * time.Millisecond
+
 // ErrEtcdStalled means etcd did not answer the resignation from a cancelled campaign in time, and
 // the election's client was closed.
 var ErrEtcdStalled = errors.New("etcd did not answer the resignation from the VIP election")
@@ -45,7 +47,8 @@ type Holder interface {
 	// Acquire adds the addresses to the node and, in l2 mode, announces them; again, it adds
 	// what went missing and announces only that.
 	Acquire() error
-	// Release removes the addresses from the node.
+	// Release removes the addresses from the node and looks whether they are gone; an error
+	// means the node may still have some of them.
 	Release() error
 }
 
@@ -65,8 +68,8 @@ type Election struct {
 	TTL int
 	// Interval is the time between two health checks, and between two announcements.
 	Interval time.Duration
-	// Holding is set while the node holds the VIPs.
-	Holding *atomic.Bool
+	// Holding tells whether the node holds the VIPs.
+	Holding *Ownership
 	// StandDown keeps the node out of the election while it is set; nil never does.
 	StandDown *StandDown
 	// keepAlive renews the lease once; nil means the client's KeepAliveOnce.
@@ -81,12 +84,12 @@ func (e *Election) Close() {
 }
 
 // Run takes part in the election until ctx ends or its client was closed, and leaves the VIPs
-// released.
+// released. It campaigns only once the node has none of them: a chalkd that stopped without
+// releasing them leaves them behind, and a removal that failed while the node led leaves them
+// after it resigned.
 func (e *Election) Run(ctx context.Context) error {
-	// A chalkd that stopped without releasing them leaves them behind.
-	e.release()
 	for ctx.Err() == nil {
-		if !e.StandDown.wait(ctx) || !e.waitHealthy(ctx) {
+		if e.withdraw(ctx, e.Interval, nil) != nil || !e.StandDown.wait(ctx) || !e.waitHealthy(ctx) {
 			break
 		}
 		err := e.lead(ctx)
@@ -126,7 +129,8 @@ var errLeaseUnrenewed = errors.New("could not renew the lease of the VIPs in tim
 
 // lead campaigns with a new lease and holds the VIPs while the node leads. It stops when the API
 // server turned unhealthy, the lease was lost or could not be renewed in time, or ctx ended, and
-// releases the VIPs before it resigns.
+// releases the VIPs before it resigns: while their removal fails, it tries again until etcd may
+// let the lease expire, at most the lease's lifetime, and resigns then, leaving Run to try on.
 func (e *Election) lead(ctx context.Context) error {
 	sent := time.Now()
 	gctx, cancel := context.WithTimeout(ctx, time.Duration(e.TTL)*time.Second)
@@ -185,24 +189,35 @@ func (e *Election) lead(ctx context.Context) error {
 	}
 	fence := time.NewTimer(time.Until(renewed.deadline(ttl, margin)))
 	defer fence.Stop()
-	if err := e.Addresses.Acquire(); err != nil {
-		e.release()
+	// handOff releases the VIPs while the lease still makes the node their only holder, then
+	// resigns.
+	handOff := func() {
+		limit := time.Now().Add(ttl)
+		_ = e.withdraw(context.Background(), releaseRetry, func() time.Time {
+			if d := renewed.deadline(ttl, 0); d.Before(limit) {
+				return d
+			}
+			return limit
+		})
 		resign()
+	}
+	if err := e.Addresses.Acquire(); err != nil {
+		handOff()
 		return err
 	}
-	e.Holding.Store(true)
+	e.Holding.Acquired()
 	log.Print("kubernetes: this node holds the VIPs")
 	acquire := time.NewTicker(e.Interval)
 	defer acquire.Stop()
 	for {
 		select {
 		case <-session.Done():
-			e.release()
+			// The lease is gone: another node may lead already.
+			_ = e.withdraw(context.Background(), releaseRetry, time.Now)
 			return errLeaseLost
 		case <-campaign.Done():
 			// The API server turned unhealthy, the node stands down, or chalkd stops.
-			e.release()
-			resign()
+			handOff()
 			return nil
 		case <-renewed.notify:
 			fence.Reset(time.Until(renewed.deadline(ttl, margin)))
@@ -211,8 +226,7 @@ func (e *Election) lead(ctx context.Context) error {
 				fence.Reset(d)
 				continue
 			}
-			e.release()
-			resign()
+			handOff()
 			return errLeaseUnrenewed
 		case <-acquire.C:
 			if err := e.Addresses.Acquire(); err != nil {
@@ -309,13 +323,76 @@ func (e *Election) watchHealth(ctx context.Context, unhealthy func()) {
 	log.Print("kubernetes: the API server is not ready; leaving the VIP election")
 }
 
-func (e *Election) release() {
-	if e.Holding.Swap(false) {
-		log.Print("kubernetes: this node releases the VIPs")
+// withdraw releases the VIPs, trying again every retry while their removal fails, until ctx
+// ends or deadline, if not nil, passed; it returns the last failure.
+func (e *Election) withdraw(ctx context.Context, retry time.Duration, deadline func() time.Time) error {
+	last := ""
+	for {
+		err := e.Addresses.Release()
+		if e.Holding.Released(err) && err == nil {
+			log.Print("kubernetes: this node released the VIPs")
+		}
+		if err == nil {
+			return nil
+		}
+		if msg := err.Error(); msg != last {
+			log.Printf("kubernetes: this node may still hold the VIPs: %v", err)
+			last = msg
+		}
+		wait := retry
+		if deadline != nil {
+			wait = min(wait, time.Until(deadline()))
+		}
+		if wait <= 0 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
 	}
-	if err := e.Addresses.Release(); err != nil {
-		log.Printf("kubernetes: %v", err)
-	}
+}
+
+// Ownership tells whether the node holds the VIPs. The zero value holds none.
+type Ownership struct {
+	mu   sync.Mutex
+	held bool
+	// failed is why the last removal of the VIPs failed: the node may still have some of them.
+	failed error
+}
+
+// Holds reports whether the node holds the VIPs, or may still have some of them because their
+// removal failed.
+func (o *Ownership) Holds() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.held || o.failed != nil
+}
+
+// RemovalFailed is why the last removal of the VIPs failed, after which the node may still have
+// some of them; nil once they were removed, or while the node holds them.
+func (o *Ownership) RemovalFailed() error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.failed
+}
+
+// Acquired records that the node added the VIPs.
+func (o *Ownership) Acquired() {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.held, o.failed = true, nil
+}
+
+// Released records a removal of the VIPs that failed with err, or succeeded; it reports whether
+// the node held them before.
+func (o *Ownership) Released(err error) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	held := o.held
+	o.held, o.failed = false, err
+	return held
 }
 
 func (e *Election) keepAliveOnce(ctx context.Context, id clientv3.LeaseID) (*clientv3.LeaseKeepAliveResponse, error) {

@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/netip"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -34,9 +33,9 @@ type side struct {
 	// membership serialises the bootstrap and the join, which both make the node an etcd member.
 	membership sync.Mutex
 
-	// vipHolder is set while the node holds the VIPs, and vipStandDown keeps it out of the VIP
+	// vipHolder tells whether the node holds the VIPs, and vipStandDown keeps it out of the VIP
 	// election after vip-release.
-	vipHolder    atomic.Bool
+	vipHolder    vip.Ownership
 	vipStandDown vip.StandDown
 
 	mu sync.Mutex

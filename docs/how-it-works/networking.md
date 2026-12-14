@@ -403,6 +403,11 @@ What happens to the VIP depends on how its holder stops:
   10 seconds. A holder that cannot renew the lease removes the addresses 2 seconds before etcd
   could let it expire, so two nodes never hold the same address.
 - Without an etcd quorum nobody can win the election, and nobody holds the VIP.
+- A holder checks that the addresses are gone before it resigns. While their removal fails, it
+  tries again until etcd could let its lease expire, at most for the lease's 10 seconds, and then
+  resigns. It keeps trying to remove them after that. Until it succeeds, it does not campaign,
+  and `vip-release` fails with the reason within 45 seconds. The same holds for addresses an
+  earlier `k8s-vip` left behind when it starts.
 
 A control plane's API server also fails its readiness when its own etcd member is unhealthy, so the
 VIP moves away from a control plane whose etcd member fails. `chalkctl status` shows each control
