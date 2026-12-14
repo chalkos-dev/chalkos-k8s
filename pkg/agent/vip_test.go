@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
 	"sync"
@@ -87,6 +88,29 @@ func TestStatusVIPOfAnotherProcess(t *testing.T) {
 	}
 	if want := []netip.Addr{netip.MustParseAddr("192.168.100.11")}; !slices.Equal(asked, want) {
 		t.Errorf("HoldsVIP asked for %v, want %v", asked, want)
+	}
+}
+
+// TestStatusVIPOfAnotherProcessUnknown checks that a node with NoVIP that cannot tell whether its
+// interfaces have the VIPs says so, and counts as their holder in its facts, so vip-release runs
+// before its reboot.
+func TestStatusVIPOfAnotherProcessUnknown(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	write(t, k.state.BootstrappedMarker(), "")
+	withVIP(t, k.state.Cluster)
+	k.o.NoVIP = true
+	k.hooks.HoldsVIP = func(k8s.Cluster) (bool, error) {
+		return false, errors.New("the address dump was interrupted 3 times")
+	}
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "unknown: the address dump was interrupted 3 times" {
+		t.Errorf("status %v, %v, want the VIPs unknown", st, err)
+	}
+	// No etcd member answers: a cancelled ask leaves the facts' etcd part empty at once.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if f, err := (&Agent{k: k}).Facts(ctx); err != nil || !f.VIP.Holder {
+		t.Errorf("facts %+v, %v, want the node to count as the VIPs' holder", f, err)
 	}
 }
 

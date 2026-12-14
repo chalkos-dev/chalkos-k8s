@@ -1,6 +1,7 @@
 package vip
 
 import (
+	"errors"
 	"net/netip"
 	"os"
 	"slices"
@@ -80,6 +81,7 @@ func TestRoutedAnnouncesNothing(t *testing.T) {
 	a.add = func(addr Address) (bool, error) { added = append(added, addr); return true, nil }
 	a.announce = func(Address) error { announced++; return nil }
 	a.remove = func(addr Address) error { removed = append(removed, addr); return nil }
+	a.present = func(Address) (bool, error) { return false, nil }
 	if err := a.Acquire(); err != nil {
 		t.Fatal(err)
 	}
@@ -88,6 +90,48 @@ func TestRoutedAnnouncesNothing(t *testing.T) {
 	}
 	if !slices.Equal(added, addrs) || !slices.Equal(removed, addrs) || announced != 0 {
 		t.Errorf("added %v, removed %v, announced %d times; want both added and removed, none announced", added, removed, announced)
+	}
+}
+
+// A release removes every address, also when the removal of another one fails, and fails while
+// one may still be on the node: when its removal failed, when it is there after its removal, or
+// when the node's addresses cannot be read.
+func TestReleaseChecksTheRemoval(t *testing.T) {
+	v4 := Address{IP: netip.MustParseAddr("10.0.0.10"), Interface: "eth0"}
+	v6 := Address{IP: netip.MustParseAddr("fd00::10"), Interface: "eth0"}
+	on := map[Address]bool{v4: true, v6: true}
+	var removeErr, presentErr error
+	stays := false
+	a := newAddresses([]Address{v4, v6}, 0)
+	a.remove = func(addr Address) error {
+		if addr == v6 && removeErr != nil {
+			return removeErr
+		}
+		on[addr] = on[addr] && stays
+		return nil
+	}
+	a.present = func(addr Address) (bool, error) { return on[addr], presentErr }
+	release := func(want string) {
+		t.Helper()
+		err := a.Release()
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("release: %v, want an error with %q", err, want)
+		}
+	}
+
+	removeErr = errors.New("remove fd00::10 on eth0: device busy")
+	release("fd00::10 on eth0: device busy")
+	if on[v4] || !on[v6] {
+		t.Errorf("addresses left %v, want the IPv6 one alone", on)
+	}
+	removeErr, stays = nil, true
+	release("fd00::10 on eth0 is still there")
+	stays, presentErr = false, errors.New("the kernel interrupted 3 dumps")
+	release("interrupted")
+	presentErr = nil
+	release("")
+	if on[v4] || on[v6] {
+		t.Errorf("addresses left %v", on)
 	}
 }
 
@@ -113,6 +157,7 @@ func TestAnnouncesAddedAddressesOnly(t *testing.T) {
 			return nil
 		}
 		a.remove = func(Address) error { return nil }
+		a.present = func(Address) (bool, error) { return false, nil }
 		if err := a.Acquire(); err != nil {
 			t.Fatal(err)
 		}

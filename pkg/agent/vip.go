@@ -166,17 +166,21 @@ func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
 	return resp.StatusCode == http.StatusOK
 }
 
-// holdsVIP reports whether the node holds the cluster's VIPs: by the election this process runs,
-// or, with NoVIP, by the addresses chalkos-k8s vip adds to the node's interfaces.
-func (k *side) holdsVIP(c k8s.Cluster) bool {
-	if !k.o.NoVIP {
-		return k.vipHolder.Load()
+// vipState is whether the node holds the cluster's VIPs, "holder" or "standby": by the election
+// this process runs, or, with NoVIP, by the addresses chalkos-k8s vip adds to the node's
+// interfaces. A node that cannot tell is "unknown: " and why, and may hold them.
+func (k *side) vipState(c k8s.Cluster) string {
+	held := k.vipHolder.Load()
+	if k.o.NoVIP {
+		var err error
+		if held, err = k.hooks.HoldsVIP(c); err != nil {
+			return "unknown: " + err.Error()
+		}
 	}
-	held, err := k.hooks.HoldsVIP(c)
-	if err != nil {
-		log.Printf("kubernetes: %v", err)
+	if held {
+		return "holder"
 	}
-	return held
+	return "standby"
 }
 
 // vipStandDown is how long a node stays out of the VIP election after vip-release: longer than a

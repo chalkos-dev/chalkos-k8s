@@ -56,6 +56,11 @@ func TestStatusBlocks(t *testing.T) {
 	if got := StatusBlocks(etcdDown).Blocks; got[len(got)-1] != (display.Block{Line: "etcd: unknown: ask etcd at https://127.0.0.1:2379: deadline exceeded", Problem: true}) {
 		t.Errorf("a control plane whose member does not answer: %+v", got)
 	}
+	vipUnknown := healthy
+	vipUnknown.VIP = "unknown: the address dump was interrupted 3 times"
+	if got := StatusBlocks(vipUnknown).Blocks; got[4] != (display.Block{Line: "vip: unknown: the address dump was interrupted 3 times", Problem: true}) {
+		t.Errorf("a control plane that cannot tell whether it holds the VIP: %+v", got[4])
+	}
 	wrongSource := healthy
 	wrongSource.WrongSources = []agent.WrongSource{
 		{Peer: "cp2", Address: "fd00::12", Source: "fd00::5054:ff:fe12:3456", NodeAddress: "fd00::11"},

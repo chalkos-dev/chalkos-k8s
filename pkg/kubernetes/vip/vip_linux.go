@@ -50,13 +50,16 @@ func Add(a Address) (added bool, err error) {
 }
 
 // Remove removes the address from its interface. An address that is not there, also on an
-// interface that is gone, is no error.
+// interface that is gone, is no error; an interface that cannot be looked up is.
 func Remove(a Address) error {
-	ifi, err := net.InterfaceByName(a.Interface)
-	if err != nil {
+	link, err := netlink.LinkByName(a.Interface)
+	if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
 		return nil
 	}
-	err = netlink.AddrDel(nil, hostAddr(a.IP, ifi.Index))
+	if err != nil {
+		return fmt.Errorf("remove %s: %w", a, err)
+	}
+	err = netlink.AddrDel(link, hostAddr(a.IP, link.Attrs().Index))
 	if errors.Is(err, unix.EADDRNOTAVAIL) || errors.Is(err, unix.ENOENT) {
 		return nil
 	}
@@ -66,23 +69,57 @@ func Remove(a Address) error {
 	return nil
 }
 
+// Present reports whether the address is on its interface; it is not on an interface that is
+// gone.
+func Present(a Address) (bool, error) {
+	link, err := netlink.LinkByName(a.Interface)
+	if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look for %s: %w", a, err)
+	}
+	addrs, err := completeDump(func() ([]netlink.Addr, error) { return netlink.AddrList(link, netlink.FAMILY_ALL) })
+	if err != nil {
+		return false, fmt.Errorf("look for %s: %w", a, err)
+	}
+	return hasAddress(addrs, []netip.Addr{a.IP}), nil
+}
+
 // Held reports whether one of the node's interfaces has one of the addresses, as the holder of
 // the VIPs adds them; a process that does not hold the VIPs itself learns from it whether the
 // node does.
 func Held(ips []netip.Addr) (bool, error) {
-	addrs, err := netlink.AddrList(nil, netlink.FAMILY_ALL)
-	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
+	addrs, err := completeDump(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
+	if err != nil {
 		return false, fmt.Errorf("list the node's addresses: %w", err)
 	}
-	for _, a := range addrs {
+	return hasAddress(addrs, ips), nil
+}
+
+func hasAddress(addrs []netlink.Addr, ips []netip.Addr) bool {
+	return slices.ContainsFunc(addrs, func(a netlink.Addr) bool {
 		if a.IPNet == nil {
-			continue
+			return false
 		}
-		if ip, ok := netip.AddrFromSlice(a.IP); ok && slices.Contains(ips, ip.Unmap()) {
-			return true, nil
+		ip, ok := netip.AddrFromSlice(a.IP)
+		return ok && slices.Contains(ips, ip.Unmap())
+	})
+}
+
+// dumpTries is how often a dump the kernel interrupted is tried.
+const dumpTries = 3
+
+// completeDump calls dump until the kernel does not interrupt it, dumpTries times at most: an
+// interrupted dump may lack an address the node has.
+func completeDump[T any](dump func() ([]T, error)) ([]T, error) {
+	for range dumpTries {
+		out, err := dump()
+		if !errors.Is(err, netlink.ErrDumpInterrupted) {
+			return out, err
 		}
 	}
-	return false, nil
+	return nil, fmt.Errorf("the kernel interrupted %d dumps", dumpTries)
 }
 
 // hostAddr is ip as a host address, /32 or /128, on the interface with the index.

@@ -407,7 +407,8 @@ What happens to the VIP depends on how its holder stops:
 A control plane's API server also fails its readiness when its own etcd member is unhealthy, so the
 VIP moves away from a control plane whose etcd member fails. `chalkctl status` shows each control
 plane's part as `vip: holder` or `vip: standby`, and the descriptor reads it as the role
-`vipHolder`. When the materials change the etcd CAs, as in a rotation, `k8s-vip` releases the VIPs
+`vipHolder`. A node that cannot read its interfaces' addresses shows `vip: unknown` with the reason
+and takes the role, so `vip-release` still runs before its reboot. When the materials change the etcd CAs, as in a rotation, `k8s-vip` releases the VIPs
 and starts the election again with the new materials.
 
 ## flannel carries pod traffic in VXLAN

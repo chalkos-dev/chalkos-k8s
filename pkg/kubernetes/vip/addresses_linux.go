@@ -20,11 +20,12 @@ const announceSpacing = time.Second
 // else, in l2 mode, on the one holding the node's address of its family.
 type addresses struct {
 	addrs []Address
-	// add, announce and remove change the node's interfaces and tell its neighbours; tests
-	// replace them.
+	// add, announce and remove change the node's interfaces and tell its neighbours, and present
+	// looks at them; tests replace them.
 	add      func(Address) (bool, error)
 	announce func(Address) error
 	remove   func(Address) error
+	present  func(Address) (bool, error)
 	// announcements is how often an added address is announced, announceSpacing apart, so
 	// neighbours that missed the first announcement still learn of it. A routed VIP is announced
 	// none.
@@ -36,7 +37,7 @@ type addresses struct {
 }
 
 func newAddresses(addrs []Address, announcements int) *addresses {
-	return &addresses{addrs: addrs, add: Add, announce: Announce, remove: Remove, announcements: announcements}
+	return &addresses{addrs: addrs, add: Add, announce: Announce, remove: Remove, present: Present, announcements: announcements}
 }
 
 // Acquire adds the addresses that are missing and announces those alone, if the holder announces
@@ -85,14 +86,24 @@ func (a *addresses) announceLocked(addrs []Address) error {
 	return errors.Join(errs...)
 }
 
-// Release stops the announcements and removes the addresses.
+// Release stops the announcements, removes the addresses and looks whether they are gone: an
+// error means the node may still have some of them.
 func (a *addresses) Release() error {
 	a.mu.Lock()
 	a.releases++
 	a.mu.Unlock()
 	var errs []error
 	for _, addr := range a.addrs {
-		errs = append(errs, a.remove(addr))
+		if err := a.remove(addr); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		present, err := a.present(addr)
+		if err != nil {
+			errs = append(errs, err)
+		} else if present {
+			errs = append(errs, fmt.Errorf("%s is still there after its removal", addr))
+		}
 	}
 	return errors.Join(errs...)
 }

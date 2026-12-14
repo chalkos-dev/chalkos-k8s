@@ -45,7 +45,8 @@ type Versions struct {
 	Kubelet           string `json:"kubelet"`
 }
 
-// VIPFact is whether the node holds the cluster's VIPs.
+// VIPFact is whether the node holds the cluster's VIPs. A node that cannot tell may hold them and
+// counts as their holder, so vip-release runs before its reboot.
 type VIPFact struct {
 	Holder bool `json:"holder"`
 }
@@ -84,7 +85,7 @@ func (a *Agent) Facts(ctx context.Context) (Facts, error) {
 	}
 	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, AddonsApplied: st.AddonsApplied,
 		Versions:                Versions{APIServer: st.APIServerVersion, Kubelet: st.KubeletVersion},
-		VIP:                     VIPFact{Holder: st.VIP == "holder"},
+		VIP:                     VIPFact{Holder: st.VIP != "" && st.VIP != "standby"},
 		ControlPlaneCurrent:     st.ControlPlaneCurrent,
 		ControlPlanePodsCurrent: st.ControlPlanePodsCurrent,
 	}

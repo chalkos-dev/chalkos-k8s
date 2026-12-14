@@ -87,6 +87,9 @@ func TestAddAnnounceRemove(t *testing.T) {
 			if got, err := Held([]netip.Addr{a.IP}); err != nil || got != want {
 				t.Errorf("Held(%s) = %v, %v, want %v", a.IP, got, err, want)
 			}
+			if got, err := Present(a); err != nil || got != want {
+				t.Errorf("Present(%s) = %v, %v, want %v", a, got, err, want)
+			}
 		}
 	}
 	held(false)
@@ -169,6 +172,9 @@ func TestAddAnnounceRemove(t *testing.T) {
 	if err := Remove(Address{IP: v4.IP, Interface: "gone0"}); err != nil {
 		t.Errorf("removing from a missing interface: %v", err)
 	}
+	if present, err := Present(Address{IP: v4.IP, Interface: "gone0"}); err != nil || present {
+		t.Errorf("Present on a missing interface = %v, %v, want false", present, err)
+	}
 	if _, err := Add(Address{IP: v4.IP, Interface: "gone0"}); err == nil {
 		t.Error("added an address to a missing interface")
 	}
@@ -192,4 +198,24 @@ func addrInfo(t *testing.T, iface string, addr netip.Addr) (a netlink.Addr, foun
 		}
 	}
 	return netlink.Addr{}, false
+}
+
+// A dump the kernel interrupted, which may lack an address, is tried again; one it keeps
+// interrupting is an error rather than an answer.
+func TestCompleteDump(t *testing.T) {
+	dump := func(interrupted int) func() ([]int, error) {
+		return func() ([]int, error) {
+			if interrupted > 0 {
+				interrupted--
+				return []int{1}, netlink.ErrDumpInterrupted
+			}
+			return []int{1, 2}, nil
+		}
+	}
+	if got, err := completeDump(dump(dumpTries - 1)); err != nil || !slices.Equal(got, []int{1, 2}) {
+		t.Errorf("after %d interrupted dumps: %v, %v, want the complete one", dumpTries-1, got, err)
+	}
+	if got, err := completeDump(dump(dumpTries)); err == nil {
+		t.Errorf("after %d interrupted dumps: %v, want an error", dumpTries, got)
+	}
 }
