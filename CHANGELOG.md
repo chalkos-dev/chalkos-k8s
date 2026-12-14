@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.2](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.1...v0.15.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **vip:** hand off the VIPs only once they are removed ([#138](https://github.com/chalkos-dev/chalkos-k8s/issues/138)) ([e2320c3](https://github.com/chalkos-dev/chalkos-k8s/commit/e2320c32cff3823477810a8b0f244a5b3eb1d015))
+
+
+### Dependencies
+
+* update chalkos to v0.37.0 ([#140](https://github.com/chalkos-dev/chalkos-k8s/issues/140)) ([cfcf255](https://github.com/chalkos-dev/chalkos-k8s/commit/cfcf2550132f73405bf1a9cf439d165cb682dfa3))
+* update chalkos-router to v0.17.2 ([#141](https://github.com/chalkos-dev/chalkos-k8s/issues/141)) ([e6b6017](https://github.com/chalkos-dev/chalkos-k8s/commit/e6b601749064dd6495896d5232303b68a61ef6e0))
+
 ## [0.15.1](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.0...v0.15.1) (2026-12-13)
 
 
