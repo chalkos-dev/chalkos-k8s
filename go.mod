@@ -4,9 +4,9 @@ go 1.27.5
 
 require (
 	cel.dev/cel-go v0.33.4
-	github.com/chalkos-dev/chalkos v0.36.1
+	github.com/chalkos-dev/chalkos v0.37.0
 	github.com/chalkos-dev/chalkos-router v0.17.1
-	github.com/coreos/go-systemd/v22 v22.7.0
+	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/distribution/distribution/v3 v3.1.3
 	github.com/google/go-containerregistry v0.22.1
 	github.com/sirupsen/logrus v1.10.2
@@ -16,7 +16,7 @@ require (
 	go.etcd.io/etcd/client/v3 v3.7.4
 	go.etcd.io/etcd/server/v3 v3.7.4
 	go.uber.org/zap v1.28.0
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.12
 	k8s.io/api v0.37.3
@@ -27,7 +27,7 @@ require (
 require (
 	cel.dev/expr v0.25.3 // indirect
 	connectrpc.com/connect/v2 v2.0.2 // indirect
-	filippo.io/age v1.3.2 // indirect
+	filippo.io/age v1.4.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	filippo.io/hpke v0.4.0 // indirect
 	filippo.io/nistec v0.0.4 // indirect
