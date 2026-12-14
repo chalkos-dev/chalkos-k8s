@@ -2,11 +2,14 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"net/netip"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	kubernetestest "github.com/chalkos-dev/chalkos-k8s/pkg/agent/agenttest"
@@ -16,6 +19,7 @@ import (
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/vip"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
@@ -58,10 +62,60 @@ func TestStatusVIP(t *testing.T) {
 	if st, err := k.status(context.Background()); err != nil || st.VIP != "standby" {
 		t.Errorf("status %v, %v, want a standby", st, err)
 	}
-	k.vipHolder.Store(true)
+	k.vipHolder.Acquired()
 	if st, err := k.status(context.Background()); err != nil || st.VIP != "holder" {
 		t.Errorf("status %v, %v, want the holder", st, err)
 	}
+}
+
+// A node whose removal of the VIPs failed may still have them: it counts as their holder, and
+// vip-release says why it does not return.
+func TestReleaseVIPWhileTheRemovalFails(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	write(t, k.state.BootstrappedMarker(), "")
+	withVIP(t, k.state.Cluster)
+	k.vipHolder.Acquired()
+	k.vipHolder.Released(errors.New("remove 10.0.0.10 on eth0: device busy"))
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "holder" {
+		t.Errorf("status %v, %v, want the holder", st, err)
+	}
+	// vip-release answers within its own bound, before the hook's request ends, so the hook gets
+	// the reason rather than a cancelled request.
+	testwait.Bubble(t, func(t *testing.T) {
+		started := time.Now()
+		_, err := (&Agent{k: k}).ReleaseVIP(context.Background())
+		if err == nil || !strings.Contains(err.Error(), "may still hold the VIPs: remove 10.0.0.10 on eth0: device busy") {
+			t.Errorf("vip-release: %v, want why the node may still hold the VIPs", err)
+		}
+		if took := time.Since(started); took != VIPReleaseTimeout {
+			t.Errorf("vip-release answered after %v, want %v", took, VIPReleaseTimeout)
+		}
+	})
+}
+
+// A removal that fails for a while and then succeeds releases the VIPs within vip-release's bound.
+func TestReleaseVIPAfterTheRemovalFailedForAWhile(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	k.vipHolder.Acquired()
+	k.vipHolder.Released(errors.New("remove 10.0.0.10 on eth0: device busy"))
+	testwait.Bubble(t, func(t *testing.T) {
+		type result struct {
+			rel rollout.VIPReleased
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			rel, err := (&Agent{k: k}).ReleaseVIP(context.Background())
+			done <- result{rel, err}
+		}()
+		synctest.Wait() // vip-release waits for the removal
+		k.vipHolder.Released(nil)
+		if r := <-done; r.err != nil || !r.rel.Released {
+			t.Errorf("vip-release %+v, %v, want the VIPs released", r.rel, r.err)
+		}
+	})
 }
 
 // TestStatusVIPOfAnotherProcess checks that an agent with NoVIP, whose VIP election runs in
@@ -87,6 +141,29 @@ func TestStatusVIPOfAnotherProcess(t *testing.T) {
 	}
 	if want := []netip.Addr{netip.MustParseAddr("192.168.100.11")}; !slices.Equal(asked, want) {
 		t.Errorf("HoldsVIP asked for %v, want %v", asked, want)
+	}
+}
+
+// TestStatusVIPOfAnotherProcessUnknown checks that a node with NoVIP that cannot tell whether its
+// interfaces have the VIPs says so, and counts as their holder in its facts, so vip-release runs
+// before its reboot.
+func TestStatusVIPOfAnotherProcessUnknown(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	k := s.k
+	write(t, k.state.BootstrappedMarker(), "")
+	withVIP(t, k.state.Cluster)
+	k.o.NoVIP = true
+	k.hooks.HoldsVIP = func(k8s.Cluster) (bool, error) {
+		return false, errors.New("the address dump was interrupted 3 times")
+	}
+	if st, err := k.status(context.Background()); err != nil || st.VIP != "unknown: the address dump was interrupted 3 times" {
+		t.Errorf("status %v, %v, want the VIPs unknown", st, err)
+	}
+	// No etcd member answers: a cancelled ask leaves the facts' etcd part empty at once.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if f, err := (&Agent{k: k}).Facts(ctx); err != nil || !f.VIP.Holder {
+		t.Errorf("facts %+v, %v, want the node to count as the VIPs' holder", f, err)
 	}
 }
 
@@ -136,7 +213,7 @@ func changeShare(t *testing.T, p knode.State, change func(*kpki.Secrets)) {
 // connection of the new share.
 func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 	k, addrs := vipControlPlane(t)
-	held := func() bool { return addrs.held.Load() && k.vipHolder.Load() }
+	held := func() bool { return addrs.held.Load() && k.vipHolder.Holds() }
 	testwait.Eventually(t, "the node holds the VIPs", held)
 	released := addrs.released.Load()
 

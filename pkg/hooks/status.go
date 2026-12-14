@@ -62,7 +62,7 @@ func StatusBlocks(s agent.StatusAnswer) display.Status {
 		blocks = append(blocks, display.Block{Line: "control plane: " + s.ControlPlane, Problem: !s.ControlPlaneCurrent})
 	}
 	if s.VIP != "" {
-		blocks = append(blocks, display.Block{Line: "vip: " + s.VIP})
+		blocks = append(blocks, display.Block{Line: "vip: " + s.VIP, Problem: strings.HasPrefix(s.VIP, "unknown")})
 	}
 	switch {
 	case s.EtcdError != "":

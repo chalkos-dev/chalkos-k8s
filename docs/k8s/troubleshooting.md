@@ -61,7 +61,7 @@ The lines after the state:
 | `node ready: <status>` | The Node's `Ready` condition, with its reason and message when it is not `True`. |
 | `versions: API server <v>, kubelet <v>[, control-plane pods <state>]` | The API server the node's config names and the image's kubelet; on a control plane, `current` once its static pods run the images its config names and are `Ready`. |
 | `control plane: <state>` | On a control plane, `current` once its API server and etcd serve the certificates it holds, its API server answers ready and its static pods run on its current files; otherwise what is behind. |
-| `vip: holder` or `vip: standby` | On a control plane of a cluster with a VIP, whether it holds it. |
+| `vip: holder` or `vip: standby` | On a control plane of a cluster with a VIP, whether it holds it; `vip: unknown: <reason>` when the node cannot read its interfaces' addresses, and then it counts as the holder. |
 | `etcd: <role>, cluster <id>` | On a control plane, `voter` or `learner`, `leader` when it leads, and the etcd cluster's ID. |
 | `retired names: <names>` | On a control plane, the retired names its admission policy refuses. |
 | `source address: ...` | On a control plane, the other etcd members it reaches from an address its certificates lack, as [A control plane never becomes an etcd voter](#a-control-plane-never-becomes-an-etcd-voter) describes. |

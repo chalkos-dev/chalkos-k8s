@@ -146,8 +146,9 @@ func (h *Hooks) etcdRestartRelease(ctx context.Context, _ hook.Call, a agent.Res
 }
 
 // vipReleaseTimeout bounds a release of the VIPs: the holder resigns from the election within
-// seconds, or gives up on etcd and lets its lease expire.
-const vipReleaseTimeout = time.Minute
+// seconds, or gives up on etcd and lets its lease expire. The agent answers within its own bound,
+// so the hook hears why a node may still hold them.
+const vipReleaseTimeout = agent.VIPReleaseTimeout + 15*time.Second
 
 // vipRelease makes the node stand down from the VIP election, as before its reboot, so another
 // control plane takes the VIPs over while the node's API server still answers.

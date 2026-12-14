@@ -26,6 +26,9 @@ type fakeAddresses struct {
 	// releasedAt is when the node released addresses it held, in order.
 	mu         sync.Mutex
 	releasedAt []time.Time
+	// failing is how many releases fail from now, leaving the addresses on the node; failed counts
+	// the releases that failed.
+	failing, failed int
 }
 
 type holders struct {
@@ -54,6 +57,14 @@ func (f *fakeAddresses) Acquire() error {
 }
 
 func (f *fakeAddresses) Release() error {
+	f.mu.Lock()
+	if f.failing > 0 {
+		f.failing--
+		f.failed++
+		f.mu.Unlock()
+		return errors.New("the VIPs are still there after their removal")
+	}
+	f.mu.Unlock()
 	if f.held.Swap(false) {
 		f.mu.Lock()
 		f.releasedAt = append(f.releasedAt, time.Now())
@@ -62,6 +73,20 @@ func (f *fakeAddresses) Release() error {
 	}
 	f.released.Add(1)
 	return nil
+}
+
+// failReleases makes the next n releases fail.
+func (f *fakeAddresses) failReleases(n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.failing = n
+}
+
+// failedReleases counts the releases that failed.
+func (f *fakeAddresses) failedReleases() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.failed
 }
 
 // releases are the times of the releases of addresses the node held.
@@ -124,7 +149,7 @@ func startNodeWith(t *testing.T, ca pki.CertKey, url, name string, ttl int, h *h
 		Addresses: node.addrs,
 		TTL:       ttl,
 		Interval:  50 * time.Millisecond,
-		Holding:   &atomic.Bool{},
+		Holding:   &Ownership{},
 	}
 	t.Cleanup(node.election.Close)
 	if configure != nil {
@@ -164,7 +189,7 @@ func holder(t *testing.T, nodes []*electionNode) *electionNode {
 				count++
 			}
 		}
-		return count == 1 && found.election.Holding.Load()
+		return count == 1 && found.election.Holding.Holds()
 	})
 	return found
 }
@@ -256,6 +281,89 @@ func TestVIPStandDown(t *testing.T) {
 	}
 }
 
+// A holder that hands the VIPs off while their removal fails tries again, and resigns only once
+// they are gone: the standby never holds them while the holder still does.
+func TestVIPHandOffWaitsForTheRemoval(t *testing.T) {
+	t.Parallel()
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "cp0")
+	nodes, h := startElection(t, ca, m, 2)
+	first := holder(t, nodes)
+	campaigning(t, first.election.Client, 2)
+	first.addrs.failReleases(3)
+	first.healthy.Store(false)
+	testwait.Eventually(t, "the unhealthy node to release the VIPs", func() bool { return !first.addrs.held.Load() })
+	if second := holder(t, nodes); second == first {
+		t.Fatal("the unhealthy node holds the VIPs")
+	}
+	if n := first.addrs.failedReleases(); n != 3 {
+		t.Errorf("%d releases failed before the handoff, want 3", n)
+	}
+	if first.election.Holding.Holds() {
+		t.Error("the former holder still counts as holding the VIPs")
+	}
+	if _, most := h.count(); most != 1 {
+		t.Errorf("%d nodes held the VIPs at once", most)
+	}
+}
+
+// A holder whose removal of the VIPs keeps failing resigns once it can no longer count on its
+// lease, keeps trying to remove them and counts as holding them, and campaigns only once they
+// are gone.
+func TestVIPRemovalKeepsFailing(t *testing.T) {
+	t.Parallel()
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "cp0")
+	nodes, _ := startElection(t, ca, m, 2)
+	first := holder(t, nodes)
+	second := nodes[0]
+	if second == first {
+		second = nodes[1]
+	}
+	campaigning(t, first.election.Client, 2)
+	first.addrs.failReleases(1 << 30)
+	first.healthy.Store(false)
+	testwait.Eventually(t, "the standby to take the VIPs", func() bool { return second.addrs.held.Load() })
+	if n := first.addrs.failedReleases(); n < 3 {
+		t.Errorf("%d releases failed before the holder resigned, want it to try again", n)
+	}
+	if !first.election.Holding.Holds() || first.election.Holding.RemovalFailed() == nil {
+		t.Error("the node whose removal of the VIPs failed does not count as holding them")
+	}
+	// Healthy again, it keeps trying to remove them rather than campaign.
+	first.healthy.Store(true)
+	failed := first.addrs.failedReleases()
+	testwait.Eventually(t, "more attempts to remove the VIPs", func() bool { return first.addrs.failedReleases() >= failed+3 })
+	campaigning(t, second.election.Client, 1)
+	first.addrs.failReleases(0)
+	testwait.Eventually(t, "the removal", func() bool { return !first.election.Holding.Holds() })
+	campaigning(t, second.election.Client, 2)
+}
+
+// A node that cannot remove VIPs an earlier chalkd left behind does not campaign until it did.
+func TestVIPLeftoversBlockTheCampaign(t *testing.T) {
+	t.Parallel()
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "cp0")
+	h := &holders{}
+	first := startNodeWith(t, ca, m.ClientURL, "cp1", electionTTL, h, func(e *Election) {
+		f := e.Addresses.(*fakeAddresses)
+		f.held.Store(true)
+		h.change(1)
+		f.failReleases(1 << 30)
+	})
+	testwait.Eventually(t, "attempts to remove the leftovers", func() bool { return first.addrs.failedReleases() >= 3 })
+	if !first.election.Holding.Holds() {
+		t.Error("the node with leftovers it cannot remove does not count as holding the VIPs")
+	}
+	campaigning(t, first.election.Client, 0)
+	first.addrs.failReleases(0)
+	holder(t, []*electionNode{first})
+	if _, most := h.count(); most != 1 {
+		t.Errorf("%d nodes held the VIPs at once", most)
+	}
+}
+
 // A holder whose lease etcd revoked, as when it lost touch with etcd, releases the VIPs.
 func TestVIPReleasedOnLeaseLoss(t *testing.T) {
 	t.Parallel()
@@ -286,7 +394,7 @@ func TestVIPReleasedOnStop(t *testing.T) {
 	first := holder(t, nodes)
 	first.stop()
 	<-first.done
-	if now, _ := h.count(); now != 0 || first.election.Holding.Load() {
+	if now, _ := h.count(); now != 0 || first.election.Holding.Holds() {
 		t.Error("a stopped node holds the VIPs")
 	}
 }

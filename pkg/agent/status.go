@@ -145,10 +145,7 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 		st.AddonsApplied = k.appliedLocked()
 		k.mu.Unlock()
 		if len(c.VIP.Addresses) > 0 {
-			st.VIP = "standby"
-			if k.holdsVIP(c) {
-				st.VIP = "holder"
-			}
+			st.VIP = k.vipState(c)
 		}
 		if s, err := k.state.ReadSecrets(); err == nil {
 			share = &s
