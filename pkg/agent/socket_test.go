@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chalkos-dev/chalkos/pkg/testwait"
+
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
@@ -24,18 +26,18 @@ func TestBusy(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	// The server may not listen yet.
+	testwait.Eventually(t, "the agent's socket", func() bool {
+		_, err := AskBusy(context.Background(), path)
+		return err == nil
+	})
 	ask := func() string {
 		t.Helper()
-		var busy string
-		var err error
-		// The server may not listen yet.
-		for range 100 {
-			if busy, err = AskBusy(context.Background(), path); err == nil {
-				return busy
-			}
+		busy, err := AskBusy(context.Background(), path)
+		if err != nil {
+			t.Fatal(err)
 		}
-		t.Fatal(err)
-		return ""
+		return busy
 	}
 	if busy := ask(); busy != "" {
 		t.Errorf("a node that does not join: busy %q", busy)
