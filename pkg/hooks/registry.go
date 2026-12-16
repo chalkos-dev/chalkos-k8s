@@ -97,41 +97,6 @@ func registryDo(ctx context.Context, c *http.Client, method, path string, ok ...
 	return nil, fmt.Errorf("%s %s: the registry answers %s: %s", method, path, resp.Status, strings.TrimSpace(string(body)))
 }
 
-// registryList returns the list under field of the registry's answers to a GET of path and of
-// the next pages its Link headers name, as the catalog and a repository's tags are paged.
-func registryList(ctx context.Context, c *http.Client, path, field string) ([]string, error) {
-	var all []string
-	for path != "" {
-		resp, err := registryDo(ctx, c, http.MethodGet, path, http.StatusOK)
-		if err != nil {
-			return nil, err
-		}
-		var page map[string]json.RawMessage
-		err = json.NewDecoder(resp.Body).Decode(&page)
-		resp.Body.Close()
-		var items []string
-		if err == nil && page[field] != nil {
-			err = json.Unmarshal(page[field], &items)
-		}
-		if err != nil {
-			return nil, fmt.Errorf("GET %s: %w", path, err)
-		}
-		all = append(all, items...)
-		path = nextPage(resp.Header.Get("Link"))
-	}
-	return all, nil
-}
-
-// nextPage is the path a Link header names as the next page, as <path>; rel="next"; "" without
-// one.
-func nextPage(link string) string {
-	target, rel, ok := strings.Cut(link, ";")
-	if !ok || !strings.Contains(rel, `rel="next"`) {
-		return ""
-	}
-	return strings.Trim(strings.TrimSpace(target), "<>")
-}
-
 // registryCatalog lists the tagged images of the cluster registry the node serves, each tag with
 // its manifest's digest; a node that serves none lists none.
 func (h *Hooks) registryCatalog(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[RegistryCatalog] {
@@ -143,23 +108,12 @@ func (h *Hooks) registryCatalog(ctx context.Context, _ hook.Call, _ hook.None) h
 	if c == nil {
 		return hook.OK(cat, notServing)
 	}
-	repos, err := registryList(ctx, c, "/v2/_catalog?n=1000", "repositories")
+	cat.Images, err = catalogImages(ctx, c)
+	if errors.Is(err, errCatalogLimit) {
+		return hook.Denied[RegistryCatalog](ReasonCatalogLimit, "%v", err)
+	}
 	if err != nil {
 		return hook.Retry[RegistryCatalog](registryRetry, "%v", err)
-	}
-	for _, repo := range repos {
-		tags, err := registryList(ctx, c, "/v2/"+repo+"/tags/list?n=1000", "tags")
-		if err != nil {
-			return hook.Retry[RegistryCatalog](registryRetry, "%v", err)
-		}
-		slices.Sort(tags)
-		for _, tag := range tags {
-			digest, err := resolve(ctx, c, repo, tag)
-			if err != nil {
-				return hook.Retry[RegistryCatalog](registryRetry, "%v", err)
-			}
-			cat.Images = append(cat.Images, RegistryImage{Repository: repo, Tag: tag, Digest: digest})
-		}
 	}
 	return hook.OK(cat, "images: %d", len(cat.Images))
 }

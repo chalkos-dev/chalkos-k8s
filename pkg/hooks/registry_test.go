@@ -47,15 +47,20 @@ func serveRegistry(t *testing.T, ref string) (socket, digest string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	socket = filepath.Join(t.TempDir(), "registry.sock")
+	return registrySocket(t, r.Local()), d.String()
+}
+
+func registrySocket(t *testing.T, handler http.Handler) string {
+	t.Helper()
+	socket := filepath.Join(t.TempDir(), "registry.sock")
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &http.Server{Handler: r.Local()}
+	srv := &http.Server{Handler: handler}
 	go srv.Serve(l)
 	t.Cleanup(func() { srv.Close() })
-	return socket, d.String()
+	return socket
 }
 
 // registry-catalog lists the registry's tags with their digests, registry-delete deletes an

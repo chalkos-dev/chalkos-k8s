@@ -363,6 +363,12 @@ cp2              docker.io/library/busybox                        1.37.0        
 cp3              docker.io/library/busybox                        1.37.0               sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
 ```
 
+Each node lists up to 1,024 repositories and 4,096 tags in total. The scan reads at most
+2,048 pages of up to 1 MiB each, with an 8 MiB total across repository and tag pages.
+Up to four digest lookups run at once. The complete result must fit the 1 MiB hook response.
+If a limit is exceeded or pagination loops, the node returns `CATALOG_LIMIT` without partial
+results. Check the registry directly and reduce the listing before retrying.
+
 Each serving node lists what it holds, so an endpoint that lacks a tag, or holds it with another
 digest, shows by its rows; push the image again to make the endpoints alike. With every image of
 `refs.txt` pushed, each shows once for each serving node. A node that serves no
