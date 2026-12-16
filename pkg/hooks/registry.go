@@ -63,7 +63,8 @@ var manifestTypes = strings.Join([]string{
 	"application/vnd.docker.distribution.manifest.v2+json",
 }, ", ")
 
-// registryClient is a client of the registry's socket, or nil, on a node that serves none.
+// registryClient returns a private client, or nil on a node that serves no registry.
+// The caller closes idle connections when the hook finishes.
 func (h *Hooks) registryClient() (*http.Client, error) {
 	if _, err := os.Stat(h.o.RegistrySocket); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -108,6 +109,7 @@ func (h *Hooks) registryCatalog(ctx context.Context, _ hook.Call, _ hook.None) h
 	if c == nil {
 		return hook.OK(cat, notServing)
 	}
+	defer c.CloseIdleConnections()
 	cat.Images, err = catalogImages(ctx, c)
 	if errors.Is(err, errCatalogLimit) {
 		return hook.Denied[RegistryCatalog](ReasonCatalogLimit, "%v", err)
@@ -161,6 +163,7 @@ func (h *Hooks) registryDelete(ctx context.Context, _ hook.Call, a RegistryDelet
 	if c == nil {
 		return hook.OK(hook.None{}, notServing)
 	}
+	defer c.CloseIdleConnections()
 	digest, err := resolve(ctx, c, repo, ref)
 	if err != nil {
 		return hook.Retry[hook.None](registryRetry, "%v", err)
@@ -186,6 +189,7 @@ func (h *Hooks) registryCollect(ctx context.Context, _ hook.Call, _ hook.None) h
 	if c == nil {
 		return hook.OK(clusterregistry.GCResult{}, notServing)
 	}
+	defer c.CloseIdleConnections()
 	resp, err := registryDo(ctx, c, http.MethodPost, clusterregistry.GCPath, http.StatusOK)
 	if err != nil {
 		return hook.Retry[clusterregistry.GCResult](registryRetry, "%v", err)
