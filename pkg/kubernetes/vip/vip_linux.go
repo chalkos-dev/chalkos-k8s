@@ -11,7 +11,7 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/internal/netdump"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/netdump"
 )
 
 // Address is a virtual IP on an interface.

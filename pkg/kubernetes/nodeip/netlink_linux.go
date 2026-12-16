@@ -8,7 +8,7 @@ import (
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
-	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/internal/netdump"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/netdump"
 )
 
 // SystemAddresses lists the addresses of the node's interfaces that are up. It leaves out
