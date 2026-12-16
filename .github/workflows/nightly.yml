@@ -1,9 +1,8 @@
-# Runs CI on main each night: nix flake check, govulncheck and every end-to-end check of the
-# flake's legacyPackages e2e, each in a job of its own, as a pull request's e2e label runs them;
-# the checks that boot VMs take too long to run on every pull request, and the Go vulnerability
-# database changes without a push. A failing check opens or updates the issue labelled
-# ci-failure. vulnix scans the release images' packages for CVEs and opens an issue labelled
-# security for a high-score match. Forks do not run it.
+# Runs nix flake check, govulncheck, the container test and every exported VM and end-to-end
+# check on main each night. Each VM and end-to-end check gets its own job.
+# A failing check opens or updates the issue labelled ci-failure. vulnix scans the release
+# images' packages for CVEs and opens an issue labelled security for a high-score match.
+# Forks do not run it.
 name: nightly
 
 on:

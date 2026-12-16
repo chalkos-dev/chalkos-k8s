@@ -42,6 +42,15 @@
 - name: vm
   color: "1d76db"
   description: Runs every VM check
+- name: vm:node
+  color: "1d76db"
+  description: Runs the control plane and kubelet registration VM check
+- name: vm:bgp
+  color: "1d76db"
+  description: Runs the BGP session and route withdrawal VM check
+- name: vm:registry
+  color: "1d76db"
+  description: Runs the registry access and trust VM check
 - name: ci-failure
   color: "b60205"
   description: CI failed on main or in the nightly run

@@ -3,7 +3,7 @@
 # end-to-end checks of the flake's legacyPackages e2e, which e2e names all of but those marked
 # nightlyOnly and e2e:<check> one, and its VM checks, vmChecks, which vm names all of and
 # vm:<check> one, as .github/labels.yml defines them; adding a label runs the workflow again. The
-# nightly run, which calls this workflow, runs every end-to-end check. Every run but a draft's also
+# nightly run includes every end-to-end and VM check. Every run but a draft's also
 # runs govulncheck, which reads the Go vulnerability database from the network and so runs outside
 # the flake's checks, and the release pull request runs release-pr. The container test, which runs
 # Docker and so runs outside the flake's checks too, runs on every push to main, in the nightly run
@@ -52,7 +52,7 @@ jobs:
         run: nix flake check --print-build-logs --keep-going
 
   # The end-to-end and VM checks the pull request's labels name, each in a job of its own, and in
-  # the nightly run every end-to-end check. A push to main runs none.
+  # the nightly run every end-to-end and VM check. A push to main runs none.
   e2e-checks:
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
@@ -71,28 +71,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
-          if [ "$EVENT" != pull_request ]; then
-            checks=$(nix eval --json .#legacyPackages.x86_64-linux.e2e --apply 'e: map (n: "e2e." + n) (builtins.attrNames e)')
-            echo "checks=$checks" >>"$GITHUB_OUTPUT"
-            echo "$checks"
-            exit 0
-          fi
-          # The Nix expression's ${n} is Nix's interpolation, not the shell's.
-          # shellcheck disable=SC2016
-          all=$(nix eval --json .#legacyPackages.x86_64-linux --apply 'p: {
-            e2e = builtins.attrNames p.e2e;
-            vm = builtins.attrNames p.vmChecks;
-            nightlyOnly = builtins.filter (n: p.e2e.${n}.nightlyOnly or false) (builtins.attrNames p.e2e);
-          }')
-          # Each check by its attribute path: e2e.<check> for e2e and e2e:<check>, vmChecks.<check>
-          # for vm and vm:<check>. The group's label leaves out the nightly-only checks.
-          checks=$(jq -c --argjson labels "$LABELS" '
-            .nightlyOnly as $nightly |
-            def pick($group; $attr):
-              [.[$group][] as $n
-               | select(($labels | index([$group])) and ($nightly | index([$n]) | not) or ($labels | index([$group + ":" + $n])))
-               | "\($attr).\($n)"];
-            pick("e2e"; "e2e") + pick("vm"; "vmChecks")' <<<"$all")
+          all=$(nix eval --json .#legacyPackages.x86_64-linux --apply "$(cat nix/ci-checks.nix)")
+          checks=$(jq -ce --arg event "$EVENT" --argjson labels "$LABELS" \
+            -f .github/scripts/k8s-checks.jq <<<"$all")
           echo "checks=$checks" >>"$GITHUB_OUTPUT"
           echo "$checks"
 

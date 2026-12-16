@@ -5,10 +5,61 @@
   pkgs,
   chalkos-k8s,
   outPath,
+  vmPackages,
   # The schemas of the newest release's KVM image.
   schemas,
 }:
 {
+  # Test the workflow selector against the real flake exports without booting VMs.
+  ci-matrix =
+    let
+      exports = import ../ci-checks.nix vmPackages;
+      vm = map (name: "vmChecks.${name}") (builtins.attrNames vmPackages.vmChecks);
+      e2e = map (name: "e2e.${name}") (builtins.attrNames vmPackages.e2e);
+    in
+    pkgs.runCommand "chalkos-k8s-ci-matrix"
+      {
+        nativeBuildInputs = [
+          pkgs.actionlint
+          pkgs.shellcheck
+          pkgs.jq
+          pkgs.yq-go
+        ];
+        exports = builtins.toJSON exports;
+        expected = builtins.toJSON (e2e ++ vm);
+        expectedVM = builtins.toJSON vm;
+      }
+      ''
+        cd ${outPath}
+        actionlint -shellcheck shellcheck .github/workflows/{ci,nightly}.yml
+        selectChecks() {
+          jq -ce --arg event "$1" --argjson labels "$2" -f .github/scripts/k8s-checks.jq <<<"$exports"
+        }
+        test "$(selectChecks schedule null)" = "$expected"
+        test "$(selectChecks workflow_dispatch null)" = "$expected"
+        test "$(selectChecks pull_request '["vm"]')" = "$expectedVM"
+        test "$(selectChecks pull_request '[]')" = '[]'
+        test "$(selectChecks pull_request '["e2e:container","vm:unknown"]')" = '[]'
+        test "$(selectChecks pull_request '["e2e","vm","e2e:ha","vm:bgp"]')" = "$expected"
+        test "$(selectChecks pull_request '["e2e"]')" = '["e2e.bgp","e2e.cluster","e2e.reboot"]'
+        test "$(selectChecks pull_request '["vm:bgp","e2e:bgp"]')" = '["e2e.bgp","vmChecks.bgp"]'
+        # A nightly run should fail visibly if either export disappears.
+        for group in vmChecks e2e; do
+          if exports=$(jq --arg group "$group" '.[$group] = []' <<<"$exports") selectChecks schedule null; then
+            echo "accepted an empty $group" >&2
+            exit 1
+          fi
+        done
+        labels=$(yq -o=json '[.[].name]' .github/labels.yml)
+        for check in $(jq -r '.[]' <<<"$expected"); do
+          label="''${check/vmChecks./vm:}"
+          label="''${label/e2e./e2e:}"
+          jq -e --arg label "$label" 'index($label) != null' <<<"$labels" >/dev/null
+          test "$(selectChecks pull_request "[\"$label\"]")" = "[\"$check\"]"
+        done
+        touch "$out"
+      '';
+
   go-test = chalkos-k8s.overrideAttrs (old: {
     pname = "chalkos-k8s-go-test";
     # The node address picker's tests add links and addresses with ip in a network namespace.

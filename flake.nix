@@ -160,6 +160,7 @@
       // import ./nix/checks {
         inherit pkgs chalkos-k8s;
         inherit (self) outPath;
+        vmPackages = self.legacyPackages.${system};
         schemas = self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosSchemas;
       }
       // import ./nix/checks/features.nix {
@@ -253,6 +254,7 @@
         packages = [
           pkgs.chalkos.go
           pkgs.chalkos.go.tools.gopls.latest
+          pkgs.iproute2
           pkgs.nixfmt
           pkgs.deadnix
         ];
