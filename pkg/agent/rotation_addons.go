@@ -28,7 +28,20 @@ import (
 const restartedAnnotation = "chalkos.dev/restarted-at"
 
 // workload is a Deployment, DaemonSet or StatefulSet that chalkd applied.
-type workload struct{ kind, namespace, name string }
+type workload struct {
+	kind, namespace, name string
+	uid                   types.UID
+}
+
+func (w workload) verify(m metav1.ObjectMeta) error {
+	if m.UID != w.uid {
+		return fmt.Errorf("%s was replaced during rotation", w)
+	}
+	if m.DeletionTimestamp != nil {
+		return fmt.Errorf("%s is being deleted during rotation", w)
+	}
+	return nil
+}
 
 func (w workload) String() string { return w.namespace + "/" + w.kind + "/" + w.name }
 
@@ -48,23 +61,21 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 	if err != nil {
 		return nil, nil, err
 	}
-	patch := fmt.Appendf(nil, `{"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, restartedAnnotation, r.now().UTC().Format(time.RFC3339))
+	stamp := r.now().UTC().Format(time.RFC3339)
 	var rollouts []workload
 	for _, w := range workloads {
 		// A workload replaced since the list by one chalkd did not apply is not an add-on.
 		if ok, err := stillApplied(ctx, r.apps, w); err != nil {
 			return restarted, notWaited, fmt.Errorf("read %s: %w", w, err)
 		} else if !ok {
-			log.Printf("rotation: %s is gone or no longer applied by chalkd; not restarted", w)
-			continue
+			return restarted, notWaited, fmt.Errorf("%s is no longer applied by chalkd", w)
 		}
 		if err := ctx.Err(); err != nil {
 			return restarted, notWaited, err
 		}
+		// Bind the patch to the object we checked even if the name is reused.
+		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q},"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, w.uid, restartedAnnotation, stamp)
 		rollsOut, err := patchWorkload(ctx, r.apps, w, patch)
-		if apierrors.IsNotFound(err) {
-			continue
-		}
 		if err != nil {
 			return restarted, notWaited, fmt.Errorf("restart %s: %w", w, err)
 		}
@@ -79,9 +90,9 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 	for _, w := range rollouts {
 		if err := poll.UntilDone(ctx, w.String()+" to roll out", r.interval, func(ctx context.Context) error {
 			err := rolledOut(ctx, r.apps, w)
-			// A deleted workload has no rollout left to wait for.
+			// A deleted controller can leave its pods running with old credentials.
 			if apierrors.IsNotFound(err) {
-				return nil
+				return poll.Permanent{Err: fmt.Errorf("cannot verify rollout of %s: %w", w, err)}
 			}
 			return err
 		}); err != nil {
@@ -101,6 +112,7 @@ func (r addonRollout) discover(ctx context.Context, bundle string) ([]workload, 
 	// The workloads are listed again after each wait, until a list names no namespace not waited
 	// for, so one applied during a wait is restarted too.
 	waited := map[string]bool{}
+	var previous []workload
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -109,6 +121,17 @@ func (r addonRollout) discover(ctx context.Context, bundle string) ([]workload, 
 		if err != nil {
 			return nil, err
 		}
+		// Do not lose a controller while waiting for namespace trust.
+		current := make(map[workload]bool, len(workloads))
+		for _, w := range workloads {
+			current[w] = true
+		}
+		for _, w := range previous {
+			if !current[w] {
+				return nil, fmt.Errorf("%s disappeared or changed ownership during rotation", w)
+			}
+		}
+		previous = workloads
 		more := false
 		for _, w := range workloads {
 			if waited[w.namespace] {
@@ -173,10 +196,10 @@ func stillApplied(ctx context.Context, apps appsclient.AppsV1Interface, w worklo
 			meta = st.ObjectMeta
 		}
 	}
-	if apierrors.IsNotFound(err) {
-		return false, nil
+	if err != nil {
+		return false, err
 	}
-	return err == nil && appliedByChalkd(meta), err
+	return appliedByChalkd(meta), w.verify(meta)
 }
 
 // appliedByChalkd reports whether chalkd applied the object.
@@ -196,7 +219,7 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 		start := len(workloads)
 		for _, m := range metas {
 			if appliedByChalkd(m) {
-				workloads = append(workloads, workload{kind, m.Namespace, m.Name})
+				workloads = append(workloads, workload{kind, m.Namespace, m.Name, m.UID})
 			}
 		}
 		slices.SortFunc(workloads[start:], func(a, b workload) int {
@@ -259,6 +282,9 @@ func rolledOut(ctx context.Context, apps appsclient.AppsV1Interface, w workload)
 		if err != nil {
 			return err
 		}
+		if err := w.verify(d.ObjectMeta); err != nil {
+			return poll.Permanent{Err: err}
+		}
 		st, want := d.Status, replicas(d.Spec.Replicas)
 		if st.ObservedGeneration < d.Generation || st.UpdatedReplicas != want || st.AvailableReplicas != want || st.Replicas != want {
 			return fmt.Errorf("%d of %d pods updated, %d available and %d in all", st.UpdatedReplicas, want, st.AvailableReplicas, st.Replicas)
@@ -268,6 +294,9 @@ func rolledOut(ctx context.Context, apps appsclient.AppsV1Interface, w workload)
 		if err != nil {
 			return err
 		}
+		if err := w.verify(d.ObjectMeta); err != nil {
+			return poll.Permanent{Err: err}
+		}
 		st := d.Status
 		if st.ObservedGeneration < d.Generation || st.UpdatedNumberScheduled != st.DesiredNumberScheduled || st.NumberAvailable != st.DesiredNumberScheduled {
 			return fmt.Errorf("%d of %d pods updated and %d available", st.UpdatedNumberScheduled, st.DesiredNumberScheduled, st.NumberAvailable)
@@ -276,6 +305,9 @@ func rolledOut(ctx context.Context, apps appsclient.AppsV1Interface, w workload)
 		s, err := apps.StatefulSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{})
 		if err != nil {
 			return err
+		}
+		if err := w.verify(s.ObjectMeta); err != nil {
+			return poll.Permanent{Err: err}
 		}
 		st, want := s.Status, replicas(s.Spec.Replicas)
 		if st.ObservedGeneration < s.Generation || st.UpdatedReplicas != want || st.ReadyReplicas != want || st.CurrentRevision != st.UpdateRevision {
