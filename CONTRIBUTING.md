@@ -6,8 +6,10 @@ and its [Contribute](https://chalkos.dev/contribute/) pages describe in more det
 
 ## Set up
 
-You need an x86-64 Linux machine with Nix and flakes enabled, and `/dev/kvm` for the tests that
-boot virtual machines. The development shell has every other tool:
+Use x86-64 Linux with Nix and flakes enabled. The Go tests create user and network
+namespaces, so the host must allow unprivileged user namespaces. The development shell
+provides Go and `ip`. The VM and end-to-end checks also need a builder with access to
+`/dev/kvm`.
 
 ```sh
 git clone https://github.com/chalkos-dev/chalkos-k8s
@@ -18,9 +20,32 @@ nix develop
 ## Run the tests
 
 ```sh
-nix develop -c go test ./...  # the Go tests, once there are Go packages
-nix flake check               # the image's tests and the lint
+go test ./...
+go vet ./...
+nix flake check --print-build-logs
 ```
+
+The flake checks include Go tests and vet, the newest minor's KVM image tests, schema
+fixtures, feature and template evaluation, strict docs, lint and the CI matrix. To test
+workflow selection alone, run `nix build --no-link .#checks.x86_64-linux.ci-matrix`.
+
+The following checks boot VMs separately. For example, run
+`nix build --no-link --print-build-logs .#vmChecks.node` locally or add `vm:node` to a PR.
+
+| Nix target | PR label | Coverage |
+| --- | --- | --- |
+| `.#vmChecks.node` | `vm:node` | Control plane startup and kubelet registration |
+| `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
+| `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
+| `.#e2e.cluster` | `e2e:cluster` | Cluster setup, rotation and worker removal |
+| `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
+| `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering |
+| `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |
+
+The `vm` label selects all three dedicated VM checks. The `e2e` label selects all
+end-to-end checks except those marked `nightlyOnly` (currently HA). It also runs the
+separate Docker container test. Use `e2e:container` for just that test. Label selections
+combine, so adding `e2e:ha` alongside `e2e` includes HA.
 
 ## Commit
 
@@ -58,17 +83,16 @@ Every change reaches `main` through a pull request, which a squash merge puts on
 commit, with the template's checklist filled in. The pull request's title becomes that commit's
 subject, and release-please writes the changelog from it, so the title is a Conventional Commit
 too. CI checks the title and every commit's sign-off and runs `nix flake check` on every pull
-request. It runs the checks that boot VMs when the pull request's labels name them: `e2e` runs
-every end-to-end check of `nix/e2e.nix` except the nightly-only ones, and `e2e:<check>` one, such
-as `e2e:ha`; `vm` runs every VM check of `nix/checks`.
+request. Adding a [test label](#run-the-tests) starts a new run.
 
 Every pull request that is not a draft also runs `nix run .#govulncheck`, which checks the Go code
 against the Go vulnerability database and fails when the code calls a function with a known
 vulnerability. Run it the same way before you push a dependency change. The release pull request
 also runs `release-pr`, as [Release](#release) describes.
 
-A push to `main` runs `nix flake check` and govulncheck. The nightly run does the same, since the
-vulnerability database changes without a push, and runs every end-to-end check. A failure opens
+A push to `main` runs `nix flake check`, govulncheck and the container test. The nightly
+workflow runs daily at 02:17 UTC or on manual dispatch. It adds every VM and end-to-end
+check exported by the flake, including HA, each in a separate job. A failure opens
 the issue labelled `ci-failure`, or comments on the open one. The nightly run also scans the
 release images' packages with vulnix and opens an issue labelled `security` for a CVE with a CVSS
 v3 score of 7 or more. Matches that do not apply go in `.github/vulnix-whitelist.toml` with their
