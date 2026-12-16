@@ -100,7 +100,7 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("encrypted-current", h.encryptedCurrent, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("pods-trust-ca", h.podsTrustCA, hook.Timeout(apiTimeout), hook.Reasons(append([]string{ReasonNeedsRestart}, agent.Reasons...)...)),
 		hook.Read("tokens-current", h.tokensCurrent, hook.Timeout(apiTimeout), hook.Reasons(append([]string{ReasonRecreate}, agent.Reasons...)...)),
-		hook.Read("registry-catalog", h.registryCatalog, hook.Timeout(registryTimeout)),
+		hook.Read("registry-catalog", h.registryCatalog, hook.Timeout(registryTimeout), hook.Reasons(ReasonCatalogLimit)),
 		hook.Write("registry-delete", h.registryDelete, hook.Timeout(registryTimeout), hook.Reasons(ReasonBadImage)),
 		hook.Write("registry-gc", h.registryCollect, hook.Timeout(collectTimeout)),
 	}
