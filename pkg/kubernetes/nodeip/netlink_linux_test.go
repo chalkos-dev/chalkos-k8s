@@ -1,10 +1,13 @@
 package nodeip
 
 import (
+	"errors"
+	"net"
 	"net/netip"
 	"slices"
 	"testing"
 
+	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/netnstest"
@@ -155,5 +158,58 @@ func TestSystemAddresses(t *testing.T) {
 		if a.Interface == "" || !a.IP.IsValid() {
 			t.Errorf("address %+v", a)
 		}
+	}
+}
+
+func TestInterruptedNodeAddresses(t *testing.T) {
+	device := func(index int, name string) netlink.Link {
+		return &netlink.Device{LinkAttrs: netlink.LinkAttrs{Index: index, Name: name, Flags: net.FlagUp}}
+	}
+	links := []netlink.Link{device(1, "eth1"), device(2, "eth0")}
+	addrs := []netlink.Addr{
+		{LinkIndex: 1, IPNet: &net.IPNet{IP: net.ParseIP("192.0.2.2").To4()}},
+		{LinkIndex: 2, IPNet: &net.IPNet{IP: net.ParseIP("192.0.2.1").To4()}},
+	}
+	for _, tc := range []struct {
+		name                 string
+		linkErr, addrErr     error
+		wantLinks, wantAddrs int
+		wantErr              error
+	}{
+		{"partial links", netlink.ErrDumpInterrupted, nil, 2, 1, nil},
+		{"partial addresses", nil, netlink.ErrDumpInterrupted, 2, 2, nil},
+		{"persistent interruption", nil, netlink.ErrDumpInterrupted, 3, 3, netlink.ErrDumpInterrupted},
+		{"permission denied", unix.EPERM, nil, 1, 0, unix.EPERM},
+		{"address failure", nil, unix.EIO, 1, 1, unix.EIO},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var l, a int
+			got, err := systemAddresses(func() ([]netlink.Link, error) {
+				l++
+				if l == 1 && tc.linkErr != nil {
+					return links[:1], tc.linkErr
+				}
+				return links, nil
+			}, func() ([]netlink.Addr, error) {
+				a++
+				if tc.addrErr != nil && (a == 1 || tc.wantErr != nil) {
+					return addrs[:1], tc.addrErr
+				}
+				return addrs, nil
+			})
+			if l != tc.wantLinks || a != tc.wantAddrs || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("got %d link and %d address reads, error %v", l, a, err)
+			}
+			if err != nil {
+				if got != nil {
+					t.Fatalf("partial results %v", got)
+				}
+				return
+			}
+			picked, err := (Selector{}).Select(got)
+			if err != nil || len(picked) != 1 || picked[0].IP.String() != "192.0.2.1" {
+				t.Fatalf("selected %v, %v", picked, err)
+			}
+		})
 	}
 }

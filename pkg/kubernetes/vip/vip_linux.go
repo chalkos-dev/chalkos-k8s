@@ -10,6 +10,8 @@ import (
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/internal/netdump"
 )
 
 // Address is a virtual IP on an interface.
@@ -79,7 +81,7 @@ func Present(a Address) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("look for %s: %w", a, err)
 	}
-	addrs, err := completeDump(func() ([]netlink.Addr, error) { return netlink.AddrList(link, netlink.FAMILY_ALL) })
+	addrs, err := netdump.Complete(func() ([]netlink.Addr, error) { return netlink.AddrList(link, netlink.FAMILY_ALL) })
 	if err != nil {
 		return false, fmt.Errorf("look for %s: %w", a, err)
 	}
@@ -90,7 +92,11 @@ func Present(a Address) (bool, error) {
 // the VIPs adds them; a process that does not hold the VIPs itself learns from it whether the
 // node does.
 func Held(ips []netip.Addr) (bool, error) {
-	addrs, err := completeDump(func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
+	return held(ips, func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
+}
+
+func held(ips []netip.Addr, list func() ([]netlink.Addr, error)) (bool, error) {
+	addrs, err := netdump.Complete(list)
 	if err != nil {
 		return false, fmt.Errorf("list the node's addresses: %w", err)
 	}
@@ -105,21 +111,6 @@ func hasAddress(addrs []netlink.Addr, ips []netip.Addr) bool {
 		ip, ok := netip.AddrFromSlice(a.IP)
 		return ok && slices.Contains(ips, ip.Unmap())
 	})
-}
-
-// dumpTries is how often a dump the kernel interrupted is tried.
-const dumpTries = 3
-
-// completeDump calls dump until the kernel does not interrupt it, dumpTries times at most: an
-// interrupted dump may lack an address the node has.
-func completeDump[T any](dump func() ([]T, error)) ([]T, error) {
-	for range dumpTries {
-		out, err := dump()
-		if !errors.Is(err, netlink.ErrDumpInterrupted) {
-			return out, err
-		}
-	}
-	return nil, fmt.Errorf("the kernel interrupted %d dumps", dumpTries)
 }
 
 // hostAddr is ip as a host address, /32 or /128, on the interface with the index.
