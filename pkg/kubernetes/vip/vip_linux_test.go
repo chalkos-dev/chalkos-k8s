@@ -3,6 +3,7 @@ package vip
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"net"
 	"net/netip"
 	"os/exec"
@@ -200,22 +201,19 @@ func addrInfo(t *testing.T, iface string, addr netip.Addr) (a netlink.Addr, foun
 	return netlink.Addr{}, false
 }
 
-// A dump the kernel interrupted, which may lack an address, is tried again; one it keeps
-// interrupting is an error rather than an answer.
-func TestCompleteDump(t *testing.T) {
-	dump := func(interrupted int) func() ([]int, error) {
-		return func() ([]int, error) {
-			if interrupted > 0 {
-				interrupted--
-				return []int{1}, netlink.ErrDumpInterrupted
+func TestHeldInterrupted(t *testing.T) {
+	ip := netip.MustParseAddr("192.0.2.1")
+	for _, complete := range []bool{true, false} {
+		calls := 0
+		got, err := held([]netip.Addr{ip}, func() ([]netlink.Addr, error) {
+			calls++
+			if complete && calls == 3 {
+				return []netlink.Addr{*hostAddr(ip, 1)}, nil
 			}
-			return []int{1, 2}, nil
+			return nil, netlink.ErrDumpInterrupted
+		})
+		if calls != 3 || got != complete || (complete && err != nil) || (!complete && !errors.Is(err, netlink.ErrDumpInterrupted)) {
+			t.Errorf("complete=%v: held=%v, err=%v after %d calls", complete, got, err, calls)
 		}
-	}
-	if got, err := completeDump(dump(dumpTries - 1)); err != nil || !slices.Equal(got, []int{1, 2}) {
-		t.Errorf("after %d interrupted dumps: %v, %v, want the complete one", dumpTries-1, got, err)
-	}
-	if got, err := completeDump(dump(dumpTries)); err == nil {
-		t.Errorf("after %d interrupted dumps: %v, want an error", dumpTries, got)
 	}
 }

@@ -1,25 +1,42 @@
 package nodeip
 
 import (
-	"errors"
 	"fmt"
 	"net"
 	"net/netip"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/netdump"
 )
 
 // SystemAddresses lists the addresses of the node's interfaces that are up. It leaves out
 // addresses the node cannot be reached at or should not be registered with (see usable).
 // net.Interfaces does not report these flags, so the addresses come from netlink, and so do the
-// kinds of the interfaces. A dump the kernel interrupts because the interfaces changed meanwhile
-// is taken as it came.
+// kinds of the interfaces. If either dump is interrupted, read both again so that
+// the link indices used to match addresses come from the same attempt.
 func SystemAddresses() ([]Address, error) {
-	links, err := netlink.LinkList()
-	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
-		return nil, fmt.Errorf("list the node's interfaces: %w", err)
-	}
+	return systemAddresses(netlink.LinkList, func() ([]netlink.Addr, error) {
+		return netlink.AddrList(nil, netlink.FAMILY_ALL)
+	})
+}
+
+func systemAddresses(links func() ([]netlink.Link, error), addresses func() ([]netlink.Addr, error)) ([]Address, error) {
+	return netdump.Complete(func() ([]Address, error) {
+		ls, err := links()
+		if err != nil {
+			return nil, fmt.Errorf("list the node's interfaces: %w", err)
+		}
+		addrs, err := addresses()
+		if err != nil {
+			return nil, fmt.Errorf("list the node's addresses: %w", err)
+		}
+		return interfaceAddresses(ls, addrs), nil
+	})
+}
+
+func interfaceAddresses(links []netlink.Link, addrs []netlink.Addr) []Address {
 	up := map[int]Link{}
 	for _, l := range links {
 		a := l.Attrs()
@@ -39,10 +56,6 @@ func SystemAddresses() ([]Address, error) {
 		}
 		up[a.Index] = Link{Name: a.Name, Loopback: a.Flags&net.FlagLoopback != 0, Kind: kind, MTU: a.MTU}
 	}
-	addrs, err := netlink.AddrList(nil, netlink.FAMILY_ALL)
-	if err != nil && !errors.Is(err, netlink.ErrDumpInterrupted) {
-		return nil, fmt.Errorf("list the node's addresses: %w", err)
-	}
 	var found []Address
 	for _, a := range addrs {
 		link, ok := up[a.LinkIndex]
@@ -56,7 +69,7 @@ func SystemAddresses() ([]Address, error) {
 		}
 		found = append(found, Address{Interface: link.Name, IP: ip.Unmap(), Link: link})
 	}
-	return found, nil
+	return found
 }
 
 // usable reports whether an address of the flags may be registered: not tentative, whose
