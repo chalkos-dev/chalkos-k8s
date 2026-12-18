@@ -2,7 +2,7 @@
   description = "A chalkos-k8s image with the BIRD BGP extension in place of FRR";
 
   # chalkos-k8s pins the chalkos whose lib builds and tests the image.
-  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.15.2"; # x-release-please-version
+  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.15.3"; # x-release-please-version
 
   outputs =
     { self, chalkos-k8s, ... }:

@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.15.3](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.2...v0.15.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **nodeip:** discard interrupted network snapshots before selecting addresses ([#142](https://github.com/chalkos-dev/chalkos-k8s/issues/142)) ([8146e6a](https://github.com/chalkos-dev/chalkos-k8s/commit/8146e6acc32041d198b7940b8123e9d9ac662b17))
+* **registry:** bound catalog scans and reject pagination loops ([#143](https://github.com/chalkos-dev/chalkos-k8s/issues/143)) ([5000d3d](https://github.com/chalkos-dev/chalkos-k8s/commit/5000d3dec9d557965fe235adf8b0e4c07b0b504a)), closes [#133](https://github.com/chalkos-dev/chalkos-k8s/issues/133)
+* **registry:** close idle connections when each hook returns ([#145](https://github.com/chalkos-dev/chalkos-k8s/issues/145)) ([af830b8](https://github.com/chalkos-dev/chalkos-k8s/commit/af830b817081d9891a1957025d6ced01a48decfe)), closes [#134](https://github.com/chalkos-dev/chalkos-k8s/issues/134)
+
+
+### Dependencies
+
+* update chalkos to v0.38.0 ([#149](https://github.com/chalkos-dev/chalkos-k8s/issues/149)) ([ee050d7](https://github.com/chalkos-dev/chalkos-k8s/commit/ee050d79d411c1f4d8a8aca36e5c0872e3cacbb9))
+
 ## [0.15.2](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.1...v0.15.2) (2026-12-14)
 
 
