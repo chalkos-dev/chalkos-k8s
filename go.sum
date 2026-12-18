@@ -72,8 +72,8 @@ github.com/census-instrumentation/opencensus-proto v0.2.1/go.mod h1:f6KPmirojxKA
 github.com/cespare/xxhash/v2 v2.2.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
-github.com/chalkos-dev/chalkos v0.37.0 h1:IwIKg+pzoBj5AppN4NUPqbvpiXg4FHFV9rGcTZM9Vrk=
-github.com/chalkos-dev/chalkos v0.37.0/go.mod h1:CfGgrT9bWjzEnEJEjY9V8ZI7zr5XLxk+iFD/+9+7Rnc=
+github.com/chalkos-dev/chalkos v0.38.0 h1:Wdbb9skP7PRUgD/cKc7Q+cwIFoWELpoY64DF4lmP0Ew=
+github.com/chalkos-dev/chalkos v0.38.0/go.mod h1:CfGgrT9bWjzEnEJEjY9V8ZI7zr5XLxk+iFD/+9+7Rnc=
 github.com/chalkos-dev/chalkos-router v0.17.2 h1:8lx9jEsovFo1KrKy0oZ7BQANdRFVIyQ0RAT/mkiDRUk=
 github.com/chalkos-dev/chalkos-router v0.17.2/go.mod h1:Ngra1f1N24mo2/HJFHC//OtRzwIFzsM8SsTZdC7q9x4=
 github.com/chzyer/logex v1.1.10/go.mod h1:+Ywpsq7O8HXn0nuIou7OrIPyXbp3wmkHB+jjWRnGsAI=
