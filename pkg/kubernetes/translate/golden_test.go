@@ -7,13 +7,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
-// release stands in the golden file for the Kubernetes release of the homelab: update-pins moves
-// the images the homelab's documents pin to each new patch release, and the golden file would
-// otherwise name the release before it.
+// release replaces the homelab's Kubernetes release in the golden file. update-pins changes the
+// images in the homelab's documents with each new patch release, and the golden file would
+// otherwise be out of date.
 const release = "homelab-release"
 
-// The homelab worker's documents on the homelab's image give the whole cluster in
-// testdata/homelab-w1-cluster.json. The image carries the release its API server image names.
+// The homelab worker's documents and the homelab's image result in the cluster in
+// testdata/homelab-w1-cluster.json. The image has the same release as its API server image.
 func TestClusterHomelabWorker(t *testing.T) {
 	docs := homelabSet(t, "w1").Documents()
 	var spec struct {

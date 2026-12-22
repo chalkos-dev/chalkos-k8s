@@ -47,8 +47,7 @@ func (c Cluster) validateRanges(f nodeip.Family) error {
 	return nil
 }
 
-// checkRange checks the range of family f that option holds: a network of that family, without
-// host bits.
+// checkRange checks that p, the value of option, is a network of family f without host bits.
 func checkRange(option string, f nodeip.Family, p netip.Prefix) error {
 	if !p.IsValid() {
 		return fmt.Errorf("%s.%s is not set", option, f)
@@ -65,9 +64,9 @@ func checkRange(option string, f nodeip.Family, p netip.Prefix) error {
 	return nil
 }
 
-// validateVXLANSources checks the ranges flannel's VXLAN must come from: networks of the
-// cluster's families, at least one of each or none, and none overlapping the pod or service
-// ranges, from which pods could pass the source check.
+// validateVXLANSources checks the ranges that flannel's VXLAN must come from. They must be networks
+// of the cluster's families, at least one of each, or there must be none. They must not overlap the
+// pod or service ranges, because pods could then pass the source check.
 func (c Cluster) validateVXLANSources(families []nodeip.Family) error {
 	sources := c.VXLANSources()
 	have := map[nodeip.Family]bool{}
@@ -103,8 +102,8 @@ func (c Cluster) validateVXLANSources(families []nodeip.Family) error {
 	return nil
 }
 
-// VXLANSources returns the ranges flannel's VXLAN must come from: networks of the cluster's
-// families, at least one of each, or none, as without flannel.
+// VXLANSources returns the ranges that flannel's VXLAN must come from, at least one for each of the
+// cluster's families. It returns none if there is no restriction or no flannel.
 func (c Cluster) VXLANSources() []netip.Prefix {
 	if c.Flannel == nil || len(c.Flannel.VXLANSourceSubnets) == 0 {
 		return nil
@@ -112,9 +111,9 @@ func (c Cluster) VXLANSources() []netip.Prefix {
 	return slices.Clone(c.Flannel.VXLANSourceSubnets)
 }
 
-// CheckVXLANSources refuses node addresses outside the ranges the other nodes take VXLAN from,
-// sources from VXLANSources: their pods could not reach this node's. No sources take VXLAN from
-// anywhere.
+// CheckVXLANSources refuses node addresses outside sources, the ranges from VXLANSources. The other
+// nodes would drop VXLAN from such an address, so their pods could not reach this node's. Without
+// sources every address is accepted.
 func CheckVXLANSources(sources []netip.Prefix, addrs []netip.Addr) error {
 	for _, a := range addrs {
 		if !InVXLANSources(sources, netip.PrefixFrom(a, a.BitLen())) {
@@ -124,26 +123,26 @@ func CheckVXLANSources(sources []netip.Prefix, addrs []netip.Addr) error {
 	return nil
 }
 
-// InVXLANSources tells whether every address of the range p lies in one of sources, or sources
-// are none.
+// InVXLANSources reports whether every address of the range p is in one of sources. It is always
+// true without sources.
 func InVXLANSources(sources []netip.Prefix, p netip.Prefix) bool {
 	return len(sources) == 0 || slices.ContainsFunc(sources, func(s netip.Prefix) bool {
 		return s.Bits() <= p.Bits() && s.Contains(p.Masked().Addr())
 	})
 }
 
-// PodCIDRList returns the pod ranges of the cluster's families, the primary family's first.
+// PodCIDRList returns the pod ranges of the cluster's families, starting with the primary family's.
 func (c Cluster) PodCIDRList() []netip.Prefix {
 	return c.rangeList(c.PodCIDRs)
 }
 
-// ServiceCIDRList returns the service ranges of the cluster's families, the primary family's
-// first.
+// ServiceCIDRList returns the service ranges of the cluster's families, starting with the primary
+// family's.
 func (c Cluster) ServiceCIDRList() []netip.Prefix {
 	return c.rangeList(c.ServiceCIDRs)
 }
 
-// rangeList returns the ranges of the cluster's families, the primary family's first.
+// rangeList returns the ranges of the cluster's families, starting with the primary family's.
 func (c Cluster) rangeList(ranges ByFamily[netip.Prefix]) []netip.Prefix {
 	var out []netip.Prefix
 	for _, f := range c.Families() {
@@ -152,7 +151,7 @@ func (c Cluster) rangeList(ranges ByFamily[netip.Prefix]) []netip.Prefix {
 	return out
 }
 
-// onePerFamily checks that the addresses are of the families, at most one of each.
+// onePerFamily checks that the addresses belong to the families, with at most one of each.
 func onePerFamily(what string, ips []netip.Addr, families []nodeip.Family) error {
 	seen := map[nodeip.Family]netip.Addr{}
 	for _, ip := range ips {

@@ -31,7 +31,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// request is a certificate request; fields left empty take the values of node w1.
+// request is a certificate request. Empty fields take the values of node w1.
 type request struct {
 	username, cn string
 	org          []string
@@ -122,7 +122,7 @@ var testCluster = k8s.Cluster{
 	VIP:               k8s.VIP{Addresses: []netip.Addr{netip.MustParseAddr("192.168.100.10")}, Mode: k8s.VIPModeL2},
 }
 
-// withAddresses returns node w1 listing the addresses besides its own.
+// withAddresses returns node w1 with the given addresses added to its own.
 func withAddresses(addresses ...corev1.NodeAddress) *corev1.Node {
 	n := w1.DeepCopy()
 	n.Status.Addresses = append(n.Status.Addresses, addresses...)
@@ -155,7 +155,7 @@ func TestApprovable(t *testing.T) {
 		"no server usage":         {request{usages: []certificatesv1.KeyUsage{certificatesv1.UsageDigitalSignature}}, w1, testCluster},
 		"another signer":          {request{signer: certificatesv1.KubeAPIServerClientKubeletSignerName}, w1, testCluster},
 		"address the node lacks":  {request{}, testNode("w1", corev1.NodeAddress{Type: corev1.NodeHostName, Address: "w1"}), testCluster},
-		// The node lists each of these itself, which the kubelet can do.
+		// The node lists each of these in its own Node, as a kubelet is able to do.
 		"VIP":                       {request{ips: []string{"192.168.100.10"}}, withAddresses(ip("192.168.100.10")), testCluster},
 		"service IP":                {request{ips: []string{"10.96.0.1"}}, withAddresses(ip("10.96.0.1")), testCluster},
 		"pod IP":                    {request{ips: []string{"10.244.1.5"}}, withAddresses(ip("10.244.1.5")), testCluster},
@@ -176,8 +176,8 @@ func TestApprovable(t *testing.T) {
 	}
 }
 
-// Without a virtual address, the endpoint is a control plane's own address, which its serving
-// certificate holds.
+// Without a virtual address, the endpoint is a control plane's own address, and that node's serving
+// certificate includes it.
 func TestApprovableEndpointWithoutVIP(t *testing.T) {
 	c := testCluster
 	c.VIP = k8s.VIP{}
@@ -188,7 +188,7 @@ func TestApprovableEndpointWithoutVIP(t *testing.T) {
 	}
 }
 
-// withEndpoint is testCluster with the endpoint URL and address given.
+// withEndpoint returns testCluster with the given endpoint URL and address.
 func withEndpoint(endpoint, address string) k8s.Cluster {
 	c := testCluster
 	c.Endpoint = endpoint
@@ -214,7 +214,7 @@ func TestApproverApprovesOnlyMatchingRequests(t *testing.T) {
 			t.Errorf("%s: decided %v, want %v (conditions %v)", name, decided(got), want, got.Status.Conditions)
 		}
 	}
-	// A second pass leaves decided requests alone.
+	// A second pass does not touch decided requests.
 	if err := a.Once(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +224,8 @@ func TestApproverApprovesOnlyMatchingRequests(t *testing.T) {
 	}
 }
 
-// A request that fails, reading its Node or approving it, does not keep the others waiting.
+// A request that fails, because its Node cannot be read or the approval fails, does not hold up the
+// others.
 func TestApproverContinuesPastFailingRequest(t *testing.T) {
 	failApproval := request{}.csr(t, "a-fails")
 	failNode := request{username: "system:node:w2", names: []string{"w2"}, ips: []string{"192.168.100.13"}}.csr(t, "b-fails")
@@ -279,9 +280,9 @@ func TestApproverForgetsDeletedRequests(t *testing.T) {
 	}
 }
 
-// The serving certificate requests of a retired name stay pending; the other nodes' are
-// approved. A list that cannot be read approves nothing, and its
-// error is reported once a pass.
+// Serving certificate requests of a retired name stay pending, while those of other nodes are
+// approved. If the list cannot be read, nothing is approved and the error is reported once per
+// pass.
 func TestApproverLeavesRevokedNodesPending(t *testing.T) {
 	w2 := testNode("w2",
 		corev1.NodeAddress{Type: corev1.NodeInternalIP, Address: "192.168.100.13"},
@@ -345,7 +346,7 @@ func TestApproverLeavesRevokedNodesPending(t *testing.T) {
 	}
 }
 
-// Without a function of its own, the approver reads the retired names from its client.
+// Without its own Revoked function, the approver reads the retired names through its client.
 func TestApproverReadsRevokedNodesFromTheCluster(t *testing.T) {
 	cm := &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Namespace: revoked.Namespace, Name: revoked.Name},
@@ -364,9 +365,9 @@ func TestApproverReadsRevokedNodesFromTheCluster(t *testing.T) {
 	}
 }
 
-// The approver applies the retired names' admission policy at its first pass and again whenever
-// the ConfigMap changed since, as by hand or after an apply that was cancelled; a pass whose
-// apply failed is retried at the next.
+// The approver applies the admission policy for retired names on its first pass, and again whenever
+// the ConfigMap changed, for example by hand or after a cancelled apply. A failed apply is retried
+// on the next pass.
 func TestApproverEnforcesRevokedNodes(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()
@@ -388,7 +389,7 @@ func TestApproverEnforcesRevokedNodes(t *testing.T) {
 	if err := a.Enforce(ctx); err != nil || applies != 1 {
 		t.Errorf("unchanged: %v, %d applies, want 1", err, applies)
 	}
-	// The ConfigMap is changed by hand, past chalkctl.
+	// Change the ConfigMap by hand, without chalkctl.
 	if _, err := cs.CoreV1().ConfigMaps(revoked.Namespace).Create(ctx, &corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Namespace: revoked.Namespace, Name: revoked.Name, ResourceVersion: "1"},
 		Data:       map[string]string{revoked.Key: `{"names":["w1"]}`},
@@ -423,7 +424,7 @@ func TestApproverEnforcesRevokedNodes(t *testing.T) {
 	}
 }
 
-// Run enforces the retired names' admission policy besides approving requests.
+// Run approves requests and also enforces the admission policy for retired names.
 func TestApproverRunEnforcesRevokedNodes(t *testing.T) {
 	cs := fake.NewClientset()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -442,8 +443,8 @@ func TestApproverRunEnforcesRevokedNodes(t *testing.T) {
 	})
 }
 
-// The approver labels its control plane's Node once the kubelet registered it, as kubeadm's
-// control planes are labelled, and leaves a labelled Node and other Nodes alone.
+// The approver labels its control plane's Node once the kubelet has registered it, with the same
+// label as kubeadm. It does not touch other Nodes or a Node that already has the label.
 func TestApproverLabelsItsControlPlane(t *testing.T) {
 	ctx := t.Context()
 	cs := fake.NewClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}})

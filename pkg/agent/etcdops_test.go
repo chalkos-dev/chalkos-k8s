@@ -48,13 +48,13 @@ func leave(s *testNode, throughOthers bool) error {
 	return agentOf(s).EtcdLeave(context.Background(), throughOthers, "")
 }
 
-// refused reports whether err is a refusal of the reason.
+// refused reports whether err is a refusal with the reason.
 func refused(err error, reason string) bool {
 	r, ok := errors.AsType[*Refusal](err)
 	return ok && r.Reason == reason
 }
 
-// checkLeft checks that the node keeps nothing of its membership and stays out of etcd.
+// checkLeft checks that the node kept nothing of its membership and stays out of etcd.
 func checkLeft(t *testing.T, s *testNode) {
 	t.Helper()
 	k := s.k
@@ -100,7 +100,7 @@ func TestEtcdMembers(t *testing.T) {
 		t.Fatalf("members %v", list)
 	}
 	for _, m := range list {
-		// The ID is hex without leading zeros, which a random ID may have.
+		// The ID is hex without leading zeros. A random ID may start with zeros.
 		if id, err := strconv.ParseUint(m.ID, 16, 64); m.Learner || m.Unhealthy != "" || len(m.PeerURLs) != 1 || err != nil || m.ID != strconv.FormatUint(id, 16) {
 			t.Errorf("member %v, want a healthy voter", m)
 		}
@@ -118,7 +118,7 @@ func TestEtcdRemoveMember(t *testing.T) {
 	}
 	stoppedMember(s)
 	members["cp3"].Stop()
-	// Without cp2, n1 and the stopped cp3 would be left.
+	// Without cp2, only n1 and the stopped cp3 would remain.
 	if err := removeMember(s, "cp2", false); !refused(err, ReasonQuorum) || !strings.Contains(err.Error(), "pass --ignore-quorum") {
 		t.Errorf("removing cp2 while cp3 is down: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestEtcdRemoveMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	cp3, _ := etcd.Find(list, "cp3")
-	// By its ID, as a member that never started has no name.
+	// Remove it by its ID: a member that never started has no name.
 	if err := removeMember(s, fmt.Sprintf("%X", cp3.ID), false); err != nil {
 		t.Fatalf("removing the stopped cp3: %v", err)
 	}
@@ -157,8 +157,8 @@ func TestEtcdLeave(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// leavingNode is a bootstrapped node n1 with the member cp2 beside it, whose etcd stops once
-// its static pod is gone and which reaches the cluster through cp2 once its own member is removed.
+// leavingNode returns a bootstrapped node n1 with the member cp2 beside it. n1's etcd stops once
+// its static pod is gone. Once its own member is removed, n1 reaches the cluster through cp2.
 func leavingNode(t *testing.T) *testNode {
 	t.Helper()
 	s, _, members := memberNode(t, "cp2")
@@ -167,13 +167,14 @@ func leavingNode(t *testing.T) *testNode {
 	k.hooks.EtcdEndpoints = func(context.Context, k8s.Cluster, kpki.Secrets, []netip.Addr) ([]string, error) {
 		return []string{members["cp2"].ClientURL}, nil
 	}
-	// The node's own etcd does not answer once stopped; asking it ends after the timeout.
+	// Once stopped, the node's own etcd does not answer, and each request to it runs into the
+	// timeout.
 	k.timing.EtcdTimeout = silentEtcdTimeout
 	return s
 }
 
-// A leave whose etcd did not stop is retried: the node's member is gone and its markers say it
-// left, and the retry deletes what the first leave kept.
+// A leave can be retried when etcd did not stop. The member is gone and the node is marked as left
+// by then, and the retry deletes what the first leave kept.
 func TestEtcdLeaveRetriedAfterEtcdKeptRunning(t *testing.T) {
 	t.Parallel()
 	s := leavingNode(t)
@@ -196,7 +197,7 @@ func TestEtcdLeaveRetriedAfterEtcdKeptRunning(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// A node marked left whose etcd data outlived the leave finishes it on its own: no member needs
+// A node that is marked as left but still has etcd data finishes the leave locally. No member needs
 // to answer.
 func TestEtcdLeaveFinishesLocallyOnceLeft(t *testing.T) {
 	t.Parallel()
@@ -223,8 +224,8 @@ func TestEtcdLeaveFinishesLocallyOnceLeft(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// A leave interrupted while it cleared the membership is retried: the bootstrapped marker and
-// the pin it had not removed yet go too.
+// A leave that was interrupted while it cleared the membership can be retried. The retry also
+// removes the bootstrapped marker and the pin.
 func TestEtcdLeaveRetriedAfterPartialClear(t *testing.T) {
 	t.Parallel()
 	s := leavingNode(t)
@@ -240,8 +241,8 @@ func TestEtcdLeaveRetriedAfterPartialClear(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// A node that left and holds nothing of its membership but the joining marker left already: a
-// leave again is refused as such.
+// A node that left and still has only the joining marker counts as left. Another leave is refused
+// with that reason.
 func TestEtcdLeaveAfterLeftWithJoiningMarker(t *testing.T) {
 	t.Parallel()
 	s := leavingNode(t)
@@ -255,14 +256,14 @@ func TestEtcdLeaveAfterLeftWithJoiningMarker(t *testing.T) {
 	}
 }
 
-// A node whose member an operator removed while it joined still leaves: etcd has nothing left to
-// remove, and the node deletes what the join left behind.
+// A node can leave even when an operator removed its member while it was joining. Nothing is left
+// to remove in etcd, and the node deletes what the join left behind.
 func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
 	t.Parallel()
 	s, _, cli := joiningNode(t)
 	k := s.k
 	k.hooks.EtcdStopped = func(context.Context, k8s.Cluster) error { return nil }
-	// The node's own etcd does not answer; asking it ends after the timeout.
+	// The node's own etcd does not answer, so each request to it runs into the timeout.
 	k.timing.EtcdTimeout = silentEtcdTimeout
 	k.startLoops()
 	testwait.Eventually(t, "the learner's state", func() bool { return strings.Contains(s.Status(t).State, "catches up") })
@@ -276,7 +277,7 @@ func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
 	testwait.Eventually(t, "the join to stop", func() bool {
 		return strings.Contains(s.Status(t).State, "run chalkctl k8s etcd-leave --node n1 and reinstall the node")
 	})
-	// The learner's etcd wrote its data.
+	// Stands for the data the learner's etcd wrote.
 	write(t, filepath.Join(k.state.EtcdData, "member", "snap", "db"), "")
 
 	if err := leave(s, false); err != nil {
@@ -288,8 +289,8 @@ func TestEtcdLeaveAfterMemberRemoved(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// stoppedMember shortens the health checks of a test that stops a member, as each check waits
-// the timeout out for it; five seconds still leave the members that are up room on a busy machine.
+// stoppedMember shortens the health checks of a test that stops a member, because each check waits
+// the full timeout for it. Five seconds are still enough for the running members on a busy machine.
 func stoppedMember(s *testNode) {
 	s.k.timing.EtcdStatusTimeout = 5 * time.Second
 }
@@ -311,7 +312,7 @@ func otherMembersOnly(t *testing.T, s *testNode, others ...*etcdtest.Member) {
 }
 
 // A bootstrapped node whose own etcd member does not answer leaves through the other members only
-// when forced, as when it lost its pinned address and its etcd cannot run.
+// when forced. This happens when the node lost its pinned address and its etcd cannot run.
 func TestEtcdLeaveNeedsLocalMemberOrForce(t *testing.T) {
 	t.Parallel()
 	s, cli, others := memberNode(t, "cp2", "cp3")
@@ -330,7 +331,7 @@ func TestEtcdLeaveNeedsLocalMemberOrForce(t *testing.T) {
 	if err := leave(s, true); err != nil {
 		t.Fatalf("forced leave: %v", err)
 	}
-	// n1's member stopped once removed.
+	// n1's member stopped when it was removed.
 	cli.SetEndpoints(others["cp2"].ClientURL)
 	if list := members(t, cli); len(list) != 2 || slices.ContainsFunc(list, func(m etcd.Member) bool { return m.Name == "n1" }) {
 		t.Errorf("members %+v after n1 left", list)
@@ -338,8 +339,8 @@ func TestEtcdLeaveNeedsLocalMemberOrForce(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// A bootstrapped node whose member an operator removed leaves without --through-others, although its etcd
-// stopped answering.
+// A bootstrapped node whose member an operator removed can leave without --through-others, even
+// though its etcd no longer answers.
 func TestEtcdLeaveAfterOwnMemberRemoved(t *testing.T) {
 	t.Parallel()
 	s, _, members := memberNode(t, "cp2", "cp3")
@@ -371,7 +372,7 @@ func TestEtcdLeaveAfterOwnMemberRemoved(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// A node leaves only while the voters left keep a healthy quorum, and changes nothing otherwise.
+// A node leaves only if the remaining voters keep a healthy quorum. Otherwise nothing changes.
 func TestEtcdLeaveRefusedWithoutQuorum(t *testing.T) {
 	t.Parallel()
 	s, _, members := memberNode(t, "cp2", "cp3")
@@ -390,8 +391,8 @@ func TestEtcdLeaveRefusedWithoutQuorum(t *testing.T) {
 	}
 }
 
-// A node that is no etcd member refuses to list or leave etcd: a worker as one, a control plane
-// that is not bootstrapped as no member, and its leave with its own words.
+// Listing and leaving etcd are refused on a node that is no etcd member. A worker is refused as a
+// worker, and a control plane that is not bootstrapped as a non-member.
 func TestEtcdNeedsMember(t *testing.T) {
 	worker := kubernetesNode(t, k8s.KindWorker, true)
 	waiting := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -411,8 +412,8 @@ func TestEtcdNeedsMember(t *testing.T) {
 	}
 }
 
-// Leaving waits for the lock on the control plane's certificates, which a renewal holds while it
-// renders the static pods, so no renewal renders them once the node removed them.
+// Leaving waits for the lock on the control plane's certificates. A renewal holds it while it
+// renders the static pods, so no renewal can render them again after the node removed them.
 func TestEtcdLeaveWaitsForTheCertificateLock(t *testing.T) {
 	t.Parallel()
 	s, _, _ := memberNode(t, "cp2")
@@ -421,7 +422,7 @@ func TestEtcdLeaveWaitsForTheCertificateLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The leave tries the lock once etcd removed the member.
+	// The leave tries to take the lock after etcd removed the member.
 	tried := closedAfterWriting(t, filepath.Join(p.RunDir, ".pki.lock"))
 	left := make(chan error, 1)
 	go func() { left <- leave(s, false) }()
@@ -453,7 +454,7 @@ func TestEtcdLeaveWaitsForTheCertificateLock(t *testing.T) {
 	checkLeft(t, s)
 }
 
-// A leaving leader hands etcd's leadership to the member its request names.
+// A leader that leaves hands etcd's leadership to the member given in the request.
 func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	t.Parallel()
 	s, cli, members := memberNode(t, "cp2", "cp3")
@@ -472,7 +473,7 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	// n1 leads first, so that its leave hands the leadership off.
+	// Make n1 the leader first, so that its leave has to hand the leadership off.
 	err := poll.UntilDone(ctx, "n1 to lead", 100*time.Millisecond, func(ctx context.Context) error {
 		list, err := cli.Members(ctx)
 		if err != nil {
@@ -491,8 +492,8 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	if err := agentOf(s).EtcdLeave(context.Background(), false, "cp3"); err != nil {
 		t.Fatal(err)
 	}
-	// The hand-off itself must have moved the leadership, not an election that cp3 happened to
-	// win.
+	// The log proves that the hand-off moved the leadership. Otherwise cp3 could have won an
+	// election by chance.
 	mu.Lock()
 	want := "moved etcd's leadership from the member n1 to cp3 before its removal"
 	if !slices.Contains(logged, want) {
@@ -517,8 +518,8 @@ func TestEtcdLeaveHandsOffToTheNamedMember(t *testing.T) {
 	}
 }
 
-// TestRemoveError: etcd that does not answer in time may remove the member when asked again,
-// and one that refuses does not.
+// TestRemoveError checks that a removal can be retried when etcd did not answer in time, but not
+// when etcd refused it.
 func TestRemoveError(t *testing.T) {
 	for _, c := range []struct {
 		err     error
@@ -537,8 +538,8 @@ func TestRemoveError(t *testing.T) {
 	}
 }
 
-// A member's ID is listed in hex without leading zeros, as the agent's other messages print it
-// and etcd.Find takes it.
+// A member's ID is listed in hex without leading zeros, the format the agent's other messages print
+// and etcd.Find accepts.
 func TestMemberIDHex(t *testing.T) {
 	m := memberOf(etcd.Member{ID: 0x0bcdef0123456789, Name: "cp2"}, nil, 0)
 	if m.ID != "bcdef0123456789" {

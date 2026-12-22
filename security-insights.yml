@@ -1,5 +1,5 @@
-# chalkos-k8s's security practices in the OpenSSF Security Insights format, version 2.2.0
-# (https://github.com/ossf/security-insights-spec), as chalkos keeps them. Update last-updated
+# The security practices of chalkos-k8s in the OpenSSF Security Insights format, version 2.2.0
+# (https://github.com/ossf/security-insights-spec). chalkos has the same file. Update last-updated
 # with each change, and last-reviewed when the file has been checked against the repository.
 header:
   schema-version: 2.2.0

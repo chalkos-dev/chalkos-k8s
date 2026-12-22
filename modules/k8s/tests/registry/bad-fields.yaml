@@ -1,4 +1,4 @@
-# Hosts a repository path cannot start with, and a port only root may serve on.
+# Hosts that cannot start a repository path, and a port that only root may use.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}

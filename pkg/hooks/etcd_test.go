@@ -9,9 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// etcd-members lists the members as rows; etcd-leave and etcd-remove-member pass their arguments
-// to the agent; a refusal of the agent is DENIED with its reason, an agent that fails otherwise
-// is asked again.
+// TestEtcdHooks proves that etcd-members lists the members as rows and that etcd-leave and
+// etcd-remove-member pass their arguments to the agent. A refusal of the agent becomes DENIED with
+// its reason, any other failure RETRY.
 func TestEtcdHooks(t *testing.T) {
 	var removed, left map[string]any
 	socket := serveAgent(t, map[string]any{
@@ -85,10 +85,9 @@ func TestEtcdHooks(t *testing.T) {
 	}
 }
 
-// The hooks that ask the agent declare their budgets, and each ends its request to the agent
-// before its budget, with room for the agent's requests to etcd or the API server: one for
-// status, etcd-members, api-servers, node-ready, components-current, uncordon, etcd-move-leader,
-// vip-release and the etcd-restart hooks, two for etcd-remove-member, etcd-quorum and etcd-health.
+// TestHookBudgets proves that the hooks that ask the agent declare their timeouts. Each must end
+// its request to the agent earlier, but leave the agent enough time for its own requests to etcd or
+// the API server. The map want has the number of those requests for each hook.
 func TestHookBudgets(t *testing.T) {
 	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2,
 		"etcd-quorum": 2, "etcd-health": 2, "api-servers": 1, "node-ready": 1, "components-current": 1,

@@ -14,25 +14,26 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 )
 
-// The k8s flavor's BGP, which the output k8s-frr renders from the BGPSpeaker, BGPPeer and Node
-// documents into FRR's config for chalkos-router's nixosModules.frr.
+// The k8s flavor's BGP. The output k8s-frr renders the BGPSpeaker, BGPPeer and Node documents into
+// FRR's config for nixosModules.frr of chalkos-router.
 const (
-	// bgpMaxPaths is how many equal paths to a prefix, such as a default route from two sessions,
-	// zebra installs.
+	// bgpMaxPaths is how many equal paths to a prefix zebra installs, for example a default route
+	// from two sessions.
 	bgpMaxPaths = 16
-	// bgpConnectRetry is the seconds between FRR's attempts to open a session.
+	// bgpConnectRetry is the number of seconds between FRR's attempts to open a session.
 	bgpConnectRetry = 10
-	// SpeakerFile is the marker the output k8s-frr holds when the node runs BGP, which FRR's units
-	// need to start.
+	// SpeakerFile is a marker in the output k8s-frr. It exists if the node runs BGP, and FRR's
+	// units start only with it.
 	SpeakerFile = "speaker"
-	// BFDFile is the firewall table of the output k8s-bfd.
+	// BFDFile is the firewall table in the output k8s-bfd.
 	BFDFile = "bfd.nft"
 	// BFDTable is the nftables table, of the inet family, that BFDFile loads.
 	BFDTable = "k8s-bfd"
 )
 
-// bgpLists are the lists every speaker's frr.conf holds: the default routes an import of default
-// takes, and the empty AS path of the routes the node originates, which alone it announces.
+// bgpLists are the lists in every speaker's frr.conf. The prefix lists match the default routes
+// that a peer can import. The AS path list matches the empty path of routes that the node
+// originates, because it announces only these.
 const bgpLists = "ip prefix-list default-ipv4 seq 5 permit 0.0.0.0/0\n" +
 	"ipv6 prefix-list default-ipv6 seq 5 permit ::/0\n" +
 	"!\n" +
@@ -40,13 +41,14 @@ const bgpLists = "ip prefix-list default-ipv4 seq 5 permit 0.0.0.0/0\n" +
 	"!\n" +
 	"route-map announce permit 10\n match as-path local\nexit\n"
 
-// bgpImports are the route-maps of a peer's import: its default routes of a family, or nothing.
+// bgpImports are the route-maps for a peer's import. They accept the default routes of a family, or
+// nothing.
 const bgpImports = "route-map import-ipv4 permit 10\n match ip address prefix-list default-ipv4\nexit\n" +
 	"route-map import-ipv6 permit 10\n match ipv6 address prefix-list default-ipv6\nexit\n" +
 	"route-map import-none deny 10\nexit\n" +
 	"!\n"
 
-// bgpDocument is a document of the input: its name and its spec.
+// bgpDocument is the name and the spec of an input document.
 type bgpDocument[T any] struct {
 	Name string
 	Spec T
@@ -80,17 +82,18 @@ type bgpNode struct {
 	} `json:"nodeIP"`
 }
 
-// bgpSession is a BGPPeer as frr.conf runs it: its peer group, its address, unset for unnumbered
-// sessions, and its password's placeholder, empty for none.
+// bgpSession is a BGPPeer as written to frr.conf: its peer group, its address and its password's
+// placeholder. The address is unset for unnumbered sessions. The placeholder is empty without a
+// password.
 type bgpSession struct {
 	group, password string
 	address         netip.Addr
 	spec            bgpPeer
 }
 
-// carries tells whether the session exchanges routes of the family: an unnumbered session and an
-// IPv6 one bound to an interface carry both, IPv4 routes with IPv6 next hops; another carries
-// its address's family alone.
+// carries reports whether the session exchanges routes of the family. Unnumbered sessions and IPv6
+// sessions bound to an interface carry both families, with IPv6 next hops for the IPv4 routes.
+// Other sessions carry only the family of their address.
 func (s bgpSession) carries(family string) bool {
 	switch {
 	case !s.address.IsValid() || s.extendedNextHop():
@@ -101,28 +104,28 @@ func (s bgpSession) carries(family string) bool {
 	return family == "ipv6"
 }
 
-// extendedNextHop tells whether the session to an IPv6 address carries IPv4 routes with IPv6 next
-// hops, which FRR negotiates on an unnumbered session by itself. It does so on a session bound to
-// an interface alone.
+// extendedNextHop reports whether the config must enable IPv4 routes with IPv6 next hops on the
+// session. This is so for a session to an IPv6 address that is bound to an interface. On unnumbered
+// sessions FRR negotiates it by itself.
 func (s bgpSession) extendedNextHop() bool {
 	return s.address.Is6() && len(s.spec.Interfaces) == 1
 }
 
-// bgpInterface is an interface's name as frr.conf writes it, unquoted.
+// bgpInterface matches the interface names that can be written to frr.conf without quotes.
 var bgpInterface = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,15}$`)
 
-// bgpPeerName is a BGPPeer's name as its peer group takes it, which frr.service's fill reads
-// with the same characters.
+// bgpPeerName matches the BGPPeer names that can be used in the name of a peer group. The script
+// that fills in the passwords in frr.service accepts the same characters.
 var bgpPeerName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$`)
 
-// bgpInternalf is the error of a guard of what the Kubernetes flavor's schemas and rules refuse
-// before chalkd renders.
+// bgpInternalf returns the error for input that the Kubernetes flavor's schemas and rules should
+// have refused before chalkd renders.
 func bgpInternalf(format string, args ...any) error {
 	return fmt.Errorf("internal error: "+format+"; chalkd checks the config against the schemas and the rules before it renders", args...)
 }
 
-// decodeDocuments decodes the input's documents of the kind of k8s.chalkos.dev; a kind the input
-// lacks has none.
+// decodeDocuments decodes the input's documents of a kind of k8s.chalkos.dev. It returns none if
+// the input does not have the kind.
 func decodeDocuments[T any](in Input, kind string) ([]bgpDocument[T], error) {
 	var docs []bgpDocument[T]
 	for _, d := range in.Documents.Of(translate.API, kind) {
@@ -135,12 +138,15 @@ func decodeDocuments[T any](in Input, kind string) ([]bgpDocument[T], error) {
 	return docs, nil
 }
 
-// FRR writes the output k8s-frr into out: frr.conf, a BGP instance of the BGPSpeaker's AS with a
-// peer group per BGPPeer, the connected routes of the speaker's export interfaces announced to
-// every peer, and the default routes each peer's import takes. A password is a placeholder,
-// @secret_<secret>.<key>@, that frr.service fills in from its credentials. With a BGPSpeaker it
-// also writes the empty file speaker, without which FRR does not start: a node without one runs
-// no BGP.
+// FRR writes the output k8s-frr into out. frr.conf has a BGP instance with the BGPSpeaker's AS and
+// a peer group per BGPPeer. It announces the connected routes of the speaker's export interfaces to
+// every peer, and accepts the default routes that each peer's import allows.
+//
+// Passwords are written as placeholders, @secret_<secret>.<key>@, which frr.service replaces from
+// its credentials.
+//
+// With a BGPSpeaker, FRR also writes the empty file speaker. Without this file the FRR service does
+// not start, because the node runs no BGP.
 func FRR(in Input, out string) error {
 	speakers, err := decodeDocuments[bgpSpeaker](in, "BGPSpeaker")
 	if err != nil {
@@ -182,8 +188,8 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		return "", err
 	}
 	sessions := make([]bgpSession, 0, len(peers))
-	// links are the interfaces the sessions run on, unnumbered or bound; unnumbered tells whether
-	// a session is unnumbered.
+	// links are the interfaces of all sessions, unnumbered or bound. unnumbered reports whether any
+	// session is unnumbered.
 	var links []string
 	unnumbered := false
 	for _, p := range peers {
@@ -203,11 +209,11 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		fmt.Fprintf(&b, "route-map export permit %d\n match interface %s\nexit\n", 10*(i+1), iface)
 	}
 	b.WriteString(bgpImports)
-	// The routes BGP installs take the Node's address of their family as their source, so that
-	// the node reaches other nodes and the API's VIP from the address its certificates and the
-	// kubelet name, and the answers come back to it. Without, the kernel takes the address of the
-	// route's interface, which etcd refuses for a peer. The address is the node's own, such as
-	// one on node0, which it holds before FRR starts.
+	// Routes installed by BGP use the Node's address of their family as their source. The node then
+	// reaches other nodes and the API's VIP from the address that its certificates and the kubelet
+	// use, and the answers come back to it. Otherwise the kernel would use the address of the
+	// route's interface, which etcd refuses for a peer. The address is the node's own, for example
+	// on node0, and exists before FRR starts.
 	for _, src := range bgpSources(nodes) {
 		family, ip := "ipv6", "ipv6"
 		if src.Is4() {
@@ -215,13 +221,16 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		}
 		fmt.Fprintf(&b, "route-map source-%s permit 10\n set src %s\nexit\n%s protocol bgp route-map source-%s\n!\n", family, src, ip, family)
 	}
-	// bgpd turns router advertisements on for the links of unnumbered sessions, which find the
-	// neighbour by them, and of extended next hops, which need none. They carry the prefixes of
-	// the link's addresses as on-link, against a router that advertises them off-link so that
-	// the hosts' traffic goes through it both ways. Without unnumbered sessions, no bgp
-	// ipv6-auto-ra, ahead of the neighbours that turn them on, keeps the node from sending any;
-	// with one, a lifetime of 0 keeps the hosts on the links from taking the node as their
-	// default router.
+	// bgpd turns on router advertisements on the links of unnumbered sessions and of sessions with
+	// extended next hops. Unnumbered sessions need them to find the neighbour, the others do not.
+	//
+	// The advertisements declare the prefixes of the link's addresses as on-link. This conflicts
+	// with a router that advertises them as off-link so that the hosts' traffic goes through it
+	// both ways.
+	//
+	// Without unnumbered sessions, "no bgp ipv6-auto-ra" therefore stops the node from sending any.
+	// It must come before the neighbours that would turn them on. With an unnumbered session, a
+	// lifetime of 0 stops the hosts on the links from using the node as their default router.
 	if links = slices.Compact(slices.Sorted(slices.Values(links))); unnumbered {
 		for _, iface := range links {
 			fmt.Fprintf(&b, "interface %s\n ipv6 nd ra-lifetime 0\nexit\n", iface)
@@ -241,9 +250,10 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 		if p.spec.BFD {
 			fmt.Fprintf(&b, " neighbor %s bfd\n", g)
 		}
-		// networkd's SLAAC and DHCP addresses can have noprefixroute: their subnet
-		// routes come from networkd, so zebra sees kernel routes, not connected ones.
-		// Keep the single-hop TTL and interface binding, but let NHT use those routes.
+		// networkd's SLAAC and DHCP addresses can have noprefixroute. Their subnet routes then come
+		// from networkd, so zebra sees kernel routes and not connected ones. Disabling the check
+		// lets next-hop tracking use those routes, and keeps the single-hop TTL and the interface
+		// binding.
 		if p.address.IsValid() {
 			fmt.Fprintf(&b, " neighbor %s disable-connected-check\n", g)
 		}
@@ -280,7 +290,7 @@ func kubernetesFRRConfig(node string, speakers []bgpDocument[bgpSpeaker], peers 
 	return b.String(), nil
 }
 
-// bgpRouterID is the speaker's router ID, or the first IPv4 address of the Node's nodeIP.
+// bgpRouterID returns the speaker's router ID, or else the first IPv4 address of the Node's nodeIP.
 func bgpRouterID(s bgpSpeaker, nodes []bgpDocument[bgpNode]) (netip.Addr, error) {
 	if s.RouterID != nil {
 		a, err := netip.ParseAddr(*s.RouterID)
@@ -299,8 +309,8 @@ func bgpRouterID(s bgpSpeaker, nodes []bgpDocument[bgpNode]) (netip.Addr, error)
 	return netip.Addr{}, bgpInternalf("the BGPSpeaker gives no routerID, and the Node no IPv4 address")
 }
 
-// bgpSources are the Node's first address of each family, IPv4 first: the sources of the
-// routes BGP installs.
+// bgpSources returns the Node's first address of each family, IPv4 first. Routes installed by BGP
+// use them as their source.
 func bgpSources(nodes []bgpDocument[bgpNode]) []netip.Addr {
 	var v4, v6 netip.Addr
 	for _, n := range nodes {
@@ -324,8 +334,9 @@ func bgpSources(nodes []bgpDocument[bgpNode]) []netip.Addr {
 	return out
 }
 
-// bgpSessionOf takes a BGPPeer, guarding what frr.conf writes of it unquoted: its name in the
-// peer group's, its interfaces, its address and its password's Secret and key.
+// bgpSessionOf converts a BGPPeer to a session. It checks everything that is written to frr.conf
+// without quotes: the name, which becomes part of the peer group's name, the interfaces, the
+// address, and the password's Secret and key.
 func bgpSessionOf(d bgpDocument[bgpPeer]) (bgpSession, error) {
 	p := d.Spec
 	what := "BGPPeer " + d.Name
@@ -364,10 +375,12 @@ func bgpSessionOf(d bgpDocument[bgpPeer]) (bgpSession, error) {
 	return s, nil
 }
 
-// BFD writes the output k8s-bfd into out: bfd.nft, the table that marks BFD's single-hop control packets, UDP
-// port 3784, with mark, which the NixOS firewall accepts: from each BGPPeer with bfd, by its
-// address, on its interface when it names one, or on its interfaces for unnumbered sessions.
-// Without a BGPSpeaker it writes nothing, as the node runs no FRR.
+// BFD writes the output k8s-bfd into out. Its file bfd.nft is a table that marks BFD's single-hop
+// control packets, UDP port 3784, with mark. The NixOS firewall accepts packets with this mark.
+//
+// There is a rule for each BGPPeer with bfd. It matches the peer's address, if it has one, and its
+// interfaces, if it lists any. Without a BGPSpeaker nothing is written, because the node does not
+// run FRR.
 func BFD(in Input, mark, out string) error {
 	speakers, err := decodeDocuments[bgpSpeaker](in, "BGPSpeaker")
 	if err != nil || len(speakers) == 0 {
@@ -401,9 +414,9 @@ func BFD(in Input, mark, out string) error {
 	return os.WriteFile(filepath.Join(out, BFDFile), []byte(markTable(BFDTable, mark, rules)), 0o644)
 }
 
-// markTable is the nftables table, replaced in one transaction, whose rules set mark. Its input
-// chain runs before the firewall's and first clears the mark, so only its rules set it; its clear
-// chain runs after the firewall's, so the mark never outlives it.
+// markTable returns the nftables table whose rules set mark. It is replaced in one transaction. Its
+// input chain runs before the firewall's and clears the mark first, so that only these rules can
+// set it. Its clear chain runs after the firewall's and removes the mark again.
 func markTable(table, mark string, rules []string) string {
 	clear := fmt.Sprintf("meta mark & %[1]s == %[1]s meta mark set meta mark ^ %[1]s", mark)
 	var b strings.Builder

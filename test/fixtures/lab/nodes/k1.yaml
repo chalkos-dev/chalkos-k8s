@@ -1,7 +1,7 @@
-# k1's system disk and links, and its BGP. enp0s2, the user-mode NIC, takes IPv4 from QEMU's DHCP
-# server and reaches the test's NTP server; enp0s3, on the lab's switch, is the fabric to r1, over
-# which k1 runs an unnumbered session with BFD. FRR announces node0's address and takes r1's
-# default routes.
+# k1's system disk, links and BGP. enp0s2, the user-mode NIC, gets IPv4 from QEMU's DHCP server and
+# reaches the test's NTP server. enp0s3, on the lab's switch, is the fabric to r1, over which k1
+# runs an unnumbered session with BFD. FRR announces node0's address and accepts r1's default
+# routes.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

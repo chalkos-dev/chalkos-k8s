@@ -10,7 +10,7 @@ import (
 	"cel.dev/cel-go/ext"
 )
 
-// asJSON is v as the API server receives it, decoded into maps.
+// asJSON returns v as the API server receives it, decoded into maps.
 func asJSON(t *testing.T, v any) map[string]any {
 	t.Helper()
 	data, err := json.Marshal(v)
@@ -24,16 +24,16 @@ func asJSON(t *testing.T, v any) map[string]any {
 	return out
 }
 
-// policySpec is the spec of the policy for the list, as the API server receives it.
+// policySpec returns the spec of the policy for the list, as the API server receives it.
 func policySpec(t *testing.T, l List) map[string]any {
 	t.Helper()
 	policy, _ := Policy(l)
 	return asJSON(t, policy)["spec"].(map[string]any)
 }
 
-// TestPolicy: the policy names the retired names inline and takes no parameters, so
-// it never waits for an informer; it looks at every write by a node and fails closed. The binding
-// has no parameters either.
+// TestPolicy checks that the policy lists the retired names inline and that neither it nor its
+// binding has parameters, so it never waits for an informer. The policy must check every write by a
+// node and deny it if the evaluation fails.
 func TestPolicy(t *testing.T) {
 	p, b := Policy(List{"w1", "w2"})
 	policy := asJSON(t, p)
@@ -77,15 +77,15 @@ func TestPolicy(t *testing.T) {
 	if !reflect.DeepEqual(binding["spec"], wantBinding) {
 		t.Errorf("binding's spec = %v, want %v", binding["spec"], wantBinding)
 	}
-	// With no name retired the list is empty and denies nothing.
+	// Without retired names the list is empty and denies nothing.
 	if got := policySpec(t, nil)["variables"].([]any)[0].(map[string]any)["expression"]; got != "[]" {
 		t.Errorf("no retired names: %v, want []", got)
 	}
 }
 
-// TestPolicyEvaluates evaluates the policy's expressions as the API server does, in
-// CEL with the Kubernetes strings library and optional types: a node of a retired name is denied,
-// any other node is admitted, and a name that needs escaping stays one string.
+// TestPolicyEvaluates evaluates the policy's expressions the way the API server does, in CEL with
+// the Kubernetes strings library and optional types. A node with a retired name is denied and any
+// other node is admitted. A name that needs escaping stays one string.
 func TestPolicyEvaluates(t *testing.T) {
 	odd := "w\"3\\\nä\x00} "
 	spec := policySpec(t, List{"w1", "w2", odd})
@@ -169,8 +169,8 @@ func TestPolicyEvaluates(t *testing.T) {
 	}
 }
 
-// TestPolicyEvaluatesEmpty compiles every expression of the policy without retired names, the
-// message's too, and admits every node with the empty list.
+// TestPolicyEvaluatesEmpty checks that every expression of the policy, including the message's,
+// compiles without retired names, and that the empty list admits every node.
 func TestPolicyEvaluatesEmpty(t *testing.T) {
 	spec := policySpec(t, nil)
 	expr := func(list []any, field string) string { return list[0].(map[string]any)[field].(string) }
@@ -214,7 +214,8 @@ func TestPolicyEvaluatesEmpty(t *testing.T) {
 	}
 }
 
-// TestLiteralLength counts the list literal's code points, which the API server limits.
+// TestLiteralLength checks that the list's length is counted in code points, because the API server
+// limits those.
 func TestLiteralLength(t *testing.T) {
 	if got := LiteralLength(nil); got != 2 {
 		t.Errorf("LiteralLength(nil) = %d, want 2", got)

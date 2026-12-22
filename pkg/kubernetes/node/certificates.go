@@ -17,10 +17,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// LockPKI waits for the lock on the control plane's certificates until ctx ends. A node leaving
-// etcd holds it while it removes the static pods, so no renewal renders them again. The wait
-// polls, as flock cannot be interrupted: a preparation waiting for the node's addresses may hold
-// the lock for long.
+// LockPKI waits for the lock on the control plane's certificates until ctx ends. A node that leaves
+// etcd holds it while it removes the static pods, so no renewal renders them again.
+//
+// The wait polls, because flock cannot be interrupted. A preparation that waits for the node's
+// addresses may hold the lock for a long time.
 func (s State) LockPKI(ctx context.Context) (unlock func(), err error) {
 	err = poll.UntilDone(ctx, "the lock on the control plane's certificates", 100*time.Millisecond, func(context.Context) error {
 		var err error
@@ -33,11 +34,12 @@ func (s State) LockPKI(ctx context.Context) (unlock func(), err error) {
 	return unlock, err
 }
 
-// errPKIBusy means another process writes the control plane's certificates.
+// errPKIBusy means that another process is writing the control plane's certificates.
 var errPKIBusy = errors.New("the node's Kubernetes files are being prepared")
 
-// lockPKI takes the lock on the control plane's certificates; with wait unset it fails with
-// errPKIBusy while another holds it. The lock ends with the process, so a crash leaves none.
+// lockPKI takes the lock on the control plane's certificates. If another process has it, it waits,
+// or fails with errPKIBusy when wait is false. The lock ends with the process, so a crash leaves
+// none behind.
 func (s State) lockPKI(wait bool) (unlock func(), err error) {
 	if err := os.MkdirAll(s.RunDir, 0o755); err != nil {
 		return nil, err
@@ -52,11 +54,11 @@ func (s State) lockPKI(wait bool) (unlock func(), err error) {
 	return func() { f.Close() }, nil
 }
 
-// replaceDir replaces dir with the files in one step. It writes them, readable by root only
-// because they hold keys, to a sibling directory and exchanges that with dir.
+// replaceDir replaces dir with the files in one step. It writes them to a sibling directory and
+// exchanges that with dir. Only root can read them, because they include keys.
 //
-// Static pods mount dir by path: a container started afterwards sees the new files, and one still
-// running keeps the old directory. The old directory stays as OldPKI until the next replacement.
+// Static pods mount dir by path. A container started afterwards sees the new files, and a running
+// one keeps the old directory. The old directory stays as OldPKI until the next replacement.
 func replaceDir(dir string, files map[string][]byte) error {
 	next, old := dir+".new", dir+".old"
 	if err := writeDir(next, files); err != nil {
@@ -73,7 +75,8 @@ func replaceDir(dir string, files map[string][]byte) error {
 	return os.Rename(next, old)
 }
 
-// writeDir writes the files to dir, which must not exist yet but for an earlier attempt.
+// writeDir writes the files to a new directory dir. If dir exists, it is left over from an earlier
+// attempt and is removed first.
 func writeDir(dir string, files map[string][]byte) error {
 	if err := os.RemoveAll(dir); err != nil {
 		return err
@@ -93,8 +96,9 @@ func writeDir(dir string, files map[string][]byte) error {
 	return nil
 }
 
-// ControlPlaneRenewAt is when the control plane's certificates are renewed: once two thirds of
-// the lifetime of the one that expires first have passed. It returns that certificate too.
+// ControlPlaneRenewAt returns when the control plane's certificates are to be renewed, and the
+// certificate that expires first. The renewal is due once two thirds of that certificate's lifetime
+// have passed.
 func (s State) ControlPlaneRenewAt() (time.Time, *x509.Certificate, error) {
 	files, err := readDir(s.PKI)
 	if err != nil {
@@ -114,13 +118,17 @@ func (s State) ControlPlaneRenewAt() (time.Time, *x509.Certificate, error) {
 }
 
 // RenewControlPlane issues the control plane's certificates and kubeconfigs again for the picked
-// addresses and replaces them at once; a bootstrapped node renders its static pods again, which the
-// kubelet restarts on their certificate hash. It waits until ctx ends for a running preparation,
-// which writes them itself, and leaves the current ones on any failure. Static pods still running
-// on the certificates before the current ones, as after an interrupted renewal, are only rendered:
-// issuing again would remove the certificates they run on. A bootstrapped node asks mayRestart,
-// while it holds the lock, before it changes the static pods, which restarts etcd's member; the
-// renewal fails with its error.
+// addresses and replaces them in one step. A bootstrapped node then renders its static pods again,
+// and the kubelet restarts them because their certificate hash changed. On any failure the current
+// certificates stay.
+//
+// A running preparation writes the certificates itself, so the renewal waits for it until ctx ends.
+//
+// After an interrupted renewal, static pods may still run on the previous certificates. They are
+// then only rendered, because issuing again would remove the certificates they run on.
+//
+// Changing the static pods restarts the etcd member. A bootstrapped node therefore first calls
+// mayRestart, while it holds the lock. If that fails, the renewal fails with its error.
 func (s State) RenewControlPlane(ctx context.Context, now time.Time, mayRestart func(context.Context) error) error {
 	unlock, err := s.LockPKI(ctx)
 	if err != nil {
@@ -168,6 +176,6 @@ func (s State) RenewControlPlane(ctx context.Context, now time.Time, mayRestart 
 	if err := s.CheckEtcdData(); err != nil {
 		return err
 	}
-	// The static pods are rendered from the certificates as they are now in PKI.
+	// "" renders the static pods from the certificates currently in PKI.
 	return s.renderFrom(in, "")
 }

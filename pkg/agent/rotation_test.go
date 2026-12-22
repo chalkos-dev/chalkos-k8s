@@ -11,7 +11,7 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// withAPI makes the node reach a fake API server holding the objects.
+// withAPI gives the node a fake API server with the objects.
 func withAPI(s *testNode, objects ...runtime.Object) *fake.Clientset {
 	client := fake.NewClientset(objects...)
 	s.k.hooks.APIClient = func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) { return client, nil }

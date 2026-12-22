@@ -7,7 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/hooktest"
 )
 
-// TestMain runs the test binary as the hook program when the conformance check runs it.
+// TestMain turns the test binary into the hook program when the conformance check runs it.
 func TestMain(m *testing.M) {
 	if os.Getenv("CHALKOS_K8S_HOOKS_PROGRAM") == "1" {
 		main()
@@ -16,10 +16,10 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// The program keeps the hook protocol: its description, its answers, and its handling of bad
-// requests and deadlines. Without an agent at its socket, a delivery goes on, the status shows a
-// problem, etcd-health and api-servers answer this node's member and API server down, and the
-// other hooks that ask the agent answer RETRY.
+// TestConform proves that the program follows the hook protocol: its description, its answers, and
+// its handling of bad requests and deadlines. No agent listens on the socket, so most hooks answer
+// RETRY. The exceptions answer OK: check-delivery lets the delivery go on, status shows a problem,
+// and etcd-health and api-servers report this node's member and API server as down.
 func TestConform(t *testing.T) {
 	hooktest.Conform(t, hooktest.Program{
 		Path: os.Args[0],

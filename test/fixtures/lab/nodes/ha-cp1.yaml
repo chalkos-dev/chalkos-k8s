@@ -1,6 +1,6 @@
-# cp1 of the HA cluster: its system disk, links and Node. enp0s2, the user-mode NIC, takes IPv4
-# from QEMU's DHCP server and reaches the test's registry and NTP server; enp0s3, on the lab's
-# switch, is the cluster network.
+# cp1 of the HA cluster: its system disk, links and Node. enp0s2, the user-mode NIC, gets IPv4 from
+# QEMU's DHCP server and reaches the test's registry and NTP server. enp0s3, on the lab's switch, is
+# the cluster network.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

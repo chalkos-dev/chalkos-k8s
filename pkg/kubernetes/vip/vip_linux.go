@@ -22,8 +22,8 @@ type Address struct {
 
 func (a Address) String() string { return a.IP.String() + " on " + a.Interface }
 
-// Add adds the address to its interface as a host address, /32 or /128. added is false when the
-// interface had the address already; its settings are renewed then.
+// Add adds the address to its interface as a host address, /32 or /128. If the interface already
+// had the address, added is false and the address's settings are renewed.
 func Add(a Address) (added bool, err error) {
 	ifi, err := net.InterfaceByName(a.Interface)
 	if err != nil {
@@ -31,10 +31,10 @@ func Add(a Address) (added bool, err error) {
 	}
 	addr := hostAddr(a.IP, ifi.Index)
 	if a.IP.Is6() {
-		// No duplicate address detection, which would hold the address back while the neighbours
-		// still reach its previous holder. Deprecated but valid: the address answers, yet source
-		// address selection skips it, so the holder's own connections never depend on an address
-		// that moves to another node.
+		// Skip duplicate address detection, because it would delay the address while the neighbours
+		// still reach its previous node. The address is deprecated but valid: it answers, but
+		// source address selection skips it. The node's own connections then never depend on an
+		// address that moves to another node.
 		addr.Flags = unix.IFA_F_NODAD
 		addr.PreferedLft, addr.ValidLft = 0, infiniteLifetime
 	}
@@ -51,8 +51,8 @@ func Add(a Address) (added bool, err error) {
 	return true, nil
 }
 
-// Remove removes the address from its interface. An address that is not there, also on an
-// interface that is gone, is no error; an interface that cannot be looked up is.
+// Remove removes the address from its interface. It is no error if the address or the interface
+// does not exist. It is one if the interface cannot be looked up for another reason.
 func Remove(a Address) error {
 	link, err := netlink.LinkByName(a.Interface)
 	if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
@@ -71,8 +71,8 @@ func Remove(a Address) error {
 	return nil
 }
 
-// Present reports whether the address is on its interface; it is not on an interface that is
-// gone.
+// Present reports whether the address is on its interface. It is false if the interface does not
+// exist.
 func Present(a Address) (bool, error) {
 	link, err := netlink.LinkByName(a.Interface)
 	if _, gone := errors.AsType[netlink.LinkNotFoundError](err); gone {
@@ -88,9 +88,9 @@ func Present(a Address) (bool, error) {
 	return hasAddress(addrs, []netip.Addr{a.IP}), nil
 }
 
-// Held reports whether one of the node's interfaces has one of the addresses, as the holder of
-// the VIPs adds them; a process that does not hold the VIPs itself learns from it whether the
-// node does.
+// Held reports whether one of the node's interfaces has one of the addresses, in the form in which
+// Add adds them. A process that does not manage the VIPs itself can use it to find out whether the
+// node has them.
 func Held(ips []netip.Addr) (bool, error) {
 	return held(ips, func() ([]netlink.Addr, error) { return netlink.AddrList(nil, netlink.FAMILY_ALL) })
 }
@@ -113,15 +113,15 @@ func hasAddress(addrs []netlink.Addr, ips []netip.Addr) bool {
 	})
 }
 
-// hostAddr is ip as a host address, /32 or /128, on the interface with the index.
+// hostAddr returns ip as a host address, /32 or /128, on the interface with the index.
 func hostAddr(ip netip.Addr, index int) *netlink.Addr {
 	bits := ip.BitLen()
 	return &netlink.Addr{IPNet: &net.IPNet{IP: ip.AsSlice(), Mask: net.CIDRMask(bits, bits)}, LinkIndex: index}
 }
 
-// Announce tells the neighbours on the interface that the address is here now: with a
-// gratuitous ARP request for an IPv4 address, an unsolicited neighbour advertisement for an IPv6
-// address.
+// Announce tells the neighbours on the interface that the address is now on this node. For an IPv4
+// address it sends a gratuitous ARP request, for an IPv6 address an unsolicited neighbour
+// advertisement.
 func Announce(a Address) error {
 	ifi, err := net.InterfaceByName(a.Interface)
 	if err != nil {
@@ -143,7 +143,8 @@ func Announce(a Address) error {
 
 func htons(v uint16) uint16 { return v<<8 | v>>8 }
 
-// arpRequest is a gratuitous ARP request: the sender and the target are the address.
+// arpRequest returns a gratuitous ARP request, in which both the sender and the target are the
+// address.
 func arpRequest(mac net.HardwareAddr, ip netip.Addr) []byte {
 	b := make([]byte, 28)
 	binary.BigEndian.PutUint16(b[0:], 1)      // Ethernet
@@ -168,7 +169,7 @@ func sendARP(ifi *net.Interface, ip netip.Addr) error {
 	return unix.Sendto(fd, arpRequest(ifi.HardwareAddr, ip), 0, to)
 }
 
-// neighbourAdvertisement is an unsolicited neighbour advertisement for the address, with the
+// neighbourAdvertisement returns an unsolicited neighbour advertisement for the address, with the
 // override flag and the interface's Ethernet address. The kernel fills in the checksum.
 func neighbourAdvertisement(mac net.HardwareAddr, ip netip.Addr) []byte {
 	b := make([]byte, 32)
@@ -198,7 +199,8 @@ func sendNA(ifi *net.Interface, ip netip.Addr) error {
 	return unix.Sendto(fd, neighbourAdvertisement(ifi.HardwareAddr, ip), 0, allNodes)
 }
 
-// infiniteLifetime is the lifetime of an address that never expires: INFINITY_LIFE_TIME, all ones in
-// the kernel's 32 bits. netlink holds lifetimes in an int, which holds it on the 64-bit platforms
-// chalkos is built for; on a 32-bit one the constant would overflow int and not compile.
+// infiniteLifetime is the lifetime of an address that never expires. This is the kernel's
+// INFINITY_LIFE_TIME, with all 32 bits set. netlink stores lifetimes in an int, which is large
+// enough on the 64-bit platforms chalkos is built for. On a 32-bit platform the constant would
+// overflow and not compile.
 const infiniteLifetime = 0xffffffff

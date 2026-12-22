@@ -16,11 +16,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// etcdRetry is how long the tests wait before they ask etcd again to remove a member it refuses
-// to remove for now.
+// etcdRetry is how long the tests wait before they ask etcd again to remove a member after a
+// temporary refusal.
 const etcdRetry = 50 * time.Millisecond
 
-// addMember starts a member of the name and makes it a voter of the cluster cli reaches.
+// addMember starts a member with the name and makes it a voter of the cluster that cli is connected
+// to.
 func addMember(t *testing.T, cli *etcd.Client, ca pki.CertKey, name string) *etcdtest.Member {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -28,7 +29,7 @@ func addMember(t *testing.T, cli *etcd.Client, ca pki.CertKey, name string) *etc
 	peerURL := etcdtest.PeerURL(t)
 	var added etcd.Member
 	var initial string
-	// etcd adds no member while one it just promoted is not yet in touch with the others.
+	// etcd adds no member while the one it just promoted is still out of touch with the others.
 	err := poll.UntilDone(ctx, "the learner", 100*time.Millisecond, func(ctx context.Context) (err error) {
 		added, initial, err = cli.AddLearner(ctx, name, peerURL)
 		return err
@@ -43,20 +44,20 @@ func addMember(t *testing.T, cli *etcd.Client, ca pki.CertKey, name string) *etc
 	return m
 }
 
-// liveEtcdTimeout is how long a health check waits for each etcd member; a check of a stopped
-// member waits it out. The members run in the test's process, beside the other tests, and on a
-// busy machine one may take more than the three seconds of a node to answer the check's new
-// connection.
+// liveEtcdTimeout is how long a health check waits for each etcd member. For a stopped member it
+// always waits the full time. The members run in the test's process beside other tests, so on a
+// busy machine one may need more than a node's usual three seconds to answer a new connection.
 const liveEtcdTimeout = 10 * time.Second
 
-// silentEtcdTimeout bounds the requests to etcd where the node's own member does not answer.
-// Every leave waits it out for that member, but it bounds the requests to the other members too,
-// which on a busy machine take seconds to answer or to commit a member's removal.
+// silentEtcdTimeout bounds the requests to etcd in tests where the node's own member does not
+// answer. Every leave waits the full time for that member. The timeout also bounds the requests to
+// the other members, which on a busy machine take seconds to answer or to commit a removal.
 const silentEtcdTimeout = 10 * time.Second
 
 // closedAfterWriting returns a channel that receives once a file opened for writing at path is
-// closed, or the error that ends the wait. A try for the lock on the control plane's certificates
-// opens the lock file for writing and closes it again while another holds the lock.
+// closed, or the error that ends the wait. It detects an attempt to take the lock on the control
+// plane's certificates: while the lock is taken, each attempt opens the lock file for writing and
+// closes it again.
 func closedAfterWriting(t *testing.T, path string) <-chan error {
 	t.Helper()
 	fd, err := unix.InotifyInit1(unix.IN_CLOEXEC | unix.IN_NONBLOCK)
@@ -76,9 +77,9 @@ func closedAfterWriting(t *testing.T, path string) <-chan error {
 	return closed
 }
 
-// memberNode is the bootstrapped control-plane node n1, whose etcd member runs with the
-// members named in others. The members listen on free ports, so the tests that use it run in
-// parallel; their health checks wait as long as the members on a busy machine take.
+// memberNode returns the bootstrapped control-plane node n1, whose etcd member runs alongside
+// members with the names in others. The members listen on free ports, so the tests can run in
+// parallel. The health checks use a timeout long enough for a busy machine.
 func memberNode(t *testing.T, others ...string) (*testNode, *etcd.Client, map[string]*etcdtest.Member) {
 	t.Helper()
 	s := kubernetesNode(t, k8s.KindControlPlane, true)

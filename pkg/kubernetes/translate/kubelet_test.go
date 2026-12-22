@@ -21,11 +21,11 @@ metadata: {name: system}
 spec: {disk: {path: /dev/vda}}
 `
 
-// schemasFixture holds the schemas of the newest release's KVM image, which the check
-// schemas-fixture keeps in step with the image.
+// schemasFixture has the schemas of the newest release's KVM image. The check schemas-fixture fails
+// if they differ from the image's.
 const schemasFixture = "../../../test/fixtures/schemas"
 
-// allSchemas are the schemas of the image's kinds, chalkos's and the k8s flavor's.
+// allSchemas returns the schemas of the image's kinds, both chalkos's and the k8s flavor's.
 func allSchemas(t *testing.T) *schema.Schemas {
 	t.Helper()
 	s, err := schema.LoadSchemas(schemasFixture)
@@ -53,8 +53,8 @@ func homelabSet(t *testing.T, node string) *config.Set {
 	return s
 }
 
-// nodeOn is the Kubernetes settings of the node called name from the set's documents on an image
-// with the facts testImage: the cluster they build, then the node's.
+// nodeOn returns the Kubernetes settings of the node called name on an image with the facts
+// testImage. It first builds the cluster from the set's documents and then the node's settings.
 func nodeOn(s *config.Set, name string) (kubernetes.NodeSettings, error) {
 	c, err := Cluster(s.Documents(), testImage)
 	if err != nil {
@@ -63,7 +63,7 @@ func nodeOn(s *config.Set, name string) (kubernetes.NodeSettings, error) {
 	return Node(s.Documents(), name, c)
 }
 
-// The homelab's nodes' documents give the settings of testdata/homelab-<node>-node.json.
+// The documents of the homelab's nodes result in the settings in testdata/homelab-<node>-node.json.
 func TestHomelabNodes(t *testing.T) {
 	for _, node := range []string{"cp1", "w1"} {
 		t.Run(node, func(t *testing.T) {
@@ -159,7 +159,7 @@ spec:
 	if got, want := id.NodeIPs, []string{"fd00::1", "10.0.0.1"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("nodeIPs = %v, want %v", got, want)
 	}
-	// Subnets that apply leave every family to be picked at boot.
+	// If subnets apply, the node picks the addresses of all families at boot.
 	s = kubernetesSet(t, `{nodeIP: {validSubnets: ["10.0.0.0/8"]}}`, networks)
 	if id, err = nodeOn(s, "n1"); err != nil {
 		t.Fatal(err)
@@ -187,8 +187,9 @@ func TestEmptyNodeUsesDefaults(t *testing.T) {
 	}
 }
 
-// TestKubeletLabels refuses the labels the kubelet will not set on its own node, labels in the
-// kubernetes.io and k8s.io namespaces outside its allowlist, and takes every other label.
+// TestKubeletLabels checks that labels the kubelet may not set on its own node are refused. These
+// are labels in the kubernetes.io and k8s.io namespaces outside its allowlist. All other labels are
+// accepted.
 func TestKubeletLabels(t *testing.T) {
 	label := func(key string) error {
 		s := kubernetesNodeSet(t, "{}", "labels: {\""+key+"\": x}", "")
@@ -231,9 +232,9 @@ func TestKubeletLabels(t *testing.T) {
 	}
 }
 
-// TestNodeValidSubnets carries a Node's own nodeIP.validSubnets into its settings, leaving every
-// address to be picked at boot. They replace the Cluster's as a whole: an empty list takes the
-// node's static addresses in place of the cluster's subnets.
+// TestNodeValidSubnets checks that a Node's own nodeIP.validSubnets are in its settings, and that
+// the node then picks every address at boot. They replace all of the Cluster's subnets. With an
+// empty list the node uses its static addresses and ignores the cluster's subnets.
 func TestNodeValidSubnets(t *testing.T) {
 	const network = "---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-a}\nspec: {network: {address: [10.0.0.5/24]}}\n"
 	for name, tc := range map[string]struct {
@@ -256,8 +257,9 @@ func TestNodeValidSubnets(t *testing.T) {
 	}
 }
 
-// TestVXLANSourcesHoldTheNodesAddresses refuses a node whose addresses, fixed or picked from the
-// subnets that apply, may lie outside the ranges the other nodes take VXLAN from.
+// TestVXLANSourcesHoldTheNodesAddresses checks that a node is refused if its addresses may be
+// outside the ranges from which the other nodes accept VXLAN. This applies to fixed addresses and
+// to those picked from subnets.
 func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 	const network = "---\napiVersion: networkd.chalkos.dev/v1alpha1\nkind: Network\nmetadata: {name: 10-a}\nspec: {network: {address: [192.168.100.5/24, \"fd00:100::5/64\"]}}\n"
 	sources := flannelDoc("default", `{vxlanSourceSubnets: ["192.168.0.0/16", "fd00:100::/64"]}`)
@@ -271,7 +273,7 @@ func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 		"fixed outside":  {dual, `nodeIP: {addresses: [10.0.0.5]}`, sources, nil, "10.0.0.5 is outside vxlanSourceSubnets"},
 		"subnets inside": {dual, `nodeIP: {validSubnets: ["192.168.100.0/24", "fd00:100::/64"]}`, sources, []string{}, ""},
 		"subnet outside": {dual, `nodeIP: {validSubnets: ["192.168.0.0/15", "fd00:100::/64"]}`, sources, nil, "picks its address from 192.168.0.0/15"},
-		// Exclusions need not be inside.
+		// Excluded subnets may be outside the ranges.
 		"exclusion outside":      {dual, `nodeIP: {validSubnets: ["192.168.100.0/24", "fd00:100::/64", "!10.0.0.0/8"]}`, sources, []string{}, ""},
 		"cluster subnet outside": {`{ipFamilies: [ipv4, ipv6], nodeIP: {validSubnets: ["10.0.0.0/8"]}}`, "", sources, nil, "picks its address from 10.0.0.0/8"},
 		"without sources":        {"{}", `nodeIP: {addresses: [10.0.0.5]}`, "", []string{"10.0.0.5"}, ""},
@@ -294,9 +296,9 @@ func TestVXLANSourcesHoldTheNodesAddresses(t *testing.T) {
 	}
 }
 
-// TestNodeTakesTheNodesName takes the Kubernetes node's name from the name the node is given,
-// which its node certificate carries, and not from the Node document's name;
-// the hostname is the Host's, empty without one, which takes the node's name.
+// TestNodeTakesTheNodesName checks that the Kubernetes node's name is the name passed to Node,
+// which is also in its node certificate. The Node document's name is not used. The hostname comes
+// from the Host. Without a Host it is empty, and the node's name is used as the hostname.
 func TestNodeTakesTheNodesName(t *testing.T) {
 	kube := minimal + kubetest.NodeDoc("doc", "{type: worker}") + kubetest.ClusterDoc("default", "{}")
 	s, err := config.NewSet(parseDocs(t, kube), allSchemas(t))
@@ -325,13 +327,13 @@ func TestNodeTakesTheNodesName(t *testing.T) {
 	}
 }
 
-// hostDoc is a Host document of the hostname, given as YAML.
+// hostDoc returns a Host document with the hostname, given as YAML.
 func hostDoc(hostname string) string {
 	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: " + hostname + "}\n"
 }
 
-// TestNodeProviderID carries a Node's providerID into its settings; a Node without one leaves it
-// empty.
+// TestNodeProviderID checks that a Node's providerID is in its settings, and that it is empty for a
+// Node without one.
 func TestNodeProviderID(t *testing.T) {
 	for node, want := range map[string]string{"providerID: kubevirt://w1": "kubevirt://w1", "": ""} {
 		id, err := nodeOn(kubernetesNodeSet(t, "{}", node, ""), "n1")
@@ -344,9 +346,9 @@ func TestNodeProviderID(t *testing.T) {
 	}
 }
 
-// TestNodeProviderIDIsOneKubeletArgument refuses a providerID with whitespace, a quote, a
-// control character or a backslash, which would split --provider-id into more of the kubelet's
-// arguments, lose its quotes, or lose its backslashes.
+// TestNodeProviderIDIsOneKubeletArgument checks that a providerID with whitespace, a quote, a
+// control character or a backslash is refused. It would split --provider-id into several arguments
+// or lose its quotes or backslashes.
 func TestNodeProviderIDIsOneKubeletArgument(t *testing.T) {
 	for name, id := range map[string]string{
 		"space":             `"kubevirt://w1 --kubeconfig=/nonexistent"`,
@@ -366,7 +368,8 @@ func TestNodeProviderIDIsOneKubeletArgument(t *testing.T) {
 	}
 }
 
-// Labels and taints the kubelet parses, with prefixed and empty values, pass as given.
+// Labels and taints that the kubelet can parse are kept as given, including prefixed keys and empty
+// values.
 func TestValidLabelsAndTaints(t *testing.T) {
 	s := kubernetesNodeSet(t, "{}", `labels: {example.com/team: a-b_c.d, zone: ""}, `+
 		`taints: [{key: example.com/dedicated, value: db, effect: NoExecute}, {key: spot, effect: PreferNoSchedule}]`, "")

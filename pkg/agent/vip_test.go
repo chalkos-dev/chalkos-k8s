@@ -24,8 +24,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// fakeAddresses stands for a node's VIPs; it counts how often they were released and how often
-// they were held at once.
+// fakeAddresses stands in for a node's VIPs. It counts how often they were released and how many
+// holders had them at once.
 type fakeAddresses struct {
 	held     atomic.Bool
 	released atomic.Int32
@@ -68,8 +68,8 @@ func TestStatusVIP(t *testing.T) {
 	}
 }
 
-// A node whose removal of the VIPs failed may still have them: it counts as their holder, and
-// vip-release says why it does not return.
+// A node that failed to remove the VIPs may still have them. It counts as their holder, and
+// vip-release reports the reason.
 func TestReleaseVIPWhileTheRemovalFails(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -80,8 +80,8 @@ func TestReleaseVIPWhileTheRemovalFails(t *testing.T) {
 	if st, err := k.status(context.Background()); err != nil || st.VIP != "holder" {
 		t.Errorf("status %v, %v, want the holder", st, err)
 	}
-	// vip-release answers within its own bound, before the hook's request ends, so the hook gets
-	// the reason rather than a cancelled request.
+	// vip-release answers within its own time limit, before the hook's request ends. The hook then
+	// gets the reason and not a cancelled request.
 	testwait.Bubble(t, func(t *testing.T) {
 		started := time.Now()
 		_, err := (&Agent{k: k}).ReleaseVIP(context.Background())
@@ -94,7 +94,8 @@ func TestReleaseVIPWhileTheRemovalFails(t *testing.T) {
 	})
 }
 
-// A removal that fails for a while and then succeeds releases the VIPs within vip-release's bound.
+// If the removal fails for a while and then succeeds, the VIPs are released within vip-release's
+// time limit.
 func TestReleaseVIPAfterTheRemovalFailedForAWhile(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -119,7 +120,7 @@ func TestReleaseVIPAfterTheRemovalFailedForAWhile(t *testing.T) {
 }
 
 // TestStatusVIPOfAnotherProcess checks that an agent with NoVIP, whose VIP election runs in
-// chalkos-k8s vip, tells the holder by the VIPs on the node's interfaces.
+// chalkos-k8s vip, recognises the holder by the VIPs on the node's interfaces.
 func TestStatusVIPOfAnotherProcess(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -144,9 +145,9 @@ func TestStatusVIPOfAnotherProcess(t *testing.T) {
 	}
 }
 
-// TestStatusVIPOfAnotherProcessUnknown checks that a node with NoVIP that cannot tell whether its
-// interfaces have the VIPs says so, and counts as their holder in its facts, so vip-release runs
-// before its reboot.
+// TestStatusVIPOfAnotherProcessUnknown checks a node with NoVIP that cannot tell whether its
+// interfaces have the VIPs. It reports that and counts as their holder in its facts, so vip-release
+// runs before its reboot.
 func TestStatusVIPOfAnotherProcessUnknown(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -159,7 +160,7 @@ func TestStatusVIPOfAnotherProcessUnknown(t *testing.T) {
 	if st, err := k.status(context.Background()); err != nil || st.VIP != "unknown: the address dump was interrupted 3 times" {
 		t.Errorf("status %v, %v, want the VIPs unknown", st, err)
 	}
-	// No etcd member answers: a cancelled ask leaves the facts' etcd part empty at once.
+	// No etcd member answers. Cancelling the request leaves the facts' etcd part empty at once.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if f, err := (&Agent{k: k}).Facts(ctx); err != nil || !f.VIP.Holder {
@@ -167,7 +168,7 @@ func TestStatusVIPOfAnotherProcessUnknown(t *testing.T) {
 	}
 }
 
-// withVIP gives the cluster of the cluster file at path the VIP 192.168.100.11, announced on L2.
+// withVIP adds the VIP 192.168.100.11, announced on L2, to the cluster file at path.
 func withVIP(t *testing.T, path string) {
 	t.Helper()
 	c, err := k8s.ReadCluster(path)
@@ -179,7 +180,7 @@ func withVIP(t *testing.T, path string) {
 }
 
 // vipControlPlane runs the VIP election of the bootstrapped control plane n1 on its own etcd
-// member, with addrs standing for its VIPs and an API server that is always ready.
+// member. The returned addresses stand in for its VIPs, and its API server is always ready.
 func vipControlPlane(t *testing.T) (*side, *fakeAddresses) {
 	t.Helper()
 	s, _, _ := memberNode(t)
@@ -188,7 +189,7 @@ func vipControlPlane(t *testing.T) (*side, *fakeAddresses) {
 	addrs := &fakeAddresses{}
 	k.hooks.VIPAddresses = func(k8s.Cluster, knode.State) (vip.Holder, error) { return addrs, nil }
 	k.hooks.APIServerReady = func(context.Context, k8s.Cluster, kpki.Secrets) bool { return true }
-	// A lease of seconds keeps a busy machine's delays within its renewals.
+	// With a lease of several seconds, a busy machine still renews it in time.
 	k.timing.VIPTTL, k.timing.VIPInterval = 6, 50*time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -197,7 +198,7 @@ func vipControlPlane(t *testing.T) (*side, *fakeAddresses) {
 	return k, addrs
 }
 
-// changeShare writes the node's materials as change leaves them.
+// changeShare applies change to the node's materials and writes them.
 func changeShare(t *testing.T, p knode.State, change func(*kpki.Secrets)) {
 	t.Helper()
 	share, err := p.ReadSecrets()
@@ -208,9 +209,9 @@ func changeShare(t *testing.T, p knode.State, change func(*kpki.Secrets)) {
 	kubernetestest.WriteMaterials(t, p.Paths, kubernetestest.MaterialsOf(share))
 }
 
-// A share that changes the etcd CAs the node trusts restarts the VIP election, which dialled etcd
-// with the share it started with: the holder releases the VIPs, and takes them again on a
-// connection of the new share.
+// The VIP election connects to etcd with the share it started with. When a new share changes the
+// trusted etcd CAs, the election restarts: the holder releases the VIPs and takes them again over a
+// connection with the new share.
 func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 	k, addrs := vipControlPlane(t)
 	held := func() bool { return addrs.held.Load() && k.vipHolder.Holds() }
@@ -233,8 +234,8 @@ func TestVIPRestartsWhenEtcdTrustChanges(t *testing.T) {
 	}
 }
 
-// The etcd trust, on whose change the VIP election starts again, changes with the etcd CAs the
-// share accepts and the one that issues the node's credential, and with nothing else.
+// The VIP election restarts when the etcd trust changes. The trust changes only with the etcd CAs
+// the share accepts and the CA that issues the node's credential.
 func TestEtcdTrust(t *testing.T) {
 	share := kubernetestest.Secrets(t, k8s.KindControlPlane, "n1")
 	ca, err := pki.NewCA("new CA", time.Now())

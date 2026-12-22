@@ -18,16 +18,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// fakeAddresses stands for a node's VIPs; holders counts the nodes that hold them.
+// fakeAddresses replaces a node's VIPs. holders counts the nodes that have them.
 type fakeAddresses struct {
 	held     atomic.Bool
 	released atomic.Int32
 	holders  *holders
-	// releasedAt is when the node released addresses it held, in order.
+	// releasedAt is when the node released addresses that it had, in order.
 	mu         sync.Mutex
 	releasedAt []time.Time
-	// failing is how many releases fail from now, leaving the addresses on the node; failed counts
-	// the releases that failed.
+	// failing is how many of the next releases fail and leave the addresses on the node. failed
+	// counts the releases that failed.
 	failing, failed int
 }
 
@@ -82,37 +82,39 @@ func (f *fakeAddresses) failReleases(n int) {
 	f.failing = n
 }
 
-// failedReleases counts the releases that failed.
+// failedReleases returns how many releases failed.
 func (f *fakeAddresses) failedReleases() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.failed
 }
 
-// releases are the times of the releases of addresses the node held.
+// releases returns when the node released addresses that it had.
 func (f *fakeAddresses) releases() []time.Time {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.releasedAt)
 }
 
-// electionNode is a control plane taking part in the election, healthy while healthy is set.
+// electionNode is a control plane that takes part in the election. Its API server is healthy while
+// healthy is set.
 type electionNode struct {
 	election *Election
 	addrs    *fakeAddresses
 	healthy  atomic.Bool
-	// renewals counts the renewals of its leases that succeeded.
+	// renewals counts the successful renewals of its leases.
 	renewals atomic.Int32
 	stop     context.CancelFunc
 	done     chan struct{}
-	// err is why its election ended, once done is closed.
+	// err is why its election ended. It is set once done is closed.
 	err error
 }
 
-// electionTTL is the lifetime in seconds of the leases in the election tests. Each renewal gets a
-// sixth of it, and the holder releases the VIPs a quarter of it before etcd may let the lease
-// expire: a lifetime of seconds keeps a busy machine's delays well within both.
-// The tests run in parallel, each with an etcd member of its own, as they mostly wait for leases.
+// electionTTL is the lifetime in seconds of the leases in the election tests. Each renewal may take
+// a sixth of it. The node with the VIPs releases them a quarter of it before etcd may let the lease
+// expire. A lifetime of several seconds leaves enough time for both on a busy machine.
+//
+// The tests run in parallel, each with its own etcd member, because they mostly wait for leases.
 const electionTTL = 6
 
 // startElection runs the election of n nodes on the etcd cluster of m.
@@ -126,14 +128,14 @@ func startElection(t *testing.T, ca pki.CertKey, m *etcdtest.Member, n int) ([]*
 	return nodes, h
 }
 
-// startNode runs the election on a node of the name that reaches etcd at url, with a lease of
-// ttl seconds.
+// startNode runs the election on a node with the name. The node reaches etcd at url, and its lease
+// lasts ttl seconds.
 func startNode(t *testing.T, ca pki.CertKey, url, name string, ttl int, h *holders) *electionNode {
 	t.Helper()
 	return startNodeWith(t, ca, url, name, ttl, h, nil)
 }
 
-// startNodeWith is startNode with the election changed by configure before it runs.
+// startNodeWith is like startNode, but calls configure on the election before it runs.
 func startNodeWith(t *testing.T, ca pki.CertKey, url, name string, ttl int, h *holders, configure func(*Election)) *electionNode {
 	t.Helper()
 	cli, err := etcd.Dial([]string{url}, etcdtest.ClientTLS(t, ca))
@@ -176,7 +178,7 @@ func startNodeWith(t *testing.T, ca pki.CertKey, url, name string, ttl int, h *h
 	return node
 }
 
-// holder waits until exactly one node holds the VIPs and returns it.
+// holder waits until exactly one node has the VIPs and returns it.
 func holder(t *testing.T, nodes []*electionNode) *electionNode {
 	t.Helper()
 	var found *electionNode
@@ -200,7 +202,7 @@ func TestVIPOneHolder(t *testing.T) {
 	m := etcdtest.StartNew(t, ca, "cp0")
 	nodes, h := startElection(t, ca, m, 3)
 	first := holder(t, nodes)
-	// Three renewals span the lease's lifetime.
+	// Three renewals take as long as the lease's lifetime.
 	renewed := first.renewals.Load()
 	testwait.Eventually(t, "renewals of the holder's lease", func() bool { return first.renewals.Load() >= renewed+3 })
 	if now, most := h.count(); now != 1 || most != 1 {
@@ -209,7 +211,7 @@ func TestVIPOneHolder(t *testing.T) {
 	if holder(t, nodes) != first {
 		t.Error("the VIPs moved while their holder was healthy")
 	}
-	// Every node released what an earlier chalkd might have left behind before it campaigned.
+	// Before it campaigned, every node released what an earlier chalkd might have left behind.
 	for _, n := range nodes {
 		if n.addrs.released.Load() == 0 {
 			t.Error("a node campaigned without releasing leftovers first")
@@ -217,8 +219,8 @@ func TestVIPOneHolder(t *testing.T) {
 	}
 }
 
-// A holder whose API server turns unhealthy releases the VIPs and resigns; another healthy node
-// takes them.
+// If the API server of the node with the VIPs becomes unhealthy, the node releases them and
+// resigns. Another healthy node takes them.
 func TestVIPMovesWhenUnhealthy(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -231,7 +233,8 @@ func TestVIPMovesWhenUnhealthy(t *testing.T) {
 		t.Fatal("the unhealthy node holds the VIPs again")
 	}
 	second := holder(t, nodes)
-	// Healthy again, it campaigns and waits as a standby while its lease is renewed.
+	// Once the node is healthy again, it campaigns and waits as a standby while its lease is
+	// renewed.
 	first.healthy.Store(true)
 	campaigning(t, second.election.Client, 2)
 	renewed := first.renewals.Load()
@@ -244,15 +247,15 @@ func TestVIPMovesWhenUnhealthy(t *testing.T) {
 	}
 }
 
-// A holder that stands down releases the VIPs and resigns while its API server is healthy, so a
-// standby takes them over at once, without waiting for the lease to expire; it campaigns again
-// once the time passed.
+// A node with the VIPs that stands down releases them and resigns although its API server is
+// healthy. A standby takes them immediately and does not have to wait for the lease to expire.
+// After that time the first node campaigns again.
 func TestVIPStandDown(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "cp0")
 	h := &holders{}
-	// Leases of a minute: a takeover that waited for one to expire takes that long.
+	// The leases last a minute, so a takeover that waited for one to expire would take that long.
 	var nodes []*electionNode
 	for _, name := range []string{"cp1", "cp2"} {
 		nodes = append(nodes, startNodeWith(t, ca, m.ClientURL, name, 60, h, func(e *Election) { e.StandDown = &StandDown{} }))
@@ -269,7 +272,7 @@ func TestVIPStandDown(t *testing.T) {
 	if d := time.Since(stood); d > 10*time.Second {
 		t.Errorf("the standby took the VIPs %v after the holder stood down", d)
 	}
-	// Standing down, the first node does not campaign; once it no longer does, it does again.
+	// While the first node stands down, it does not campaign. Afterwards it does.
 	campaigning(t, second.election.Client, 1)
 	first.election.StandDown.For(0)
 	campaigning(t, second.election.Client, 2)
@@ -281,8 +284,8 @@ func TestVIPStandDown(t *testing.T) {
 	}
 }
 
-// A holder that hands the VIPs off while their removal fails tries again, and resigns only once
-// they are gone: the standby never holds them while the holder still does.
+// If removing the VIPs fails, the node tries again and resigns only once they are gone. The standby
+// never has them at the same time.
 func TestVIPHandOffWaitsForTheRemoval(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -307,9 +310,9 @@ func TestVIPHandOffWaitsForTheRemoval(t *testing.T) {
 	}
 }
 
-// A holder whose removal of the VIPs keeps failing resigns once it can no longer count on its
-// lease, keeps trying to remove them and counts as holding them, and campaigns only once they
-// are gone.
+// If removing the VIPs keeps failing, the node resigns once it can no longer rely on its lease. It
+// continues to remove them and still counts as having them. It campaigns again only once they are
+// gone.
 func TestVIPRemovalKeepsFailing(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -330,7 +333,7 @@ func TestVIPRemovalKeepsFailing(t *testing.T) {
 	if !first.election.Holding.Holds() || first.election.Holding.RemovalFailed() == nil {
 		t.Error("the node whose removal of the VIPs failed does not count as holding them")
 	}
-	// Healthy again, it keeps trying to remove them rather than campaign.
+	// The node is healthy again, but it continues to remove the VIPs and does not campaign yet.
 	first.healthy.Store(true)
 	failed := first.addrs.failedReleases()
 	testwait.Eventually(t, "more attempts to remove the VIPs", func() bool { return first.addrs.failedReleases() >= failed+3 })
@@ -340,7 +343,8 @@ func TestVIPRemovalKeepsFailing(t *testing.T) {
 	campaigning(t, second.election.Client, 2)
 }
 
-// A node that cannot remove VIPs an earlier chalkd left behind does not campaign until it did.
+// A node that cannot remove the VIPs left behind by an earlier chalkd does not campaign until it
+// has removed them.
 func TestVIPLeftoversBlockTheCampaign(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -364,7 +368,8 @@ func TestVIPLeftoversBlockTheCampaign(t *testing.T) {
 	}
 }
 
-// A holder whose lease etcd revoked, as when it lost touch with etcd, releases the VIPs.
+// If etcd revokes the lease of the node with the VIPs, for example after it lost its connection to
+// etcd, the node releases them.
 func TestVIPReleasedOnLeaseLoss(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -381,11 +386,11 @@ func TestVIPReleasedOnLeaseLoss(t *testing.T) {
 		t.Fatal(err)
 	}
 	testwait.Eventually(t, "the release", func() bool { return first.addrs.released.Load() > released })
-	// Healthy, it campaigns with a new lease and holds them again.
+	// The node is healthy, so it campaigns with a new lease and gets the VIPs again.
 	holder(t, nodes)
 }
 
-// A stopping chalkd releases the VIPs.
+// When chalkd stops, it releases the VIPs.
 func TestVIPReleasedOnStop(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -399,8 +404,8 @@ func TestVIPReleasedOnStop(t *testing.T) {
 	}
 }
 
-// A stopping holder resigns, so the next candidate takes the VIPs without waiting for its lease
-// to expire.
+// When the node with the VIPs stops, it resigns. The next candidate takes the VIPs and does not
+// have to wait for the lease to expire.
 func TestVIPResignedOnStop(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -425,8 +430,9 @@ func TestVIPResignedOnStop(t *testing.T) {
 	}
 }
 
-// A holder cut off from etcd releases the VIPs before etcd lets its lease expire, and so before
-// another node takes them, also when etcd's replies reached it late.
+// If the node with the VIPs loses its connection to etcd, it releases them before etcd lets its
+// lease expire, and so before another node takes them. This also holds if etcd's replies arrived
+// late.
 func TestVIPReleasedBeforeLeaseExpires(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -444,7 +450,7 @@ func TestVIPReleasedBeforeLeaseExpires(t *testing.T) {
 		t.Fatalf("the election's leader: %v, %v", resp, err)
 	}
 	lease := clientv3.LeaseID(resp.Kvs[0].Lease)
-	// Renewals go back and forth a few times.
+	// Wait for a few renewals.
 	renewed := first.renewals.Load()
 	testwait.Eventually(t, "renewals of the holder's lease", func() bool { return first.renewals.Load() >= renewed+2 })
 	revoked := make(chan time.Time, 1)
@@ -479,8 +485,9 @@ func TestVIPReleasedBeforeLeaseExpires(t *testing.T) {
 	}
 }
 
-// stalledStandby runs the election of a holder and a standby whose campaign waits for the holder's
-// key to go, then lets the standby's connection to etcd stay open but no longer answer.
+// stalledStandby runs the election with a node that has the VIPs and a standby whose campaign waits
+// for the first node's key to disappear. The standby's connection to etcd then stays open but no
+// longer answers.
 func stalledStandby(t *testing.T) (first, standby *electionNode) {
 	t.Helper()
 	ca := etcdtest.NewCA(t)
@@ -491,15 +498,15 @@ func stalledStandby(t *testing.T) (first, standby *electionNode) {
 	proxy := etcdtest.NewProxy(t, m.ClientURL, 0)
 	standby = startNode(t, ca, proxy.URL, "cp2", electionTTL, h)
 	campaigning(t, first.election.Client, 2)
-	// Renewals sent after its key was written return after the reply to its campaign: it waits
-	// for the holder's key to go.
+	// A renewal that was sent after the standby's key was written returns after the reply to its
+	// campaign. By then the standby waits for the first node's key to disappear.
 	renewed := standby.renewals.Load()
 	testwait.Eventually(t, "renewals of the standby's lease", func() bool { return standby.renewals.Load() >= renewed+2 })
 	proxy.Pause()
 	return first, standby
 }
 
-// campaigning waits until n nodes campaign in the election, cli reaching its etcd.
+// campaigning waits until n nodes campaign in the election. cli connects to its etcd.
 func campaigning(t *testing.T, cli *clientv3.Client, n int64) {
 	t.Helper()
 	testwait.Eventually(t, "the campaigns", func() bool {
@@ -508,14 +515,14 @@ func campaigning(t *testing.T, cli *clientv3.Client, n int64) {
 	})
 }
 
-// waitStalled waits for the election of the standby to end, which it must once its cancelled
-// campaign gave up resigning.
+// waitStalled waits for the standby's election to end. This must happen once its cancelled campaign
+// stopped trying to resign.
 func waitStalled(t *testing.T, first, standby *electionNode, want error) {
 	t.Helper()
 	select {
 	case <-standby.done:
 	case <-time.After(cleanupTimeout + 3*time.Second):
-		// Unblock the election, so the test's cleanup does not wait for it forever.
+		// Unblock the election. Otherwise the test's cleanup would wait for it forever.
 		standby.election.Close()
 		<-standby.done
 		t.Fatal("the standby's election did not end while etcd did not answer")
@@ -528,8 +535,8 @@ func waitStalled(t *testing.T, first, standby *electionNode, want error) {
 	}
 }
 
-// A stopping standby whose connection to etcd stays open but no longer answers stops in time:
-// the resignation the cancelled campaign starts on its own would wait for an answer forever.
+// A standby can stop in time even if its connection to etcd stays open but no longer answers. The
+// resignation that the cancelled campaign starts by itself would wait for an answer forever.
 func TestVIPStandbyStopsWhenEtcdStalls(t *testing.T) {
 	t.Parallel()
 	first, standby := stalledStandby(t)
@@ -537,8 +544,8 @@ func TestVIPStandbyStopsWhenEtcdStalls(t *testing.T) {
 	waitStalled(t, first, standby, context.Canceled)
 }
 
-// A standby whose API server turned unhealthy while its connection to etcd stalled leaves the
-// election, which starts again with a new connection.
+// If the standby's API server becomes unhealthy while its connection to etcd stalls, it leaves the
+// election. The election can then start again with a new connection.
 func TestVIPUnhealthyStandbyLeavesWhenEtcdStalls(t *testing.T) {
 	t.Parallel()
 	first, standby := stalledStandby(t)
@@ -546,7 +553,7 @@ func TestVIPUnhealthyStandbyLeavesWhenEtcdStalls(t *testing.T) {
 	waitStalled(t, first, standby, ErrEtcdStalled)
 }
 
-// A healthy holder whose lease is renewed keeps the VIPs, also over a slow network.
+// A healthy node whose lease is renewed keeps the VIPs, even over a slow network.
 func TestVIPKeptWhileRenewed(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -556,7 +563,7 @@ func TestVIPKeptWhileRenewed(t *testing.T) {
 	first := startNode(t, ca, proxy.URL, "cp1", electionTTL, h)
 	holder(t, []*electionNode{first})
 	released := first.addrs.released.Load()
-	// Three renewals span the lease's lifetime.
+	// Three renewals take as long as the lease's lifetime.
 	renewed := first.renewals.Load()
 	testwait.Eventually(t, "renewals of the holder's lease", func() bool { return first.renewals.Load() >= renewed+3 })
 	if first.addrs.released.Load() != released || !first.addrs.held.Load() {
@@ -564,8 +571,8 @@ func TestVIPKeptWhileRenewed(t *testing.T) {
 	}
 }
 
-// A healthy holder keeps the VIPs when one renewal of its lease stalls: the next one is tried
-// once the stalled one timed out, in time before the holder would have to release them.
+// A healthy node keeps the VIPs if one renewal of its lease stalls. The next attempt starts when
+// the stalled one times out, before the node would have to release the VIPs.
 func TestVIPKeptWhenOneRenewalStalls(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -583,15 +590,16 @@ func TestVIPKeptWhenOneRenewalStalls(t *testing.T) {
 	})
 	holder(t, []*electionNode{first})
 	released := first.addrs.released.Load()
-	// The third renewal starts after the holder would have released the VIPs without the second.
+	// If the second renewal did not count, the node would have released the VIPs before the third
+	// one starts.
 	testwait.Eventually(t, "the stalled renewal and later ones", func() bool { return calls.Load() >= 3 })
 	if first.addrs.released.Load() != released || !first.addrs.held.Load() {
 		t.Error("the holder dropped the VIPs after one stalled renewal")
 	}
 }
 
-// A holder whose renewals keep failing releases the VIPs before etcd could let the lease expire
-// after the last renewal that succeeded.
+// If renewals keep failing, the node releases the VIPs before etcd could let the lease expire after
+// the last successful renewal.
 func TestVIPReleasedWhenRenewalsFail(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -619,8 +627,8 @@ func TestVIPReleasedWhenRenewalsFail(t *testing.T) {
 	})
 	holder(t, []*electionNode{first})
 	testwait.Eventually(t, "a renewal", func() bool { return first.renewals.Load() > 0 })
-	// The node campaigns again after the release, as only its renewals fail, so it may hold and
-	// release the VIPs again before the test looks: the first release after the failures counts.
+	// Only the renewals fail, so the node campaigns again after the release. It may get and release
+	// the VIPs again before the test checks, so use the first release after the failures.
 	before := len(first.addrs.releases())
 	failing.Store(true)
 	testwait.Eventually(t, "the release", func() bool { return len(first.addrs.releases()) > before })

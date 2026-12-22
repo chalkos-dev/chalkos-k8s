@@ -1,7 +1,7 @@
-# The node's part of the cluster: k8s-prepare picks the node's addresses and writes the
-# kubelet's files and, on a control plane, the control plane's certificates and static pods, from
-# the output k8s-cluster and the materials it is granted; the kubelet then runs from them. A
-# node in no cluster, without a kubeconfig, runs no kubelet.
+# Prepares the node and runs its kubelet. k8s-prepare picks the node's addresses and writes the
+# kubelet's files. On a control plane it also writes the control plane's certificates and static
+# pods. It works from the output k8s-cluster and the materials it is granted. Without a cluster
+# there is no kubeconfig, and the kubelet does not start.
 {
   chalkos-k8s,
   chalkosLib,
@@ -37,10 +37,11 @@ in
     "br_netfilter"
     "vxlan"
   ];
-  # The bridge's packets pass iptables, as kube-proxy needs; the rest are the values the kubelet's
-  # protectKernelDefaults checks, beside chalkos's kernel.panic and kernel.panic_on_oops. Those
-  # are kernel-wide, so on the container platform the host sets them, as
-  # docs/guides/containers.md lists them, and the image sets the network namespace's alone.
+  # kube-proxy needs bridged packets to pass through iptables. The other values are what the
+  # kubelet's protectKernelDefaults checks; chalkos already sets kernel.panic and
+  # kernel.panic_on_oops. These are kernel-wide, so on the container platform the host has to set
+  # them (docs/guides/containers.md). There the image sets only the sysctls of its network
+  # namespace.
   boot.kernel.sysctl = lib.mkMerge [
     {
       "net.bridge.bridge-nf-call-iptables" = 1;
@@ -54,9 +55,8 @@ in
     })
   ];
 
-  # The materials the preparation reads: every one a control plane holds, and a worker's trust and
-  # kubelet client certificate. A unit is granted those the node
-  # holds of them.
+  # All the materials k8s-prepare may read. A unit is only granted those the node holds: a control
+  # plane has all of them, a worker only the trust and its kubelet client certificate.
   chalkos.secrets.grantTo."k8s-prepare.service" = [
     "ca"
     "frontProxyCA"
@@ -77,7 +77,7 @@ in
       "chalkos-node-addresses.target"
     ];
     before = [ "kubelet.service" ];
-    # Without the output's files the node is in no cluster.
+    # Without this file the node belongs to no cluster.
     unitConfig.ConditionPathExists = "/run/chalkos/outputs/k8s-cluster/cluster.json";
     serviceConfig = chalkosLib.sandbox.noExec // {
       Type = "oneshot";
@@ -90,7 +90,7 @@ in
   };
 
   chalkos.storage.execPaths."/var/lib/kubelet".dev = true;
-  # The flavor's runtime files, which the preparation and the registry credentials write.
+  # Runtime files of k8s-prepare and k8s-registry-credentials.
   systemd.tmpfiles.rules = [ "d ${run} 0755 root root -" ];
 
   systemd.services.kubelet = {
@@ -109,8 +109,8 @@ in
       "network-online.target"
     ];
     unitConfig = {
-      # A node that left its cluster keeps the prepared files; without the cluster output it runs no
-      # kubelet, also when the kubelet restarts.
+      # A node that left its cluster still has the prepared files. Checking the cluster output as
+      # well keeps its kubelet from starting again.
       ConditionPathExists = [
         "/run/chalkos/outputs/k8s-cluster/cluster.json"
         "${run}/kubelet/kubeconfig"
@@ -143,8 +143,8 @@ in
     startLimitIntervalSec = 0;
   };
 
-  # A new cluster or new settings of the node, or new materials, prepare the node again and
-  # restart its kubelet; the preparation's error says why a node runs no kubelet.
+  # A change of the cluster, the node's settings or the materials prepares the node again and
+  # restarts the kubelet. If that fails, the hint shows the error of k8s-prepare.
   chalkos.effects =
     let
       effect = {
@@ -159,7 +159,7 @@ in
     {
       k8s-node = effect // {
         outputs = [ "k8s-cluster" ];
-        # The control plane's ports and etcd's directory are ready before the kubelet starts.
+        # The control plane's ports and etcd's directory must be ready before the kubelet starts.
         after = [ "controlplane-ports" ];
       };
       k8s-materials = effect // {

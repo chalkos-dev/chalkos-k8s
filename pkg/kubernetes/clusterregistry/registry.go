@@ -1,5 +1,5 @@
-// Package clusterregistry is the Kubernetes flavor's cluster registry: the ClusterRegistry kind as
-// Go reads it and the endpoints containerd pulls its hosts' images from.
+// Package clusterregistry is the Kubernetes flavor's cluster registry. It reads the ClusterRegistry
+// kind and provides the endpoints from which containerd pulls the images of the mirrored hosts.
 package clusterregistry
 
 import (
@@ -15,18 +15,18 @@ import (
 )
 
 const (
-	// Kind is the ClusterRegistry's kind in k8s.chalkos.dev/v1alpha1.
+	// Kind is the kind ClusterRegistry in k8s.chalkos.dev/v1alpha1.
 	Kind = "ClusterRegistry"
-	// DefaultPort is the port the kind's schema defaults to.
+	// DefaultPort is the default port in the kind's schema.
 	DefaultPort = 5000
-	// Socket is the registry's socket on a node that serves it, which reads, deletes manifests and
-	// collects garbage for the members of its group.
+	// Socket is the registry's socket on a node that serves it. Members of its group can read,
+	// delete manifests and collect garbage through it.
 	Socket = "/run/k8s-registry/registry.sock"
-	// GCPath is where a POST collects the registry's garbage.
+	// GCPath is the path to POST to for collecting the registry's garbage.
 	GCPath = "/chalkos/v1/gc"
 )
 
-// GCResult is the answer to a collection: the bytes it freed.
+// GCResult is the answer to a garbage collection: how many bytes it freed.
 type GCResult struct {
 	FreedBytes int64 `json:"freedBytes"`
 }
@@ -39,23 +39,24 @@ type Spec struct {
 	ReaderCAs []string `json:"readerCAs"`
 }
 
-// Registry is a ClusterRegistry: the prefixes of the hosts it mirrors, its endpoints in pull
-// order, its port, and the CAs of other clusters whose certificates may read.
+// Registry is a parsed ClusterRegistry: the prefixes of the hosts it mirrors, its endpoints in pull
+// order, its port, and the CAs of other clusters whose certificates may read from it.
 type Registry struct {
-	// Mirrors are the mirrored hosts as Prefix names them.
+	// Mirrors are the prefixes of the mirrored hosts, as returned by Prefix.
 	Mirrors   []string
 	Endpoints []netip.Addr
 	Port      int
-	// ReaderCAs are the reader CAs in one PEM bundle, each certificate once; empty for none.
+	// ReaderCAs is one PEM bundle of the reader CAs without duplicates, or "" for none.
 	ReaderCAs string
 }
 
-// repoComponent is a component of a repository path, as the OCI distribution spec takes it.
+// repoComponent matches a component of a repository path as defined by the OCI distribution spec.
 var repoComponent = regexp.MustCompile(`^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*$`)
 
-// Prefix is the path below which the cluster registry holds the images of host, and the directory
-// containerd looks host's hosts.toml up in: host in lower case, and docker.io for Docker Hub. A
-// host a repository path cannot start with, such as one with a port, is refused.
+// Prefix returns the path below which the cluster registry keeps the images of host. containerd
+// also looks up the host's hosts.toml in a directory of this name. It is host in lower case, and
+// docker.io for Docker Hub. A host that cannot start a repository path, such as one with a port, is
+// refused.
 func Prefix(host string) (string, error) {
 	p := strings.ToLower(host)
 	if p == "index.docker.io" {
@@ -119,8 +120,8 @@ func New(s Spec) (Registry, error) {
 	return r, nil
 }
 
-// Addrs reads a node's static addresses, as the identity lists them: an IPv4-mapped one in its
-// IPv4 form, and none it cannot read.
+// Addrs parses a node's static addresses from its identity. IPv4-mapped ones are converted to IPv4,
+// and unreadable ones are left out.
 func Addrs(static []string) []netip.Addr {
 	var out []netip.Addr
 	for _, s := range static {
@@ -131,8 +132,8 @@ func Addrs(static []string) []netip.Addr {
 	return out
 }
 
-// Serving returns the first endpoint among the node's static addresses; ok is false on a node
-// that serves the cluster registry at none.
+// Serving returns the first endpoint that is one of the node's static addresses. ok is false on a
+// node that does not serve the cluster registry.
 func (r Registry) Serving(static []netip.Addr) (endpoint netip.Addr, ok bool) {
 	for _, e := range r.Endpoints {
 		if slices.Contains(static, e) {
@@ -142,8 +143,8 @@ func (r Registry) Serving(static []netip.Addr) (endpoint netip.Addr, ok bool) {
 	return netip.Addr{}, false
 }
 
-// Ordered are the endpoints in the order a node with the static addresses pulls from them: the
-// one it serves first, then the others in the order of endpoints.
+// Ordered returns the endpoints in the order in which a node with the static addresses pulls from
+// them: the one it serves itself first, then the others in their given order.
 func (r Registry) Ordered(static []netip.Addr) []netip.Addr {
 	own, ok := r.Serving(static)
 	if !ok {
@@ -158,20 +159,21 @@ func (r Registry) Ordered(static []netip.Addr) []netip.Addr {
 	return out
 }
 
-// Host is an endpoint's host and port as URLs and image references name it, an IPv6 address in
+// Host returns an endpoint's host and port for URLs and image references, with an IPv6 address in
 // brackets.
 func (r Registry) Host(e netip.Addr) string {
 	return netip.AddrPortFrom(e, uint16(r.Port)).String()
 }
 
-// Env is the environment file of the unit that serves the registry: its port.
+// Env returns the environment file of the unit that serves the registry. It sets the port.
 func (r Registry) Env() string {
 	return fmt.Sprintf("PORT=%d\n", r.Port)
 }
 
-// Firewall is the nftables table that opens port where the NixOS firewall accepts packets with
-// mark: its input chain runs before the firewall's, clears the mark and sets it on TCP to port
-// alone; its clear chain runs after the firewall's, so the mark never outlives it.
+// Firewall returns the nftables table that opens port, on a node whose NixOS firewall accepts
+// packets with mark. The input chain runs before the firewall's. It clears the mark and sets it
+// only on TCP to port. The clear chain runs after the firewall's, so the mark does not remain on
+// the packet.
 func Firewall(port int, mark string) string {
 	clear := fmt.Sprintf("meta mark & %s == %s meta mark set meta mark ^ %s", mark, mark, mark)
 	return fmt.Sprintf(`table inet k8s-registry
@@ -190,9 +192,10 @@ table inet k8s-registry {
 `, clear, port, mark, clear)
 }
 
-// MirrorURLs returns, by prefix, the URLs of each mirrored host's copy in the cluster registry, in
-// the order a node with the static addresses pulls from them: the registry API's root below which
-// the host's repositories lie, https://<endpoint>/v2/<prefix>.
+// MirrorURLs returns, by prefix, the URLs of each mirrored host's copy in the cluster registry.
+// They have the form https://<endpoint>/v2/<prefix>, the root of the registry API below which the
+// host's repositories are. They are in the order in which a node with the static addresses pulls
+// from them.
 func (r Registry) MirrorURLs(static []netip.Addr) map[string][]string {
 	out := map[string][]string{}
 	ordered := r.Ordered(static)

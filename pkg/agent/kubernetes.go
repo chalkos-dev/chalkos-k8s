@@ -21,42 +21,44 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// side is the node's Kubernetes side: its loops and what they hold.
+// side is the node's Kubernetes side: its loops and their state.
 type side struct {
 	state  knode.State
 	hooks  Hooks
 	timing Timing
-	// o holds the string options New was given, chalkd's own in place of empty ones; its Paths,
-	// Hooks and Timing are zero, as state, hooks and timing hold them.
+	// o holds the string options given to New, with chalkd's own values for empty ones. Its Paths,
+	// Hooks and Timing are zero; they are in state, hooks and timing.
 	o Options
 
-	// membership serialises the bootstrap and the join, which both make the node an etcd member.
+	// membership serialises the bootstrap and the join, because both make the node an etcd member.
 	membership sync.Mutex
 
-	// vipHolder tells whether the node holds the VIPs, and vipStandDown keeps it out of the VIP
+	// vipHolder tells whether the node holds the VIPs. vipStandDown keeps the node out of the VIP
 	// election after vip-release.
 	vipHolder    vip.Ownership
 	vipStandDown vip.StandDown
 
 	mu sync.Mutex
-	// group runs the loops until stopLoops ends them; nil while none runs.
+	// group runs the loops until stopLoops ends them. It is nil while none runs.
 	group *loopGroup
-	// joining is set while the join's loop runs; joinStep is what it does or why it failed last,
-	// and joinWaiting is set while it finds no cluster.
+	// joining is set while the join's loop runs. joinStep is what it is doing or why it last
+	// failed. joinWaiting is set while it finds no cluster.
 	joining     bool
 	joinStep    string
 	joinWaiting bool
 	started     bool
-	// stopped is set once chalkd stops; no loop starts after it.
+	// stopped is set once chalkd stops. No loop starts after that.
 	stopped bool
-	// renewal is the restart the last renewal of the control plane's certificates reserved, once
-	// it wrote them, until releaseRenewal released it; the zero renewalRestart when there is none.
+	// renewal is the etcd restart that the last renewal of the control plane's certificates
+	// reserved. It is set once the renewal wrote the certificates and zero again once
+	// releaseRenewal released it.
 	renewal renewalRestart
-	// split says why the node's etcd and the other control planes' belong to different clusters.
+	// split describes how the node's etcd and the other control planes' belong to different
+	// clusters. It is empty when they do not.
 	split string
 	// reload asks the running loop to start again.
 	reload chan struct{}
-	// done is closed once the manifests were applied; count is how many.
+	// done is closed once the manifests were applied. count is how many there were.
 	done  chan struct{}
 	count int
 	// leaves renews the control plane's certificates while the control plane's loop runs.
@@ -67,52 +69,52 @@ type side struct {
 	api   *apiConn
 }
 
-// Hooks are the functions through which the Kubernetes side reaches the cluster, the
-// node and STATE. New fills each nil one with chalkd's own; tests replace them.
+// Hooks are the functions through which the Kubernetes side reaches the cluster, the node and
+// STATE. New replaces each nil one with chalkd's own. Tests set their own.
 type Hooks struct {
 	// Addons returns the node's Addon documents, which the control plane applies after chalkos's
-	// add-ons: the unit is granted the withheld kind, so they are among its credentials.
+	// add-ons. The kind is withheld, so the unit gets the documents through its credentials.
 	Addons func() ([]config.Document, error)
 	// Objects returns the objects the control plane applies for the cluster: chalkos's add-ons,
-	// then those of the Addon documents.
+	// followed by the objects of the Addon documents.
 	Objects func(c k8s.Cluster) ([]map[string]any, error)
-	// ControlPlane runs on a bootstrapped control-plane node until ctx ends or it fails. It
-	// applies the manifests, calls applied with their number once that succeeded, and approves
-	// kubelet serving certificates.
+	// ControlPlane runs on a bootstrapped control-plane node until ctx ends or it fails. It applies
+	// the manifests and then calls applied with their number. It also approves kubelet serving
+	// certificates.
 	ControlPlane func(ctx context.Context, share kpki.Secrets, applied func(n int)) error
 	// Node returns the node's Node object.
 	Node func(ctx context.Context) (*corev1.Node, error)
 	// Pods returns the pods bound to the node, read with the kubelet's credentials.
 	Pods func(ctx context.Context, node string) ([]corev1.Pod, error)
-	// EtcdEndpoints returns the client URLs of the cluster's etcd members other than the node's,
-	// as the API server at the cluster's endpoint lists them. It fails while there is none.
+	// EtcdEndpoints returns the client URLs of the cluster's other etcd members, as listed by the
+	// API server at the cluster's endpoint. It fails while there is none.
 	EtcdEndpoints func(ctx context.Context, c k8s.Cluster, share kpki.Secrets, self []netip.Addr) ([]string, error)
-	// ClusterAnswers reports whether the API server at the cluster's endpoint answers with the
-	// materials' CA, and fails when it cannot tell.
+	// ClusterAnswers reports whether an API server with the materials' CA answers at the cluster's
+	// endpoint. It fails when it cannot tell.
 	ClusterAnswers func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (bool, error)
 	// VIPAddresses are the cluster's VIPs on this node's interfaces.
 	VIPAddresses func(c k8s.Cluster, s knode.State) (vip.Holder, error)
-	// HoldsVIP reports whether the node has the cluster's VIPs on its interfaces, which tells an
-	// agent with NoVIP whether chalkos-k8s vip holds them.
+	// HoldsVIP reports whether the cluster's VIPs are on the node's interfaces. With NoVIP, this is
+	// how the agent learns whether chalkos-k8s vip holds them.
 	HoldsVIP func(c k8s.Cluster) (bool, error)
-	// APIServerReady reports whether the node's API server answers ready.
+	// APIServerReady reports whether the node's API server is ready.
 	APIServerReady func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
-	// EtcdStopped waits until the node's etcd stopped once its static pod is gone.
+	// EtcdStopped waits until the node's etcd has stopped after its static pod was removed.
 	EtcdStopped func(ctx context.Context, c k8s.Cluster) error
-	// EtcdLogf logs what chalkd's etcd clients do beside a removal: the leadership they handed
-	// off, or why they could not.
+	// EtcdLogf logs side effects of chalkd's etcd clients, such as a leadership they handed off or
+	// failed to hand off.
 	EtcdLogf func(format string, args ...any)
-	// CheckControlPlane checks that the node's API server and etcd run with the certificates the
-	// node holds now, and says what is not so.
+	// CheckControlPlane checks that the node's API server and etcd run with the node's current
+	// certificates. The error says what does not.
 	CheckControlPlane func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error
 	// APIClient returns a client for the node's own API server.
 	APIClient func(c k8s.Cluster, share kpki.Secrets) (kubernetes.Interface, error)
-	// Approve approves kubelet serving certificates of cluster c with the API server at cfg until
-	// ctx ends.
+	// Approve approves kubelet serving certificates of cluster c through the API server at cfg
+	// until ctx ends.
 	Approve func(ctx context.Context, c k8s.Cluster, cfg *rest.Config)
 	// RestartKubelet restarts the node's kubelet.
 	RestartKubelet func(ctx context.Context) error
-	// RouteSource returns the source address the node connects to an address from.
+	// RouteSource returns the source address the node uses to connect to dst.
 	RouteSource func(dst netip.Addr) (netip.Addr, error)
 }
 
@@ -124,28 +126,28 @@ type Timing struct {
 	// PromoteTimeout is how long the join waits for its learner to catch up with the leader
 	// before it starts over.
 	PromoteTimeout time.Duration
-	// VIPTTL is the lifetime in seconds of the lease that holds the VIPs, and VIPInterval the
-	// time between two health checks of the API server.
+	// VIPTTL is the lifetime in seconds of the lease on the VIPs. VIPInterval is the time between
+	// two health checks of the API server.
 	VIPTTL      int
 	VIPInterval time.Duration
-	// EtcdTimeout bounds each request to etcd, so a member that does not answer never holds up a
-	// loop or the membership lock.
+	// EtcdTimeout bounds each request to etcd, so a member that does not answer cannot block a loop
+	// or the membership lock.
 	EtcdTimeout time.Duration
-	// EtcdStatusTimeout is how long a health check waits for each etcd member; zero leaves the
-	// etcd client's three seconds. Tests raise it: their members share one busy process.
+	// EtcdStatusTimeout is how long a health check waits for each etcd member. Zero means the etcd
+	// client's default of three seconds. Tests raise it, because their members share one busy
+	// process.
 	EtcdStatusTimeout time.Duration
-	// EtcdRetry is the wait between two requests to remove an etcd member while etcd refuses to
-	// change its members for now, as right after one joined.
+	// EtcdRetry is the wait before asking again to remove an etcd member after a temporary refusal,
+	// as right after another member joined.
 	EtcdRetry time.Duration
-	// Poll is the time between two looks at what a rotation step, a drain or a joining learner
-	// waits for.
+	// Poll is how often a rotation step, a drain or a join checks what it is waiting for.
 	Poll time.Duration
 }
 
-// DefaultEtcdTimeout bounds each request of the agent to etcd, unless Timing sets another.
+// DefaultEtcdTimeout is the default of Timing.EtcdTimeout.
 const DefaultEtcdTimeout = 30 * time.Second
 
-// withDefaults returns t with each zero field but EtcdStatusTimeout set to its default.
+// withDefaults returns t with its zero fields set to their defaults, except EtcdStatusTimeout.
 func (t Timing) withDefaults() Timing {
 	t.JoinRetry = cmp.Or(t.JoinRetry, 10*time.Second)
 	t.PromoteTimeout = cmp.Or(t.PromoteTimeout, 10*time.Minute)
@@ -157,8 +159,8 @@ func (t Timing) withDefaults() Timing {
 	return t
 }
 
-// Options set up the Kubernetes flavor New returns. Zero fields mean chalkd's own: the node's
-// paths, chalkd's hooks and the default timing.
+// Options configure the Kubernetes flavor that New returns. Zero fields use chalkd's defaults: the
+// node's paths, chalkd's hooks and the default timing.
 type Options struct {
 	Paths  knode.Paths
 	Hooks  Hooks
@@ -168,18 +170,18 @@ type Options struct {
 	LocalEtcd string
 	// Kubelet is the kubelet's health endpoint; empty means http://127.0.0.1:10248/healthz.
 	Kubelet string
-	// ImageFile is the running image's image.json; empty is k8s.ImageFile. Tests replace it.
+	// ImageFile is the running image's image.json. Empty means k8s.ImageFile. Tests replace it.
 	ImageFile string
-	// ClusterFile is where the cluster the config gives is written; empty is k8s.ClusterFile.
+	// ClusterFile is where the cluster from the config is written. Empty means k8s.ClusterFile.
 	// Tests replace it.
 	ClusterFile string
-	// NoVIP leaves the VIP election to another process, chalkos-k8s vip, which holds the
+	// NoVIP leaves the VIP election to the separate process chalkos-k8s vip, which has the
 	// capability to add the VIPs.
 	NoVIP bool
 }
 
-// leavesProblem says why renewing the control plane's certificates failed last; "" while it
-// did not.
+// leavesProblem returns why the last renewal of the control plane's certificates failed, or "" if
+// it did not.
 func (k *side) leavesProblem() string {
 	k.mu.Lock()
 	leaves := k.leaves
@@ -255,7 +257,7 @@ func newSide(o Options) *side {
 	return k
 }
 
-// loops returns the group the loops run in; k.mu is held.
+// loops returns the group the loops run in. The caller holds k.mu.
 func (k *side) loops() *loopGroup {
 	if k.group == nil {
 		k.group = newLoopGroup()
@@ -263,8 +265,8 @@ func (k *side) loops() *loopGroup {
 	return k.group
 }
 
-// stop ends the loops for good, as chalkd stops. A startLoops or reloadControlPlane after it
-// starts none.
+// stop ends the loops for good because chalkd stops. Later calls of startLoops or
+// reloadControlPlane start nothing.
 func (k *side) stop() {
 	k.mu.Lock()
 	k.stopped = true
@@ -272,20 +274,21 @@ func (k *side) stop() {
 	k.stopLoops(context.Background())
 }
 
-// stopTimeout bounds how long stopLoops waits for all the loops together.
+// stopTimeout bounds how long stopLoops waits for all loops together.
 const stopTimeout = 15 * time.Second
 
-// stopLoops ends the loops and waits until the node released the VIPs, which must never stay on a
-// node whose chalkd no longer holds their lease, the join stopped and a renewal of the control
-// plane's certificates, which renders the static pods, ended, up to stopTimeout or until ctx ends.
-// startLoops starts them again.
+// stopLoops ends the loops and waits for them, up to stopTimeout or until ctx ends. startLoops
+// starts them again. It waits for three things:
+// - the node released the VIPs, which must never stay on a node that no longer renews their lease
+// - the join stopped
+// - a running renewal of the control plane's certificates, which renders the static pods, ended
 func (k *side) stopLoops(ctx context.Context) {
 	k.mu.Lock()
 	g := k.group
 	k.group = nil
 	k.started, k.joining = false, false
-	// A bootstrap waits on done until the manifests were applied: the next start keeps a channel
-	// not closed yet and closes it once its loop applied them. One closed already is replaced.
+	// A bootstrap waits on done until the manifests were applied. An open channel is therefore kept
+	// for the next start, whose loop closes it. A closed one is replaced.
 	select {
 	case <-k.done:
 		k.done = nil
@@ -297,9 +300,8 @@ func (k *side) stopLoops(ctx context.Context) {
 	}
 }
 
-// startLoops runs the control plane's loop on a bootstrapped control plane, or the join on a
-// control plane that is neither bootstrapped nor left etcd. A loop that runs already is not
-// started again.
+// startLoops runs the control plane's loop on a bootstrapped control plane, and the join on one
+// that is neither bootstrapped nor left etcd. A loop that already runs is not started again.
 func (k *side) startLoops() {
 	c, err := k.cluster()
 	if err != nil {
@@ -316,7 +318,7 @@ func (k *side) startLoops() {
 	}
 	switch m {
 	case knode.MembershipLeft:
-		// A node that left etcd joins again only once reinstalled.
+		// A node that left etcd can only join again after a reinstall.
 	case knode.MembershipBootstrapped:
 		if leftovers.EtcdDataMissing {
 			log.Printf("kubernetes: %v", knode.ErrEtcdDataMissing)
@@ -328,15 +330,15 @@ func (k *side) startLoops() {
 	}
 }
 
-// start runs the control plane's loop and, when the cluster has VIPs, the VIP election, unless
-// they run already. It returns the channel closed once the manifests were applied.
+// start runs the control plane's loop and, if the cluster has VIPs, the VIP election, unless they
+// already run. It returns the channel that is closed once the manifests were applied.
 func (k *side) start() chan struct{} {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.startLocked()
 }
 
-// startLocked is start with k.mu held.
+// startLocked is start for callers that hold k.mu.
 func (k *side) startLocked() chan struct{} {
 	if k.done == nil {
 		k.done = make(chan struct{})
@@ -360,7 +362,8 @@ func (k *side) startLocked() chan struct{} {
 	reload := k.reload
 	g.Go("the control plane's loop", func(ctx context.Context) {
 		k.superviseControlPlane(ctx, func(n int) {
-			// done outlives a restart, so a loop stopped since may still report; the first closes it.
+			// done survives a restart, so a loop that was stopped may still report. Only the first
+			// report closes the channel.
 			k.mu.Lock()
 			defer k.mu.Unlock()
 			select {
@@ -374,8 +377,8 @@ func (k *side) startLocked() chan struct{} {
 	return done
 }
 
-// appliedLocked reports whether the control plane's loop applied the manifests since it started;
-// k.mu is held.
+// appliedLocked reports whether the control plane's loop has applied the manifests since it
+// started. The caller holds k.mu.
 func (k *side) appliedLocked() bool {
 	if k.done == nil {
 		return false
@@ -388,17 +391,17 @@ func (k *side) appliedLocked() bool {
 	}
 }
 
-// restart starts the loops again, as after the cluster's settings changed: the VIP election,
-// the join and the control plane's loop read them when they start. ctx bounds the wait for the
-// loops to stop.
+// restart restarts the loops, for example after the cluster's settings changed. The VIP election,
+// the join and the control plane's loop read the settings only when they start. ctx bounds the wait
+// for the loops to stop.
 func (k *side) restart(ctx context.Context) {
 	k.stopLoops(ctx)
 	k.startLoops()
 }
 
-// reloadControlPlane starts a running control-plane loop again with the materials and the config
-// STATE holds now, so the loop applies the control plane's objects again. When no loop runs, it
-// starts it on a bootstrapped control plane.
+// reloadControlPlane restarts a running control plane's loop, which then reads the current
+// materials and config from STATE and applies the control plane's objects again. If no loop runs,
+// it starts one on a bootstrapped control plane.
 func (k *side) reloadControlPlane() {
 	k.mu.Lock()
 	started, reload := k.started, k.reload
@@ -410,16 +413,16 @@ func (k *side) reloadControlPlane() {
 	select {
 	case reload <- struct{}{}:
 	default:
-		// A reload is pending already and reads the materials when it happens.
+		// A reload is already pending and will read the current materials.
 	}
 }
 
-// etcdRequest bounds one request to etcd, and the health checks in it.
+// etcdRequest bounds one request to etcd, including its health checks.
 func (k *side) etcdRequest(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, k.timing.EtcdTimeout)
 }
 
-// localEtcd is where chalkd reaches the node's own etcd member.
+// localEtcd returns where chalkd reaches the node's own etcd member.
 func (k *side) localEtcd(c k8s.Cluster) string {
 	return cmp.Or(k.o.LocalEtcd, c.LocalEtcd())
 }

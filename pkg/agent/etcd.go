@@ -18,7 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// controlPlaneNode is what a request to a control-plane node reads of it.
+// controlPlaneNode is what a request to a control-plane node reads from it.
 type controlPlaneNode struct {
 	cluster k8s.Cluster
 	name    string
@@ -60,17 +60,17 @@ func (k *side) etcdMember() (controlPlaneNode, error) {
 	return cp, nil
 }
 
-// mayBeMember reports whether the node is, or may be, an etcd member: it was bootstrapped, or it
-// started joining, or it holds what either left behind.
+// mayBeMember reports whether the node is or may be an etcd member: it was bootstrapped, started
+// joining, or still has what an earlier membership left behind.
 func mayBeMember(m knode.Membership, l knode.Leftovers) bool {
 	return m == knode.MembershipBootstrapped || m == knode.MembershipJoining || holdsMembership(l)
 }
 
-// holdsMembership reports whether the node holds what an etcd membership leaves behind.
+// holdsMembership reports whether the node still has anything an etcd membership leaves behind.
 func holdsMembership(l knode.Leftovers) bool { return l.InitialCluster || l.Pinned || l.EtcdData }
 
-// dialEtcd connects to the endpoints, the node's own member by default, with chalkd's etcd
-// credential.
+// dialEtcd connects to the endpoints with chalkd's etcd credential. Without endpoints it connects
+// to the node's own member.
 func (k *side) dialEtcd(c k8s.Cluster, share kpki.Secrets, endpoints ...string) (*etcd.Client, error) {
 	if len(endpoints) == 0 {
 		endpoints = []string{k.localEtcd(c)}
@@ -93,7 +93,7 @@ func (k *side) dialEtcd(c k8s.Cluster, share kpki.Secrets, endpoints ...string) 
 	return cli, nil
 }
 
-// ownMember finds the node's member among the members with etcd.Self, at the peer URL of the
+// ownMember finds the node's own member among members with etcd.Self, using the peer URL of the
 // node's pinned address.
 func (k *side) ownMember(members []etcd.Member, name string) (etcd.Member, bool, error) {
 	pin, err := k.state.ReadPin()
@@ -108,11 +108,12 @@ func (k *side) ownMember(members []etcd.Member, name string) (etcd.Member, bool,
 	return m, ok, nil
 }
 
-// leaveEndpoints are the node's own etcd member and the other control planes' members the API
-// server lists. The others still answer once the node's member is removed.
+// leaveEndpoints returns the endpoints of the node's own etcd member and of the other control
+// planes' members that the API server lists. The others still answer once the node's member is
+// removed.
 func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Secrets) []string {
 	endpoints := []string{k.localEtcd(c)}
-	// Without its addresses the node's own member is listed too, which only repeats it.
+	// If the addresses cannot be read, the node's own member is listed twice, which does no harm.
 	ips, _ := k.state.ReadNodeIPs()
 	rctx, cancel := k.etcdRequest(ctx)
 	defer cancel()
@@ -124,11 +125,11 @@ func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Sec
 	return append(endpoints, others...)
 }
 
-// leaveEtcd removes the node's member through the other members, then finishes the leave.
-// leader names the member to hand etcd's leadership to, as EtcdLeaveRequest.leader does.
+// leaveEtcd removes the node's member through the other members, then finishes the leave. leader is
+// the name of the member that takes over etcd's leadership, as in EtcdLeaveRequest.leader.
 func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped, force bool, leader string) error {
 	c, name, share := cp.cluster, cp.name, cp.share
-	// A refused leave starts the loops it stopped again.
+	// If the leave is refused, the loops it stopped are started again.
 	restart := false
 	defer func() {
 		if restart {
@@ -136,12 +137,12 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		}
 	}()
 	stop := func() {
-		// The VIPs must be released before the node leaves, so the wait outlives the request.
+		// The VIPs must be released before the node leaves, even when the request is cancelled.
 		k.stopLoops(context.WithoutCancel(ctx))
 		restart = true
 	}
-	// The join holds the membership while it waits for etcd, until its loop stops. A bootstrapped
-	// node keeps its loops, and the VIPs, until its leave passed the quorum guard.
+	// The join's loop holds the membership lock while it waits for etcd, so stop it first. A
+	// bootstrapped node keeps its loops and the VIPs until the leave passed the quorum check.
 	if !bootstrapped {
 		stop()
 	}
@@ -175,8 +176,9 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		return err
 	}
 	if ok {
-		// A bootstrapped node leaves through the other members alone only when forced: its own
-		// member may be healthy but cut off, or unable to run, as without its pinned address.
+		// When the own member of a bootstrapped node does not answer, only a forced leave goes
+		// through the other members. The member may be healthy but cut off, or unable to run, for
+		// example without its pinned address.
 		if bootstrapped && !force && !slices.Contains(answered, k.localEtcd(c)) {
 			return refuse(ReasonMemberSilent, "this node's etcd member %s does not answer at %s; pass --through-others to remove it through the other members, as when the node lost its pinned address", self, k.localEtcd(c))
 		}
@@ -186,7 +188,8 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		if err != nil {
 			return refuse(ReasonQuorum, "%v", err)
 		}
-		// The other voters remove the member: this one stops once it is removed.
+		// Remove the member through the other voters, because this one stops as soon as it is
+		// removed.
 		var others []string
 		for _, m := range members {
 			if m.ID != self.ID && !m.Learner {
@@ -201,7 +204,7 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 			return err
 		}
 		defer remover.Close()
-		// The VIPs go first, while the node is still a healthy member.
+		// Release the VIPs first, while the node is still a healthy member.
 		stop()
 		rctx, cancel = k.etcdRequest(ctx)
 		err = remover.Remove(rctx, self.ID, false, leader)
@@ -211,7 +214,7 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 		}
 		log.Printf("kubernetes: removed this node's etcd member %s", self)
 	} else {
-		// An operator removed it, as while the node joined.
+		// An operator removed the member, for example while the node was joining.
 		log.Print("kubernetes: etcd has no member of this node any more")
 		stop()
 	}
@@ -219,18 +222,20 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 	return k.finishLeave(ctx, c, name)
 }
 
-// finishLeave runs the local steps of a leave once etcd has no member of the node: it marks the
-// node as left, stops its control plane and etcd, and deletes what the membership left behind.
-// The caller holds the membership lock.
+// finishLeave runs the local steps of a leave once etcd no longer lists the node as a member. It
+// marks the node as left, stops its control plane and etcd, and deletes what the membership left
+// behind. The caller holds the membership lock.
 func (k *side) finishLeave(ctx context.Context, c k8s.Cluster, node string) error {
 	// A renewal of the control plane's certificates renders the static pods while it holds this
-	// lock: it ends first, and none renders them once the node is marked as left.
+	// lock. Taking it waits for a running renewal. Later ones see that the node left and render
+	// nothing.
 	unlock, err := k.state.LockPKI(ctx)
 	if err != nil {
 		return fmt.Errorf("the node left etcd, but stopping its control plane failed: %w", err)
 	}
 	defer unlock()
-	// The marker comes first: from here on the node is no member, whatever it still holds.
+	// Write the marker first. From here on the node counts as no member, whatever files it still
+	// has.
 	if err := k.state.MarkLeft(time.Now()); err != nil {
 		return fmt.Errorf("the node left etcd, but recording it failed: %w", err)
 	}
@@ -250,8 +255,8 @@ func (k *side) finishLeave(ctx context.Context, c k8s.Cluster, node string) erro
 	return nil
 }
 
-// etcdStopped waits until the node's etcd no longer listens, as the kubelet stops it once its
-// static pod is gone.
+// etcdStopped waits until the node's etcd no longer listens. The kubelet stops it once its static
+// pod is gone.
 func etcdStopped(ctx context.Context, c k8s.Cluster) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -272,12 +277,11 @@ func etcdStopped(ctx context.Context, c k8s.Cluster) error {
 	})
 }
 
-// errNoCluster refuses a request on a node whose config gives no Kubernetes cluster for its image:
-// WriteConfig removes the cluster file then.
+// errNoCluster refuses a request on a node whose config has no Kubernetes cluster for its image.
+// WriteConfig removes the cluster file in that case.
 var errNoCluster = errors.New("the node's config gives no Kubernetes cluster for this image")
 
-// cluster reads the node's cluster file: errNoCluster without one, and an internal error for one
-// that cannot be read.
+// cluster reads the node's cluster file. It returns errNoCluster when the file does not exist.
 func (k *side) cluster() (k8s.Cluster, error) {
 	c, err := k8s.ReadCluster(k.state.Cluster)
 	switch {

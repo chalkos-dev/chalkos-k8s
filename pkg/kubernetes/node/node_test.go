@@ -43,7 +43,7 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// testCluster is the cluster of the nodes testNode prepares, of the kind given.
+// testCluster returns the cluster of the nodes that testNode prepares, for a node of the kind.
 func testCluster(kind string) kubernetes.Cluster {
 	return kubetest.Cluster(kind, func(c *kubernetes.Cluster) {
 		c.Endpoint = "https://192.168.100.11:6443"
@@ -77,7 +77,7 @@ func withCluster(t *testing.T, s State, edit func(c *kubernetes.Cluster)) {
 	writeCluster(t, s, c)
 }
 
-// testNode prepares the files of a node of the kind named name, with materials cut from k.
+// testNode prepares the files of a node with the kind and name. Its materials are cut from k.
 func testNode(t *testing.T, kind, name string, k *k8ssecrets.KubernetesSecrets) State {
 	t.Helper()
 	root := t.TempDir()
@@ -100,8 +100,8 @@ func testNode(t *testing.T, kind, name string, k *k8ssecrets.KubernetesSecrets) 
 	return s
 }
 
-// writeMaterials grants the node of the kind the materials cut from k at at, as chalkd grants a
-// unit every material the node holds: the files of its credentials directory.
+// writeMaterials cuts the node's materials from k at the time at, and grants them the way chalkd
+// does: as files in the unit's credentials directory.
 func writeMaterials(t *testing.T, s State, k *k8ssecrets.KubernetesSecrets, kind, name string, at time.Time) {
 	t.Helper()
 	grantMaterials(t, s, k8ssecretstest.KubernetesMaterials(t, *k, pkitest.NodeIssuer(t, time.Now()), kind, name, at))
@@ -139,8 +139,8 @@ func grantMaterials(t *testing.T, s State, ms *nodev1.Materials) {
 	}
 }
 
-// onNode picks the node's addresses among addrs on eth0, as Prepare does on a node whose
-// addresses are there already.
+// onNode returns a resolver that picks among addrs on eth0, like Prepare on a node that already has
+// its addresses.
 func onNode(addrs ...string) Resolver {
 	return func(sel nodeip.Selector, _ time.Duration) ([]nodeip.Address, error) {
 		var list []nodeip.Address
@@ -185,7 +185,7 @@ func TestPrepareWithoutShare(t *testing.T) {
 	if exists(s.Kubeconfig()) {
 		t.Error("a node without a share has a kubelet kubeconfig")
 	}
-	// There is nothing more to prepare until a share arrives.
+	// Until a share arrives there is nothing more to prepare.
 	if !exists(s.PreparedMarker()) {
 		t.Error("a node without a share is not marked prepared")
 	}
@@ -237,7 +237,7 @@ func TestPrepareWorker(t *testing.T) {
 	}
 }
 
-// pickingSettings are the settings of a node without a fixed address that picks one from
+// pickingSettings returns the settings of a node without a fixed address. It picks one from
 // 192.168.100.0/24.
 func pickingSettings(name string) string {
 	return `{"nodeName": "` + name + `", "hostname": "` + name + `", "nodeIPs": [], "validSubnets": ["192.168.100.0/24"], "labels": {}, "taints": []}`
@@ -261,8 +261,8 @@ func TestPreparePicksNodeIP(t *testing.T) {
 	}
 }
 
-// A node whose address does not show up runs neither the kubelet nor static pods, also when an
-// earlier preparation found one.
+// A node whose address does not appear runs neither the kubelet nor static pods, even if an earlier
+// preparation found one.
 func TestPrepareWithoutNodeIP(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -289,7 +289,7 @@ func TestPrepareWithoutNodeIP(t *testing.T) {
 		t.Error("rendered static pods without the node's address")
 	}
 
-	// The address showing up later is picked by the next preparation.
+	// Once the address appears, the next preparation picks it.
 	if err := s.Prepare(now, onNode("10.0.2.15", "192.168.100.11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -298,8 +298,8 @@ func TestPrepareWithoutNodeIP(t *testing.T) {
 	}
 }
 
-// Nothing an earlier preparation wrote outlives one that fails for any reason: the kubelet would
-// start with it, and the certificates name the address picked then.
+// A failed preparation removes everything an earlier one wrote. Otherwise the kubelet would start
+// with the old files, and the certificates would have the old address.
 func TestPrepareFailureRemovesFiles(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -320,8 +320,8 @@ func TestPrepareFailureRemovesFiles(t *testing.T) {
 	}
 }
 
-// The control plane's certificates name and its static pods advertise the address the node
-// picked.
+// The control plane's certificates include the address the node picked, and its static pods
+// advertise it.
 func TestPrepareControlPlaneWithPickedAddress(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -353,10 +353,8 @@ func TestPrepareControlPlaneWithPickedAddress(t *testing.T) {
 	}
 }
 
-// A dual-stack node picks one address of each family: the kubelet registers both, the
-// certificates name both, and etcd and the API server advertise the primary family's.
-// on picks the node's addresses among addrs, given as "interface address", on links of the
-// interfaces given.
+// on returns a resolver that picks among addrs, given as "interface address". links describes the
+// interfaces.
 func on(links map[string]nodeip.Link, addrs ...string) Resolver {
 	return func(sel nodeip.Selector, _ time.Duration) ([]nodeip.Address, error) {
 		var list []nodeip.Address
@@ -370,8 +368,8 @@ func on(links map[string]nodeip.Link, addrs ...string) Resolver {
 	}
 }
 
-// With flannel the node's addresses are on one interface, and an address on a loopback or a
-// dummy interface needs an MTU flannel can use.
+// With flannel, the node's addresses must be on one interface. An address on a loopback or dummy
+// interface needs an MTU that flannel can use.
 func TestPrepareFlannelInterfaces(t *testing.T) {
 	links := map[string]nodeip.Link{
 		"lo":    {Loopback: true, MTU: 65536},
@@ -415,6 +413,8 @@ func TestPrepareFlannelInterfaces(t *testing.T) {
 	}
 }
 
+// A dual-stack node picks one address per family. The kubelet registers both, and the certificates
+// include both. etcd and the API server advertise the address of the primary family.
 func TestPrepareDualStack(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -453,15 +453,15 @@ func TestPrepareDualStack(t *testing.T) {
 		}
 	}
 
-	// Without an address of the second family the node has none.
+	// A dual-stack node that finds no address of the second family has none at all.
 	err = s.Prepare(now, onNode("192.168.100.11"), nil)
 	if err == nil || !strings.Contains(err.Error(), "no ipv6 node address matches") || exists(s.NodeIP()) {
 		t.Errorf("err = %v, want the ipv6 address missing", err)
 	}
 }
 
-// A pinned control plane waits for exactly its pinned addresses, whatever its settings say now,
-// and runs nothing without them.
+// A pinned control plane waits for exactly its pinned addresses, whatever its current settings say.
+// Without them it runs nothing.
 func TestPreparePinned(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -480,7 +480,7 @@ func TestPreparePinned(t *testing.T) {
 		t.Fatalf("ReadPin() = %v, %v", pin, err)
 	}
 
-	// The subnets would pick 192.168.100.5 first; the pin keeps 192.168.100.11.
+	// The subnets alone would pick 192.168.100.5 first. The pin keeps 192.168.100.11.
 	if err := s.Prepare(now, onNode("192.168.100.5", "192.168.100.11"), nil); err != nil {
 		t.Fatal(err)
 	}
@@ -502,8 +502,8 @@ func TestPreparePinned(t *testing.T) {
 
 }
 
-// A pinned control plane whose cluster now lists other address families keeps none of its files:
-// its set of addresses never changes silently.
+// When the cluster lists other address families than before, a pinned control plane removes all its
+// files. Its set of addresses must never change silently.
 func TestPreparePinnedFamiliesChanged(t *testing.T) {
 	for name, tc := range map[string]struct {
 		pin      string
@@ -534,7 +534,7 @@ func TestPreparePinnedFamiliesChanged(t *testing.T) {
 	}
 }
 
-// Workers pick their addresses at every boot.
+// Workers ignore a pin and pick their addresses at every boot.
 func TestPrepareWorkerIgnoresPin(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", secrets(t))
 	write(t, s.NodeFile, pickingSettings("w1"))
@@ -560,7 +560,7 @@ func TestReadPin(t *testing.T) {
 			t.Errorf("ReadPin(%q): %v", content, err)
 		}
 	}
-	// A pin holds at least one address.
+	// A pin must have at least one address.
 	if err := os.Remove(s.Pin()); err != nil {
 		t.Fatal(err)
 	}
@@ -569,7 +569,7 @@ func TestReadPin(t *testing.T) {
 	}
 }
 
-// A node that started joining stays marked until the join completes.
+// A node that started joining keeps the marker until the join completes.
 func TestMarkJoined(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", nil)
 	if joining, err := marked(s.JoiningMarker()); err != nil || joining {
@@ -592,8 +592,8 @@ func TestMarkJoined(t *testing.T) {
 	}
 }
 
-// ClearMembership removes every file that makes the node an etcd member at boot, and keeps
-// etcd's data.
+// ClearMembership removes every file that makes the node an etcd member at boot, but keeps etcd's
+// data.
 func TestClearMembership(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", nil)
 	markers := []string{s.JoiningMarker(), s.BootstrappedMarker(), s.EtcdInitialisedMarker(), s.EtcdInitialCluster(), s.Pin()}
@@ -618,8 +618,8 @@ func TestClearMembership(t *testing.T) {
 	}
 }
 
-// RemoveEtcdData, like RemoveStaticPods, empties its directory, keeps it, and finds nothing to do
-// without it.
+// RemoveEtcdData empties its directory but keeps it, like RemoveStaticPods. Without the directory
+// it does nothing.
 func TestRemoveEtcdData(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", nil)
 	write(t, filepath.Join(s.EtcdData, "member", "snap", "db"), "")
@@ -640,8 +640,8 @@ func TestRemoveEtcdData(t *testing.T) {
 	}
 }
 
-// A node that left etcd renders no static pods, even when a leave that was interrupted kept its
-// bootstrapped marker.
+// A node that left etcd renders no static pods, even if an interrupted leave kept its bootstrapped
+// marker.
 func TestPrepareAfterLeaving(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -662,8 +662,8 @@ func TestPrepareAfterLeaving(t *testing.T) {
 	}
 }
 
-// A node joining an existing cluster renders etcd alone first, then the whole control plane, both
-// with the cluster it joined.
+// A node that joins an existing cluster first renders only etcd and then the whole control plane.
+// Both use the cluster it joined.
 func TestRenderJoiningEtcd(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	if err := s.Prepare(now, picked, nil); err != nil {
@@ -715,14 +715,14 @@ func TestReadNodeIPs(t *testing.T) {
 			t.Errorf("ReadNodeIPs(%q): %v", content, err)
 		}
 	}
-	// An IPv4-mapped address reads as the IPv4 address, as the certificates and flags name it.
+	// An IPv4-mapped address is read as IPv4, which is the form used in the certificates and flags.
 	write(t, s.NodeIP(), "::ffff:10.0.0.1\n")
 	if ips, err := s.ReadNodeIPs(); err != nil || !slices.Equal(ips, []netip.Addr{netip.MustParseAddr("10.0.0.1")}) {
 		t.Errorf("ReadNodeIPs() = %v, %v, want 10.0.0.1", ips, err)
 	}
 }
 
-// kubeletKey re-encodes a PKCS #8 key as the SEC 1 key the kubelet writes when it renews.
+// kubeletKey converts a PKCS #8 key to SEC 1, the encoding the kubelet writes when it renews.
 func kubeletKey(t *testing.T, key string) string {
 	t.Helper()
 	block, _ := pem.Decode([]byte(key))
@@ -740,8 +740,8 @@ func kubeletKey(t *testing.T, key string) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}))
 }
 
-// storeRenewed puts a certificate and key into the kubelet's store as the kubelet does after
-// renewing: a dated file linked from the current one.
+// storeRenewed puts a certificate and key into the kubelet's store like a renewal by the kubelet: a
+// dated file, with a link to it as the current one.
 func storeRenewed(t *testing.T, s State, cert, key string) {
 	t.Helper()
 	write(t, filepath.Join(s.KubeletPKI, "kubelet-client-2026-11-05.pem"), cert+kubeletKey(t, key))
@@ -765,7 +765,7 @@ func TestPrepareKeepsRenewedCertificate(t *testing.T) {
 		t.Error("Prepare replaced a certificate the kubelet renewed")
 	}
 
-	// A share delivered later carries a newer certificate, which replaces the renewed one.
+	// A share that is delivered later has a newer certificate, which replaces the renewed one.
 	writeMaterials(t, s, k, kubernetes.KindWorker, "w1", now.Add(60*24*time.Hour))
 	newer, err := s.ReadSecrets()
 	if err != nil {
@@ -779,8 +779,8 @@ func TestPrepareKeepsRenewedCertificate(t *testing.T) {
 	}
 }
 
-// A certificate in the kubelet's store outranks the share's only if it is a valid kubelet
-// certificate for this node from the share's CA, with its own key.
+// A certificate in the kubelet's store takes precedence over the share's only if it is a valid
+// kubelet certificate for this node, issued by the share's CA and with its own key.
 func TestPrepareReplacesUntrustedRenewedCertificate(t *testing.T) {
 	later := now.Add(30 * 24 * time.Hour)
 	issue := func(t *testing.T, ca pki.CertKey, cn string, groups []string, server bool) pki.CertKey {
@@ -818,7 +818,7 @@ func TestPrepareReplacesUntrustedRenewedCertificate(t *testing.T) {
 			other := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup}, false)
 			return ck.Certificate, other.Key
 		}, later},
-		// It expires after the share's certificate, which has expired too.
+		// This certificate expires after the share's, but both have expired already.
 		{"expired", func(t *testing.T, k *k8ssecrets.KubernetesSecrets) (string, string) {
 			ck := issue(t, k.CA, "system:node:w1", []string{kpki.NodesGroup}, false)
 			return ck.Certificate, ck.Key
@@ -914,7 +914,7 @@ func TestKubeletFlags(t *testing.T) {
 	if got != "--hostname-override=cp1 --node-labels=example.com/rack=r4,zone= --register-with-taints=dedicated=db:NoSchedule,spot:PreferNoSchedule" {
 		t.Errorf("flags = %s", got)
 	}
-	// One address per family, the primary family's first.
+	// One address per family, starting with the primary family's.
 	v4, v6 := netip.MustParseAddr("10.0.0.11"), netip.MustParseAddr("fd00::11")
 	for want, ips := range map[string][]netip.Addr{
 		"--node-ip=10.0.0.11":          {v4},
@@ -927,14 +927,15 @@ func TestKubeletFlags(t *testing.T) {
 			t.Errorf("flag = %s, want %s", got, want)
 		}
 	}
-	// The extra flags come sorted, after chalkos's own, so they override them.
+	// The extra flags are sorted and come after chalkos's own, so they override them.
 	c = kubernetes.Cluster{Kind: kubernetes.KindWorker, ExtraArgs: map[string]map[string]string{
 		"kubelet": {"v": "2", "max-pods": "50"}, "kube-apiserver": {"v": "4"},
 	}}
 	if got, want := kubeletFlags(c, kubernetes.Node{Name: "w1"}), []string{"--hostname-override=w1", "--max-pods=50", "--v=2"}; !slices.Equal(got, want) {
 		t.Errorf("flags = %v, want %v", got, want)
 	}
-	// A node with a provider ID registers with it; the one above, without, has no --provider-id.
+	// A node with a provider ID registers with it. The node above has none and gets no
+	// --provider-id.
 	if got, want := kubeletFlags(c, kubernetes.Node{Name: "w1", ProviderID: "kubevirt://w1"}), []string{"--hostname-override=w1", "--provider-id=kubevirt://w1", "--max-pods=50", "--v=2"}; !slices.Equal(got, want) {
 		t.Errorf("flags = %v, want %v", got, want)
 	}
@@ -953,7 +954,7 @@ func staticPods(t *testing.T, s State) []string {
 	return names
 }
 
-// Once etcd was initialised, an empty data directory means VAR was reset or lost: a new etcd
+// Once etcd was initialised, an empty data directory means that VAR was reset or lost. A new etcd
 // would start a second, empty cluster.
 func TestPrepareRefusesMissingEtcdData(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
@@ -979,7 +980,7 @@ func TestPrepareRefusesMissingEtcdData(t *testing.T) {
 	}
 }
 
-// A bootstrap interrupted before etcd became ready is retried.
+// A bootstrap that was interrupted before etcd became ready is retried.
 func TestPrepareRetriesInterruptedBootstrap(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -1011,7 +1012,7 @@ func TestMarkEtcdInitialised(t *testing.T) {
 	}
 }
 
-// Every failed preparation says why, until the next one starts.
+// The reason of a failed preparation stays readable until the next one starts.
 func TestPreparationError(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", secrets(t))
 	reason := func() string {
@@ -1040,7 +1041,7 @@ func TestPreparationError(t *testing.T) {
 		t.Errorf("without an address: %q", got)
 	}
 
-	// A share for another kind of node than the image's.
+	// This share is for another kind of node than the image's.
 	write(t, s.NodeFile, `{"nodeName": "w1", "nodeIPs": ["192.168.100.11"], "hostname": "w1"}`)
 	cluster, err := os.ReadFile(s.Cluster)
 	if err != nil {
@@ -1066,8 +1067,8 @@ func TestPreparationError(t *testing.T) {
 	}
 }
 
-// recordingFirewall records what the node's files are each time Prepare lets VXLAN in, and
-// fails with err.
+// recordingFirewall records the state of the node's files each time Prepare calls the firewall, and
+// then fails with err.
 type recordingFirewall struct {
 	calls []string
 	err   error
@@ -1085,8 +1086,8 @@ func (f *recordingFirewall) allow(p Paths) error {
 	return f.err
 }
 
-// The firewall accepts VXLAN once everything else is prepared, and before the node is marked
-// prepared; it empties the chain again when the preparation fails.
+// The firewall starts to accept VXLAN after everything else is prepared and before the node is
+// marked prepared. If the preparation fails, the chain is emptied again.
 func TestPrepareRunsFirewallLast(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", secrets(t))
 	f := &recordingFirewall{}
@@ -1110,7 +1111,7 @@ func TestPrepareRunsFirewallLast(t *testing.T) {
 		t.Errorf("firewall calls %q", f.calls)
 	}
 
-	// A firewall that fails is the preparation's failure.
+	// If the firewall fails, the preparation fails.
 	f.calls, f.err = nil, errors.New("accept VXLAN to the node's address: exit status 1")
 	if err := s.Prepare(now, onNode("192.168.100.12"), f.allow); err == nil || err.Error() != f.err.Error() {
 		t.Fatalf("err = %v, want the firewall's", err)
@@ -1128,8 +1129,9 @@ func TestPrepareRunsFirewallLast(t *testing.T) {
 	}
 }
 
-// The firewall's VXLAN rule accepts VXLAN to the node's addresses: on the interface holding one,
-// or on any for an address on a loopback or dummy interface, which arrives through the others.
+// The firewall's VXLAN rule accepts VXLAN to the node's addresses, normally only on the interface
+// with the address. An address on a loopback or dummy interface is accepted on any interface,
+// because its packets arrive through the others.
 func TestPrepareWritesVXLANDestinations(t *testing.T) {
 	links := map[string]nodeip.Link{"lo": {Loopback: true, MTU: 65536}, "bgp0": {Kind: "dummy", MTU: 1500}}
 	for _, tc := range []struct {
@@ -1153,7 +1155,7 @@ func TestPrepareWritesVXLANDestinations(t *testing.T) {
 			t.Errorf("%v: vxlan = %q, %v, want %q", tc.addrs, data, err, tc.want)
 		}
 	}
-	// The ranges VXLAN must come from follow; the node's addresses must be in them.
+	// The file then lists the ranges VXLAN must come from. The node's addresses must be in them.
 	s := testNode(t, kubernetes.KindWorker, "w1", secrets(t))
 	withCluster(t, s, func(c *kubernetes.Cluster) {
 		c.IPFamilies = []nodeip.Family{nodeip.IPv4, nodeip.IPv6}
@@ -1175,7 +1177,7 @@ func TestPrepareWritesVXLANDestinations(t *testing.T) {
 		t.Errorf("an address outside the sources: %v", err)
 	}
 
-	// A failed preparation leaves none.
+	// A failed preparation leaves no such file.
 	s = testNode(t, kubernetes.KindWorker, "w1", secrets(t))
 	if err := s.Prepare(now, picked, nil); err != nil || !exists(s.VXLAN()) {
 		t.Fatalf("Prepare() = %v", err)
@@ -1186,8 +1188,8 @@ func TestPrepareWritesVXLANDestinations(t *testing.T) {
 	}
 }
 
-// The firewall's VXLAN rule fills the table from the file saying what to accept, and its failure
-// names it.
+// The firewall's VXLAN rule fills the table from the file that says what to accept. Its error
+// includes the file.
 func TestVXLANRule(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", nil)
 	write(t, s.VXLAN(), "destination 192.168.100.11 interface\n")
@@ -1220,8 +1222,8 @@ func TestVXLANRule(t *testing.T) {
 	}
 }
 
-// chalkd uses the node's Kubernetes files once Prepare marked them complete: the marker goes
-// first and comes back last, after the static pods, and only when Prepare succeeded.
+// chalkd uses the node's Kubernetes files only once Prepare marked them complete. Prepare removes
+// the marker first and writes it last, after the static pods, and only if it succeeded.
 func TestPrepareMarksPrepared(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	write(t, s.BootstrappedMarker(), "")
@@ -1247,7 +1249,7 @@ func TestPrepareMarksPrepared(t *testing.T) {
 		t.Error("a preparation without an address is marked prepared")
 	}
 
-	// Refusing the static pods, the last step, leaves no marker either.
+	// There is no marker either if only the last step fails and the static pods are refused.
 	if err := s.Prepare(now, picked, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -1260,8 +1262,8 @@ func TestPrepareMarksPrepared(t *testing.T) {
 	}
 }
 
-// TestPrepareGivesTheKubeletEveryCA checks that while the Kubernetes CAs rotate, the kubelet
-// trusts both, and keeps no client certificate of a CA that no longer issues.
+// TestPrepareGivesTheKubeletEveryCA checks that during a rotation of the Kubernetes CAs the kubelet
+// trusts both CAs. It must not keep a client certificate of a CA that no longer issues.
 func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
 	k, err := k8ssecrets.Of(s)
@@ -1304,7 +1306,7 @@ func TestPrepareGivesTheKubeletEveryCA(t *testing.T) {
 }
 
 // TestReadGrantedCrossCertificate checks that a control plane reads the Kubernetes CA's cross
-// certificate, which chalkd grants while the CAs rotate, beside the CA.
+// certificate together with the CA. chalkd grants it while the CAs rotate.
 func TestReadGrantedCrossCertificate(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
 	d := k8ssecretstest.KubernetesDeclarations()
@@ -1330,9 +1332,9 @@ func TestReadGrantedCrossCertificate(t *testing.T) {
 	}
 }
 
-// TestKubeletConfig is the kubelet's whole configuration: clients authenticate with certificates
-// or tokens the API server checks, the kernel's tunables are the image's, and pods resolve
-// through the cluster DNS address of the primary family.
+// TestKubeletConfig checks the kubelet's whole configuration. Clients authenticate with
+// certificates, or with tokens that the API server checks. The kernel's tunables are those of the
+// image. Pods resolve names through the primary family's cluster DNS address.
 func TestKubeletConfig(t *testing.T) {
 	s := State{Paths{RunDir: "/run/chalkos/kubernetes"}}
 	c := kubernetes.Cluster{Domain: "lab.local", IPFamilies: []nodeip.Family{nodeip.IPv6, nodeip.IPv4},
@@ -1354,9 +1356,9 @@ func TestKubeletConfig(t *testing.T) {
 	if got := kubeletConfig(s.Paths, c).ClusterDNS; !slices.Equal(got, []string{"10.100.0.10"}) {
 		t.Errorf("clusterDNS with IPv4 primary = %v", got)
 	}
-	// On the container platform the host's swap and disk are the host's: the kubelet starts
-	// with swap, evicts by no disk usage and collects images only of a full disk. It still
-	// checks the kernel's tunables.
+	// On the container platform, swap and disk belong to the host. The kubelet starts despite swap,
+	// does not evict by disk usage and collects images only when the disk is full. It still checks
+	// the kernel's tunables.
 	c.Container = true
 	got, err = json.Marshal(kubeletConfig(s.Paths, c))
 	if err != nil {
@@ -1382,8 +1384,8 @@ func TestCheckPrepared(t *testing.T) {
 	}
 }
 
-// StaticPodCertificates names, by component, the certificates hash of each static pod written,
-// none before any is, and refuses a manifest without a component.
+// StaticPodCertificates returns the certificates hash of each written static pod by component, and
+// none before any is written. It refuses a manifest without a component.
 func TestStaticPodCertificates(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
 	if hashes, err := s.StaticPodCertificates(); err != nil || len(hashes) != 0 {

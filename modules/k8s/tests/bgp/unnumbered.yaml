@@ -1,4 +1,4 @@
-# A node whose address sits on node0, announced over unnumbered sessions on both its ports.
+# A node with its address on node0, announced over unnumbered sessions on both of its ports.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

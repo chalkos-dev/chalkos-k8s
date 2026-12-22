@@ -9,9 +9,9 @@ import (
 	"unicode"
 )
 
-// APIServerFlags are the flags chalkos sets on the API server. Extra flags must not override
-// them, except overridableAPIServerFlags and enable-admission-plugins, which adds to chalkos's
-// plugins.
+// APIServerFlags are the flags chalkos sets on the API server. Extra flags must not override them.
+// The exceptions are overridableAPIServerFlags and enable-admission-plugins, which adds to
+// chalkos's plugins.
 var APIServerFlags = []string{
 	"advertise-address", "allow-privileged", "authentication-config", "authorization-mode", "client-ca-file",
 	"enable-admission-plugins", "enable-bootstrap-token-auth", "encryption-provider-config", "etcd-cafile",
@@ -24,17 +24,17 @@ var APIServerFlags = []string{
 	"service-cluster-ip-range", "tls-cert-file", "tls-min-version", "tls-private-key-file",
 }
 
-// overridableAPIServerFlags are the flags of APIServerFlags that extra flags may override: they
-// tune the API server without changing who may do what or whom it trusts.
+// overridableAPIServerFlags are the flags of APIServerFlags that extra flags may override. They
+// tune the API server but do not change who may do what or whom it trusts.
 var overridableAPIServerFlags = []string{"kubelet-preferred-address-types", "profiling", "tls-min-version"}
 
-// requiredAdmissionPlugins are the admission plugins disable-admission-plugins must not name:
-// NodeRestriction keeps kubelets to their own Node and pods, and ValidatingAdmissionPolicy runs
-// the retired names' policy.
+// requiredAdmissionPlugins are the admission plugins that disable-admission-plugins must not
+// contain. NodeRestriction limits kubelets to their own Node and pods, and
+// ValidatingAdmissionPolicy runs the policy for retired names.
 var requiredAdmissionPlugins = []string{"NodeRestriction", "ValidatingAdmissionPolicy"}
 
-// protectedAPIServerFlag tells whether extra flags must not set the API server's flag name:
-// chalkos sets it, or, as with anonymous-auth, leaves it out on purpose.
+// protectedAPIServerFlag reports whether extra flags must not set the API server's flag name. This
+// is the case if chalkos sets it, or leaves it out on purpose, as with anonymous-auth.
 func protectedAPIServerFlag(name string) bool {
 	switch {
 	case name == "anonymous-auth":
@@ -45,8 +45,8 @@ func protectedAPIServerFlag(name string) bool {
 	return slices.Contains(APIServerFlags, name)
 }
 
-// flagConflict is a chalkos flag that the API server refuses to start next to another flag, and
-// why chalkos sets it.
+// flagConflict is a flag set by chalkos that keeps the API server from starting next to another
+// flag, and the reason why chalkos sets it.
 type flagConflict struct{ flag, reason string }
 
 var (
@@ -57,8 +57,8 @@ var (
 		"and the API server refuses this flag next to it; grant access with RBAC"}
 )
 
-// conflictingAPIServerFlags are the API server's flags it refuses to start with next to the flags
-// chalkos sets, keyed by name.
+// conflictingAPIServerFlags are the flags, by name, with which the API server refuses to start next
+// to the flags chalkos sets.
 var conflictingAPIServerFlags = map[string]flagConflict{
 	"oidc-issuer-url": authenticationConflict, "oidc-client-id": authenticationConflict,
 	"oidc-ca-file": authenticationConflict, "oidc-username-claim": authenticationConflict,
@@ -74,10 +74,10 @@ var conflictingAPIServerFlags = map[string]flagConflict{
 		"and the API server refuses this flag next to them"},
 }
 
-// protectedKubeletFlags are the kubelet's flags chalkos sets: where it finds its configuration,
+// protectedKubeletFlags are the kubelet's flags that chalkos sets. Extra flags come last on the
+// kubelet's command line, so they would override these. They cover the paths of its configuration,
 // credentials, credential provider, certificates and static pods, the node's name, addresses,
-// provider ID, labels and taints, and who may use its API. Extra flags come last on the kubelet's
-// command line, so they would override them.
+// provider ID, labels and taints, and who may use its API.
 var protectedKubeletFlags = []string{
 	"anonymous-auth", "authentication-token-webhook", "authorization-mode", "bootstrap-kubeconfig",
 	"cert-dir", "client-ca-file", "config", "config-dir", "hostname-override",
@@ -86,15 +86,16 @@ var protectedKubeletFlags = []string{
 	"rotate-certificates", "tls-cert-file", "tls-private-key-file",
 }
 
-// FlagName is a flag's name as the Kubernetes components read it: they take _ for -, so
+// FlagName returns a flag's name as the Kubernetes components read it. They accept _ for -, so
 // anonymous_auth sets --anonymous-auth.
 func FlagName(name string) string { return strings.ReplaceAll(name, "_", "-") }
 
-// flagNamePattern is what a flag's name may be. Flags reach the components as --name=value, so
-// a name holding = or whitespace, or starting with -, would set another flag than it names.
+// flagNamePattern matches the allowed flag names. Flags reach the components as --name=value, so a
+// name with = or whitespace, or a leading -, would set a different flag.
 var flagNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
-// validateExtraArgs refuses the flags ValidateFlags refuses, naming their component.
+// validateExtraArgs refuses the flags that ValidateFlags refuses. The error includes their
+// component.
 func (c Cluster) validateExtraArgs() error {
 	for _, component := range slices.Sorted(maps.Keys(c.ExtraArgs)) {
 		if err := ValidateFlags(component, c.ExtraArgs[component]); err != nil {
@@ -104,17 +105,21 @@ func (c Cluster) validateExtraArgs() error {
 	return nil
 }
 
-// ValidateFlags refuses extra flags of a component, such as kube-apiserver or kubelet, that
-// flagNamePattern refuses, that are protected in any spelling, or that conflict with chalkos's;
-// errors start with the flag. The API server's disable-admission-plugins must not name
-// requiredAdmissionPlugins. Kubelet flags reach it through KUBELET_ARGS, which systemd reads from
-// an environment file that drops backslashes, and ExecStart splits at whitespace and then drops
-// quotes, so they hold none of those.
+// ValidateFlags refuses extra flags of a component, such as kube-apiserver or kubelet. Errors start
+// with the flag. It refuses:
+//   - flags that flagNamePattern does not match
+//   - protected flags, in any spelling
+//   - flags that conflict with chalkos's own
+//   - requiredAdmissionPlugins in the API server's disable-admission-plugins
+//   - kubelet flags with whitespace, quotes, control characters or backslashes. The kubelet gets
+//     its flags through KUBELET_ARGS from an environment file, where systemd drops backslashes.
+//     ExecStart then splits the value at whitespace and drops quotes.
 func ValidateFlags(component string, flags map[string]string) error {
 	protected := map[string]func(string) bool{
 		"kube-apiserver": protectedAPIServerFlag,
 		"kubelet":        func(name string) bool { return slices.Contains(protectedKubeletFlags, name) },
-		// The signers chalkos names; the certificates they issue stay tunable.
+		// Chalkos sets the signers. Only the lifetime of the certificates they issue can be
+		// changed.
 		"kube-controller-manager": func(name string) bool {
 			return strings.HasPrefix(name, "cluster-signing-") && name != "cluster-signing-duration"
 		},
@@ -153,18 +158,19 @@ func ValidateFlags(component string, flags map[string]string) error {
 	return nil
 }
 
-// KubeletArgument reports whether s can be part of one of the kubelet's arguments, which reach it
-// through an environment variable that ExecStart splits at whitespace and then strips quotes
-// from, from an environment file that drops backslashes: s holds no whitespace, quote, control
-// character or backslash.
+// KubeletArgument reports whether s can be part of one of the kubelet's arguments. It must have no
+// whitespace, quote, control character or backslash. The kubelet gets its arguments through a
+// variable in an environment file, which drops backslashes. ExecStart then splits the value at
+// whitespace and strips quotes.
 func KubeletArgument(s string) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || unicode.IsControl(r) || r == '\\' || r == '\'' || r == '"'
 	})
 }
 
-// MergeFlags returns a component's flags: base with the extra flags on top. The API server's
-// enable-admission-plugins, in any spelling, adds plugins to the base's instead of replacing them.
+// MergeFlags returns a component's flags: base, overridden by the extra flags. The API server's
+// enable-admission-plugins, in any spelling, is added to the base's plugins and does not replace
+// them.
 func MergeFlags(component string, base, extra map[string]string) map[string]string {
 	merged := maps.Clone(base)
 	for _, name := range slices.Sorted(maps.Keys(extra)) {

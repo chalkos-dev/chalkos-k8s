@@ -11,8 +11,8 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// apiConn is chalkd's client for the node's own API server with its own credential, kept until
-// the credential is at its half-life or the materials or the API server's address changes.
+// apiConn is chalkd's client for the node's own API server, with its own credential. It is kept
+// until the credential reaches its half-life, or the materials or the API server's address change.
 type apiConn struct {
 	key       string
 	cred      *credential
@@ -20,14 +20,15 @@ type apiConn struct {
 	client    kubernetes.Interface
 }
 
-// apiKey identifies the materials' Kubernetes CA, the CAs the API server's certificate may chain
-// to, and the API server's address.
+// apiKey identifies what a client was built from: the materials' Kubernetes CA, the CAs the API
+// server's certificate may chain to, and the API server's address.
 func apiKey(c k8s.Cluster, share kpki.Secrets) string {
 	return share.CA.Certificate + "\x00" + share.CABundle() + "\x00" + c.LocalAPIServer()
 }
 
-// apiClient checks the node with need, such as k.etcdMember, and returns a client for the node's
-// own API server and what need read. Its errors carry their codes, as need's do.
+// apiClient checks the node with need, such as k.etcdMember. It returns a client for the node's own
+// API server and what need read. Errors of need are returned unchanged, so a Refusal keeps its
+// reason.
 func (k *side) apiClient(need func() (controlPlaneNode, error)) (kubernetes.Interface, controlPlaneNode, error) {
 	cp, err := need()
 	if err != nil {
@@ -40,10 +41,10 @@ func (k *side) apiClient(need func() (controlPlaneNode, error)) (kubernetes.Inte
 	return client, cp, nil
 }
 
-// ownAPIClient returns chalkd's apiConn, with a credential in system:masters, and replaces it when
-// due: the old client's idle connections close, and requests in flight finish on theirs, whose
-// certificate is still valid. One client serves every request, as one per request would issue a
-// certificate and open a connection each time.
+// ownAPIClient returns chalkd's apiConn, whose credential is in system:masters, and replaces it
+// when due. On a replacement the old client's idle connections close. Its requests in flight
+// finish, as their certificate is still valid. All requests share one client, because a client per
+// request would issue a certificate and open a connection each time.
 func (k *side) ownAPIClient(c k8s.Cluster, share kpki.Secrets) (kubernetes.Interface, error) {
 	key := apiKey(c, share)
 	k.apiMu.Lock()
@@ -59,7 +60,8 @@ func (k *side) ownAPIClient(c k8s.Cluster, share kpki.Secrets) (kubernetes.Inter
 	if err != nil {
 		return nil, err
 	}
-	// Rewriting every encrypted object takes longer than one request.
+	// The timeout is a minute because rewriting every encrypted object takes longer than one
+	// ordinary request.
 	client, err := kubernetes.NewForConfig(&rest.Config{Host: c.LocalAPIServer(), Transport: transport, Timeout: time.Minute})
 	if err != nil {
 		return nil, err

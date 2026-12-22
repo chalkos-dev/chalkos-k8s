@@ -63,8 +63,8 @@ func TestParseFilter(t *testing.T) {
 			t.Errorf("ParseFilter(%q): %v", good, err)
 		}
 	}
-	// The node's addresses are compared in their IPv4 form, which an IPv4-mapped subnet never
-	// holds: an exclusion written that way would exclude nothing.
+	// The node's addresses are compared in their IPv4 form, which is never in an IPv4-mapped
+	// subnet. An exclusion written that way would exclude nothing.
 	for _, mapped := range []string{"::ffff:10.0.0.0/104", "!::ffff:10.0.0.10/128", "::ffff:a00:0/104"} {
 		_, err := ParseFilter([]string{mapped})
 		if err == nil || !strings.Contains(err.Error(), "IPv4 form") {
@@ -84,7 +84,7 @@ func TestParseFilter(t *testing.T) {
 			t.Errorf("Matches(%s) = %v, want %v", ip, got, want)
 		}
 	}
-	// Only exclusions: every other address matches.
+	// With only exclusions, every other address matches.
 	only := filter(t, "!192.168.0.0/16")
 	if !only.Matches(netip.MustParseAddr("10.0.0.1")) || only.Matches(netip.MustParseAddr("192.168.1.1")) {
 		t.Error("a filter of exclusions only does not match everything else")
@@ -130,7 +130,7 @@ func TestSelect(t *testing.T) {
 		sel  Selector
 		want []string
 	}{
-		// By interface name: eth0 before eth1.
+		// Sorted by interface name, eth0 comes before eth1.
 		"default":                {Selector{Reserved: reserved}, []string{"10.0.2.15"}},
 		"IPv4":                   {Selector{Families: []Family{IPv4}, Reserved: reserved}, []string{"10.0.2.15"}},
 		"validSubnets":           {Selector{Filter: filter(t, "192.168.100.0/24"), Reserved: reserved}, []string{"192.168.100.12"}},
@@ -164,15 +164,15 @@ func TestSelect(t *testing.T) {
 		}
 	}
 
-	// An address on lo that is not a loopback address, as BGP speakers announce them.
+	// An address on lo that is not a loopback address, as used by BGP speakers.
 	got, err := Selector{Filter: filter(t, "198.51.100.0/24")}.Select(addresses(t, "lo 127.0.0.1", "lo 198.51.100.7"))
 	if err != nil || !slices.Equal(ipsOf(got), ips("198.51.100.7")) {
 		t.Errorf("address on lo: %v, %v", got, err)
 	}
 }
 
-// With SameInterface a dual-stack node's addresses are on one interface: the first address of
-// the primary family with an address of the other family on its interface.
+// With SameInterface, a dual-stack node's addresses are on one interface. It takes the first
+// address of the primary family whose interface also has an address of the other family.
 func TestSelectSameInterface(t *testing.T) {
 	dual := []Family{IPv4, IPv6}
 	for name, tc := range map[string]struct {
@@ -187,7 +187,7 @@ func TestSelectSameInterface(t *testing.T) {
 			[]string{"eth0 10.0.0.11", "eth1 10.0.1.11", "eth1 fd00:1::11"}, []string{"10.0.1.11 on eth1", "fd00:1::11 on eth1"}},
 		"IPv6 primary": {Selector{Families: []Family{IPv6, IPv4}, SameInterface: true},
 			[]string{"eth0 fd00::11", "eth1 10.0.1.11", "eth1 fd00:1::11"}, []string{"fd00:1::11 on eth1", "10.0.1.11 on eth1"}},
-		// A dummy interface holds both, as a routing daemon announces them.
+		// A dummy interface has both addresses, for a routing daemon to announce.
 		"dummy": {Selector{Families: dual, Filter: filter(t, "192.168.200.0/24", "fd00:200::/64"), SameInterface: true},
 			[]string{"eth0 192.168.100.12", "bgp0 192.168.200.12", "bgp0 fd00:200::12", "eth0 fd00:100::12"}, []string{"192.168.200.12 on bgp0", "fd00:200::12 on bgp0"}},
 		"fixed": {Selector{Families: dual, Fixed: ips("fd00:1::11"), SameInterface: true},
@@ -195,8 +195,8 @@ func TestSelectSameInterface(t *testing.T) {
 		"without the condition": {Selector{Families: dual},
 			[]string{"eth0 10.0.0.11", "eth1 10.0.1.11", "eth1 fd00:1::11"}, []string{"10.0.0.11 on eth0", "fd00:1::11 on eth1"}},
 		"one family": {Selector{SameInterface: true}, []string{"eth0 10.0.0.11", "eth1 fd00:1::11"}, []string{"10.0.0.11 on eth0"}},
-		// A virtual address pairs only when no other address of its family does: here eth0's
-		// IPv4 address sorts first and eth0 holds the IPv6 VIP, but eth1 has a pair of its own.
+		// A virtual address is paired only if no other address of its family can be. Here eth0's
+		// IPv4 address sorts first and eth0 has the IPv6 VIP, but eth1 has a pair of its own.
 		"virtual address on the first interface": {Selector{Families: dual, Last: ips("fd00::10"), SameInterface: true},
 			[]string{"eth0 10.0.0.11", "eth0 fd00::10", "eth1 10.0.1.11", "eth1 fd00:1::11"}, []string{"10.0.1.11 on eth1", "fd00:1::11 on eth1"}},
 		"virtual address of the first family": {Selector{Families: dual, Last: ips("10.0.0.10"), SameInterface: true},
@@ -221,7 +221,7 @@ func TestSelectSameInterface(t *testing.T) {
 	}
 }
 
-// flannel's IPv6 VXLAN device holds an address of the pod range, which is never the node's.
+// flannel's IPv6 VXLAN device has an address in the pod range, which is never the node's.
 func TestSelectSkipsFlannelIPv6(t *testing.T) {
 	sel := Selector{Families: []Family{IPv6}, Filter: filter(t, "fd00:10:244::/56")}
 	_, err := sel.Select(addresses(t, "eth0 2001:db8::15", "flannel-v6.1 fd00:10:244:1::"))
@@ -248,7 +248,7 @@ func TestSelectOrderIsStable(t *testing.T) {
 func TestSelectLast(t *testing.T) {
 	vip := netip.MustParseAddr("10.0.0.10")
 	vip6 := netip.MustParseAddr("2001:db8::10")
-	// The API server's and the virtual addresses sort after the node's own addresses.
+	// The endpoint's and the virtual addresses sort after the node's own addresses.
 	for _, addrs := range [][]Address{
 		addresses(t, "eth0 10.0.0.10", "eth0 10.0.0.11"),
 		addresses(t, "eth0 10.0.0.10", "eth1 10.0.0.11"),
@@ -284,7 +284,7 @@ func TestNoMatchError(t *testing.T) {
 	if err == nil || err.Error() != "no ipv4 node address matches nodeIP 10.0.0.11 (the node has no ipv4 addresses)" {
 		t.Errorf("err = %v", err)
 	}
-	// The missing family is named.
+	// The error has the missing family.
 	_, err = Selector{Families: []Family{IPv4, IPv6}}.Select(addresses(t, "eth0 10.0.2.15", "eth0 fe80::1"))
 	if err == nil || err.Error() != "no ipv6 node address matches the default filter (the node has no ipv6 addresses)" {
 		t.Errorf("err = %v", err)
@@ -354,12 +354,12 @@ func TestWaitTimesOut(t *testing.T) {
 		if _, ok := errors.AsType[*NoMatchError](err); !ok {
 			t.Fatalf("err = %v, want no match", err)
 		}
-		// Looks at 0s, 1s, 2s and, once more, at the timeout.
+		// It checks at 0s, 1s, 2s and once more at the timeout.
 		if calls != 4 || time.Since(start) != 2500*time.Millisecond {
 			t.Errorf("gave up after %d looks and %v", calls, time.Since(start))
 		}
 
-		// Without a timeout it looks once.
+		// Without a timeout it checks once.
 		calls = 0
 		if _, err := wait(context.Background(), list, Selector{Filter: filter(t, "192.168.100.0/24")}, 0); err == nil || calls != 1 {
 			t.Errorf("no timeout: %v after %d looks", err, calls)

@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// The revoke hook retires a name through the agent and says what it did; a cutoff asks nothing;
-// a refusal of the agent is DENIED.
+// TestRevokeHook proves that the hook retires a name through the agent and reports what it did. A
+// cutoff sends no request, and a refusal of the agent becomes DENIED.
 func TestRevokeHook(t *testing.T) {
 	var asked map[string]any
 	socket := serveAgent(t, map[string]any{
@@ -35,8 +35,8 @@ func TestRevokeHook(t *testing.T) {
 	}
 }
 
-// The status shows a control plane's retired names, a problem once their list is past four
-// fifths of its room, and one that could not be read.
+// TestStatusRetiredNames proves that the status shows a control plane's retired names. It shows a
+// problem if the list is more than four fifths full or cannot be read.
 func TestStatusRetiredNames(t *testing.T) {
 	base := agent.StatusAnswer{Status: agent.Status{Kind: "controlplane", Phase: agent.PhaseBootstrapped, State: "bootstrapped"}}
 	last := func(s agent.StatusAnswer) display.Block {

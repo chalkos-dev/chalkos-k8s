@@ -14,16 +14,16 @@ const (
 	CNINone    = "none"
 )
 
-// Image is what a node's image fixes about Kubernetes, as its flavor facts record it: the kubelet's
-// release and the pod network it ships. The images of the control plane,
-// the add-ons and the pod sandbox come from the node's config.
+// Image is what a node's image determines about Kubernetes, as recorded in its flavor facts: the
+// kubelet's release and the pod network. The images of the control plane, the add-ons and the pod
+// sandbox come from the node's config.
 type Image struct {
 	// Version is the kubelet's release, such as 1.37.1.
 	Version string `json:"kubernetes"`
-	// CNI is the pod network the image ships: CNIFlannel or CNINone.
+	// CNI is the pod network in the image: CNIFlannel or CNINone.
 	CNI string `json:"cni"`
-	// Container is whether the image is of chalkos's container platform, whose nodes run on
-	// their host's kernel: its kernel-wide settings are the host's.
+	// Container is whether the image is for chalkos's container platform. Its nodes run on their
+	// host's kernel, so the kernel-wide settings belong to the host.
 	Container bool `json:"container,omitempty"`
 }
 
@@ -41,7 +41,7 @@ func ParseImage(data []byte) (Image, error) {
 	return img, img.Validate()
 }
 
-// Validate checks that the image names the kubelet's release and a known pod network.
+// Validate checks that the image has the kubelet's release and a known pod network.
 func (img Image) Validate() error {
 	if img.Version == "" {
 		return errors.New("no Kubernetes version")

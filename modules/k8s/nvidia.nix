@@ -1,15 +1,18 @@
-# NVIDIA GPUs for NVIDIA's GPU operator with the driver and the toolkit on the host: the driver's
-# kernel modules, built against the image's kernel and loaded at boot; its GSP firmware; the
-# configuration of NVIDIA's container runtime, which containerd's nvidia handler runs; a unit that
-# writes the CDI specification of the node's GPUs at boot; and a driver root at
-# /usr/local/nvidia, the operator's hostPaths.driverInstallDir.
+# Support for NVIDIA's GPU operator with the driver and the toolkit on the host. The image contains:
 #
-# The driver root holds nvidia-smi and the driver's compute, utility and video libraries as files
-# of its own, without run paths and with nvidia-smi's interpreter at its FHS path, so they run in
-# the operator's containers, which mount the directory and lack the store: the containers bring
-# the glibc. The libraries' graphics and display parts, which link X11 and Wayland, are left out.
-# On the host, nvidia-ctk finds libnvidia-ml in the driver root itself. The driver is unfree; the
-# image's nixpkgs must allow it.
+# - the driver's kernel modules, built against the image's kernel and loaded at boot, and its GSP
+#   firmware,
+# - the config of NVIDIA's container runtime, which containerd's handler nvidia runs,
+# - a unit that writes the CDI specification of the node's GPUs at boot,
+# - a driver root at /usr/local/nvidia, the operator's hostPaths.driverInstallDir.
+#
+# The driver root has nvidia-smi and the driver's compute, utility and video libraries. The
+# operator's containers mount it but not the store, so the files must work without the store: they
+# have no run paths, and nvidia-smi uses the standard interpreter path. The glibc comes from the
+# containers. Graphics and display libraries, which link X11 and Wayland, are left out. On the host,
+# nvidia-ctk finds libnvidia-ml in the driver root itself.
+#
+# The driver is unfree, so the image's nixpkgs must allow it.
 {
   chalkosLib,
   config,
@@ -22,7 +25,7 @@ let
   inherit (pkgs.stdenv.hostPlatform) isx86_64;
   modules = if cfg.kernelModuleType == "open" then cfg.package.open else cfg.package.mod;
 
-  # nixpkgs's own test of an unfree package, so the image refuses what its nixpkgs refuses.
+  # The same test nixpkgs uses for unfree packages, so that both refuse the same ones.
   allowed =
     p:
     pkgs.config.allowUnfree or false
@@ -37,8 +40,8 @@ let
   }; allow them in the image's modules, for example nixpkgs.config.allowUnfreePredicate = p: lib.elem (lib.getName p) [ ${
     lib.concatMapStringsSep " " (p: ''"${lib.getName p}"'') refused
   } ];";
-  # The packages the image carries, which fail the evaluation with the message before nixpkgs's
-  # own refusal, whose advice does not fit an image's modules.
+  # Fails the evaluation with our message before nixpkgs refuses the package. The advice in
+  # nixpkgs's own message does not work for an image's modules.
   guard = chalkosLib.internal.refuse (lib.optional (refused != [ ]) message);
   driver = guard cfg.package;
 
@@ -46,8 +49,8 @@ let
   tools = lib.getOutput "tools" toolkit;
   ctk = "${toolkit}/bin/nvidia-ctk";
   driverRootPath = "/usr/local/nvidia";
-  # The libraries of the driver capabilities utility, compute and video, by name without lib and
-  # .so; a name the driver lacks fails the build.
+  # The libraries for the driver capabilities utility, compute and video, without the prefix lib and
+  # the suffix .so. The build fails if the driver does not have one of them.
   libraries = [
     "nvidia-ml"
     "nvidia-cfg"
@@ -67,7 +70,7 @@ let
     "nvidia-opticalflow"
   ];
   fhsInterpreter = if isx86_64 then "/lib64/ld-linux-x86-64.so.2" else "/lib/ld-linux-aarch64.so.1";
-  # lib64 is where the operator looks for libnvidia-ml.so.1; lib leads to it.
+  # The operator looks for libnvidia-ml.so.1 in lib64. lib is a link to it.
   driverRoot =
     pkgs.runCommand "nvidia-driver-root-${driver.version}"
       {
@@ -90,7 +93,8 @@ let
           [ -L "$f" ] || patchelf --remove-rpath "$f"
         done
         patchelf --set-interpreter ${fhsInterpreter} $out/bin/nvidia-smi
-        # The old run paths stay behind as strings, which name the driver and its libraries.
+        # The old run paths remain in the files as strings and would reference the driver and its
+        # libraries.
         nuke-refs $out/bin/* $out/lib64/*
         ln -s lib64 $out/lib
       '';
@@ -147,15 +151,15 @@ in
       "nvidia_modeset"
       "nvidia_drm"
     ];
-    # The gpu group carries nouveau too, which would take the GPU first.
+    # The gpu group also contains nouveau, which would claim the GPU first.
     boot.blacklistedKernelModules = [ "nouveau" ];
     chalkos.kernel.moduleGroups = [ "gpu" ];
-    # The GSP firmware of the GPUs from Turing on: one file for Turing, one for later GPUs.
+    # GSP firmware for GPUs from Turing on: one file for Turing and one for later GPUs.
     hardware.firmware = [ driver.firmware ];
 
     chalkos.usr.links."local/nvidia" = driverRoot;
 
-    # The runtime adds the devices of the CDI specifications alone and runs runc from the store.
+    # In this mode the runtime only adds the devices of the CDI specifications.
     environment.etc."nvidia-container-runtime/config.toml".source =
       (pkgs.formats.toml { }).generate "nvidia-container-runtime.toml"
         {
@@ -175,17 +179,17 @@ in
           nvidia-ctk.path = ctk;
         };
 
-    # The directory of the specifications units write at boot, which the operator's device plugin
-    # writes to as well.
-    # The handler pods select with the runtime class nvidia.
+    # Pods select this handler with the runtime class nvidia.
     chalkos.k8s.containerd.runtimes.nvidia.options = {
       BinaryName = cfg.runtime;
       SystemdCgroup = true;
     };
 
+    # Units write CDI specifications here at boot, and so does the operator's device plugin.
     systemd.tmpfiles.settings.k8s-cdi."/run/cdi".d.mode = "0755";
 
-    # The control devices first; NVML, which runs as root, makes each GPU's /dev/nvidia<N>.
+    # ExecStartPre creates the control devices. NVML, which runs as root, creates /dev/nvidia<N> for
+    # each GPU.
     systemd.services.k8s-nvidia-cdi = {
       description = "Write the CDI specification of the node's NVIDIA GPUs";
       wantedBy = [ "multi-user.target" ];
@@ -197,8 +201,8 @@ in
         "containerd.service"
         "kubelet.service"
       ];
-      # No LD_LIBRARY_PATH: nixpkgs's nvidia-ctk tries dlopen before the driver root and aborts
-      # when dlopen finds the library.
+      # Do not set LD_LIBRARY_PATH: nixpkgs's nvidia-ctk tries dlopen before the driver root and
+      # aborts when dlopen finds the library.
       serviceConfig = chalkosLib.sandbox.noExec // {
         Type = "oneshot";
         RemainAfterExit = true;

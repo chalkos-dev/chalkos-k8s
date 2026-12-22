@@ -1,10 +1,12 @@
-# The rotation of the cluster's CAs on three control planes and a worker. Only the leading
-# controller-manager publishes kube-root-ca.crt, from the CAs it read when it started, and nothing
-# moves its lease to the control plane in turn: in cp-1's and cp-2's turns kube-root-ca.crt holds
-# another control plane's CAs, and restart-addons answers RETRY there until the rotation's
-# timeout. In cp-3's turn every other controller-manager runs on the phase's CAs, so whichever
-# leads publishes them: the add-ons restart there alone, once kube-root-ca.crt caught up with
-# cp-3's own restart. Its trail is rotate-cas-ha.golden.
+# Rotates the cluster's CAs on three control planes and a worker. It proves that the add-ons restart
+# only in the turn of the last control plane, cp-3, once kube-root-ca.crt has caught up with cp-3's
+# own restart.
+#
+# Only the leading controller-manager publishes kube-root-ca.crt, from the CAs it read when it
+# started, and its lease does not move to the control plane in turn. In the turns of cp-1 and cp-2,
+# kube-root-ca.crt still has another control plane's CAs, and restart-addons would answer RETRY
+# until the rotation's timeout. In cp-3's turn every other controller-manager already runs on the
+# phase's CAs. Expected trail: rotate-cas-ha.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: rotate-cas-ha

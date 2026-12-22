@@ -1,8 +1,7 @@
 # image-layout <name>@<digest> <dir>: copies the amd64 manifest of an image into dir as an OCI
 # layout, with the manifest's bytes kept. skopeo's index.json differs between its releases, so the
 # layout's index is written again with the manifest's descriptor alone, and the layout's hash
-# covers the image's own bytes. The test images' fixed-output derivations and update-pins, which
-# computes their hashes, both run it.
+# covers the image's own bytes. The test images' fixed-output derivations run it.
 { pkgs }:
 pkgs.writeShellApplication {
   name = "image-layout";

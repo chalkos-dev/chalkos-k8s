@@ -5,17 +5,21 @@ kind: Cluster
 metadata: {name: default}
 spec:
   allowSchedulingOnControlPlanes: true
-  # The API server at the Endpoint api of endpoints.yaml, whose address is also the VIP: one
+  # The API server is at the Endpoint api of endpoints.yaml. Its address is also the VIP: one
   # control plane holds it at a time and announces it with gratuitous ARP.
   endpoint: {endpointRef: {name: api, port: apiserver}}
   vip: {endpointRef: {name: api}, mode: l2}
-  # The images of the cluster's components, which containerd pulls as written. The tags of the API
-  # server, the controller-manager, the scheduler and kube-proxy follow the kubelet of the image the
-  # flake builds, the newest Kubernetes release chalkos-k8s pins; the image's checker holds them to
-  # Kubernetes's version skew policy. The digests pin what containerd pulls. Read the digest of
-  # another reference with `crane digest <ref>` or
-  # `skopeo inspect --format '{{.Digest}}' docker://<ref>`. The documentation includes the
-  # section the comments --8<-- mark.
+  # The images of the cluster's components, which containerd pulls as written. The digests pin what
+  # it pulls.
+  #
+  # The API server, the controller-manager, the scheduler and kube-proxy have the version of the
+  # kubelet in the flake's image, the newest Kubernetes release that chalkos-k8s pins. The image's
+  # checker refuses versions that break Kubernetes's version skew policy.
+  #
+  # Read the digest of another reference with `crane digest <ref>` or
+  # `skopeo inspect --format '{{.Digest}}' docker://<ref>`.
+  #
+  # The documentation includes the section between the --8<-- comments.
   # --8<-- [start:images]
   images:
     apiServer: registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
@@ -28,9 +32,9 @@ spec:
     flannel: ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204
   # --8<-- [end:images]
 ---
-# flannel takes its VXLAN, which carries the pods' traffic between the nodes unauthenticated, only
-# from the nodes' network. Without the list, any host that reaches a node could send it pod
-# traffic from a forged pod address.
+# flannel accepts VXLAN packets only from the nodes' network. VXLAN carries the pods' traffic
+# between the nodes without authentication, so without this list any host that reaches a node could
+# send it traffic from a forged pod address.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Flannel
 metadata: {name: default}

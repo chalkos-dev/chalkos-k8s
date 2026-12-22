@@ -13,8 +13,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// secretsOf are the materials a node of the kind and name holds of k and the node issuer, as a cut
-// at now gives them and the node reads them back.
+// secretsOf returns the materials of a node of the kind and name, as the node reads them. They are
+// cut from k and the node issuer at now.
 func secretsOf(t testing.TB, k *k8ssecrets.KubernetesSecrets, nodeIssuer pki.CertKey, kind, node string, now time.Time) Secrets {
 	t.Helper()
 	s, err := ReadSecrets(materials.Reader(k8ssecretstest.KubernetesMaterials(t, *k, nodeIssuer, kind, node, now)))
@@ -24,19 +24,20 @@ func secretsOf(t testing.TB, k *k8ssecrets.KubernetesSecrets, nodeIssuer pki.Cer
 	return s
 }
 
-// controlPlaneSecrets are a control plane's materials of k and the node issuer.
+// controlPlaneSecrets returns a control plane's materials, cut from k and the node issuer.
 func controlPlaneSecrets(t testing.TB, k *k8ssecrets.KubernetesSecrets, nodeIssuer pki.CertKey) Secrets {
 	t.Helper()
 	return secretsOf(t, k, nodeIssuer, kubernetes.KindControlPlane, "cp1", now)
 }
 
-// workerSecrets are the worker node's materials of k, its kubelet's certificate issued at at.
+// workerSecrets returns a worker's materials, cut from k. Its kubelet's certificate is issued at
+// the time at.
 func workerSecrets(t testing.TB, k *k8ssecrets.KubernetesSecrets, node string, at time.Time) (Secrets, error) {
 	t.Helper()
 	return secretsOf(t, k, pki.CertKey{}, kubernetes.KindWorker, node, at), nil
 }
 
-// secretsFor are the materials of a node of the kind of the cluster of s.
+// secretsFor returns the materials of a node of the kind in the cluster of s.
 func secretsFor(t testing.TB, s *clustersecrets.Secrets, kind, node string, at time.Time) (Secrets, error) {
 	t.Helper()
 	k, err := k8ssecrets.Of(*s)

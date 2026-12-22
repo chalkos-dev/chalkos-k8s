@@ -1,7 +1,7 @@
-# The documentation site, built with chalkos.lib.docs.mkSite from zensical.toml and docs/ in the
-# theme of the chalkos sites, from the chalkos this flake pins. The build is strict, so a broken
-# link or a page the navigation leaves out fails it, and it fails first when the navigation names a
-# page docs/ lacks. The flake's source holds tracked files alone.
+# The documentation site, built from zensical.toml and docs/ with the theme of the chalkos sites,
+# which comes from the pinned chalkos. The build is strict: it fails on a broken link, on a page
+# missing from the navigation and on a navigation entry without a page. Only files tracked by git
+# are part of the flake's source.
 { pkgs, chalkos }:
 chalkos.lib.docs.mkSite {
   inherit pkgs;

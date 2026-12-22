@@ -20,8 +20,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// TestRun tells systemd the registry is ready once its port takes TLS handshakes, serves the
-// catalog the diagnostic prints on its socket, and ends without an error when its context ends.
+// TestRun proves that run reports ready to systemd once its port accepts TLS handshakes, that the
+// catalog command reads the catalog over the socket, and that run returns no error when its context
+// ends.
 func TestRun(t *testing.T) {
 	now := time.Now()
 	clusterCA, err := pki.NewClusterCA("lab", now)
@@ -54,7 +55,7 @@ func TestRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	registrySocket := filepath.Join(dir, "registry.sock")
-	// A socket a stopped registry left behind is replaced.
+	// Leave a stale socket, as a stopped registry does. listenLocal must replace it.
 	if err := os.WriteFile(registrySocket, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -94,8 +95,8 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestCommand refuses command lines it does not take, serve without the files of its
-// credentials, and serve with reader CAs it cannot read.
+// TestCommand proves that command rejects unknown command lines, serve without the credential
+// files, and serve with reader CAs it cannot read.
 func TestCommand(t *testing.T) {
 	var out bytes.Buffer
 	for _, args := range [][]string{nil, {"serve", "extra"}, {"serve", "--nope"}, {"catalog"}} {

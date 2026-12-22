@@ -1,15 +1,16 @@
-# Container images the Kubernetes e2e test serves from its registry, fetched by the digest of their
-# amd64 manifest, so the test runs without network access. Each is an OCI layout that keeps the
-# manifest as the registry served it, so the test's registry serves it under the same digest and
-# the nodes pull the cluster's pinned references through the Mirror. images.json maps each
-# reference, as the e2e clusters name it, to its layout: <name>:<tag>@<digest>, and the workload's
-# busybox, which the test pulls by its tag (pinned false), <name>:<tag>.
+# The container images the Kubernetes e2e tests serve from their own registry, so that they run
+# without network access. kubernetes-images.json lists them. Each is fetched by the digest of its
+# amd64 manifest and stored as an OCI layout with the original manifest. The test's registry
+# therefore serves the same digests, and the nodes can pull the cluster's pinned references through
+# the Mirror.
 #
-# kubernetes-images.json lists them, whose control-plane images follow the newest release of
-# modules/k8s/releases.nix: the assertion below fails when they fall behind. The result's layouts
-# hold each layout by its reference, for a check that evaluates them. The images marked haStart are the previous patch release
-# of the control plane's, which the HA test's cluster config names before the test rolls its
-# control plane out through config to the newest.
+# The result is images.json, a map from reference to layout. A reference is <name>:<tag>@<digest>,
+# or <name>:<tag> for images with pinned false, such as the workload's busybox. The attribute
+# layouts has the same map for use in Nix.
+#
+# The control-plane images must follow the newest release of modules/k8s/releases.nix; the assertion
+# below checks that. Images marked haStart are an earlier patch release. The HA test starts its
+# cluster with them and then rolls out the newest through config.
 { pkgs, kubernetesReleases }:
 let
   inherit (pkgs) lib;
@@ -30,9 +31,9 @@ let
         export HOME=$TMPDIR
         image-layout ${image.name}@${image.digest} $out
       '';
-  # The Kubernetes components the e2e clusters name follow the kubelet of the test images: the
-  # newest release chalkos pins. Those the HA test starts from are an earlier patch release of the
-  # same minor, which the skew rules let the API server run behind the kubelet by.
+  # Images that do not fit the kubelet of the test images, which is the newest pinned release. The
+  # components must have the same version. Those the HA test starts from must be an earlier patch
+  # release of the same minor, which the skew rules allow for the API server.
   kubeletMinor = lib.last (lib.sort lib.versionOlder (lib.attrNames kubernetesReleases));
   kubelet = kubernetesReleases.${kubeletMinor}.version;
   stale = map (image: "${image.name}:${image.tag}") (
@@ -52,7 +53,7 @@ in
 assert lib.assertMsg (stale == [ ])
   "nix/testing/kubernetes-images.json pins ${toString stale}, but the test images' kubelet is ${kubelet}: the cluster's components follow it, and those the HA test starts from are an earlier patch release of ${kubeletMinor}; run nix run .#update-pins";
 let
-  # Each image's layout by its reference.
+  # Each image's layout, by its reference.
   layouts = builtins.listToAttrs (
     map (image: {
       name = "${image.name}:${image.tag}" + lib.optionalString (image.pinned or true) "@${image.digest}";

@@ -10,13 +10,16 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/identity"
 )
 
-// OpenVXLAN reports whether the nodes run flannel and its Flannel document gives no
-// vxlanSourceSubnets, so that every node takes VXLAN from any source; documents gives a node's
-// documents. The nodes hold alike Cluster and Flannel documents, which Endpoint checks, and a
-// Cluster document names flannel's image on a flannel image alone. suggested are the prefixes
-// that cover the addresses the nodes register with, in address order: the network prefix of a
-// static address, the address alone when no static network holds it, and the subnets a node picks
-// its address from at boot. Nodes whose documents do not read are skipped.
+// OpenVXLAN reports whether the nodes run flannel without vxlanSourceSubnets in the Flannel
+// document. Every node then accepts VXLAN from any source. documents returns a node's documents.
+// Nodes whose documents cannot be read are skipped.
+//
+// It relies on Endpoint having checked that all nodes have the same Cluster and Flannel documents.
+// A Cluster document has an image for flannel only on a flannel image.
+//
+// suggested are prefixes that cover the addresses with which the nodes register, sorted by address.
+// For a static address this is its network, and for an address in no static network the address
+// itself. For a node that picks its address at boot these are the subnets it picks from.
 func OpenVXLAN(nodes []string, documents func(name string) ([]config.Document, error)) (open bool, suggested []netip.Prefix) {
 	for _, n := range nodes {
 		list, err := documents(n)
@@ -49,8 +52,8 @@ func OpenVXLAN(nodes []string, documents func(name string) ([]config.Document, e
 	return open, suggested
 }
 
-// nodePrefixes are the prefixes that cover the addresses the node of docs registers with in the
-// cluster of spec k, as kubelet picks them.
+// nodePrefixes returns the prefixes that cover the addresses with which the node of docs registers
+// in the cluster of spec k. The addresses are chosen as in nodeIPs.
 func nodePrefixes(docs config.Documents, k clusterSpec) []netip.Prefix {
 	var node nodeSpec
 	if d, ok := docs.Single(API, "Node"); ok && d.DecodeSpec(&node) != nil {

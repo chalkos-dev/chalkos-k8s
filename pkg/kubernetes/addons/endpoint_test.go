@@ -8,8 +8,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
-// kube-proxy's kubeconfig names the cluster's endpoint as its URL gives it: the Endpoint's host
-// when it has one, its address otherwise.
+// kube-proxy's kubeconfig uses the cluster's endpoint exactly as in its URL: the Endpoint's host if
+// it has one, or else its address.
 func TestKubeProxyServerIsTheEndpoint(t *testing.T) {
 	for _, server := range []string{"https://10.0.0.11:6443", "https://k8s.example.com:6443"} {
 		c, err := kubernetes.ReadCluster("testdata/ipv4/cluster.json")

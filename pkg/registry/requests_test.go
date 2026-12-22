@@ -14,7 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// send sends one request as who with body and returns the answer, its body read and closed.
+// send sends a request with body as the client who. It returns the answer with its body already
+// read and closed.
 func (r *testRegistry) send(t *testing.T, method, path, who string, body io.Reader) *http.Response {
 	t.Helper()
 	req, err := http.NewRequest(method, "https://"+r.Host+path, body)
@@ -30,7 +31,7 @@ func (r *testRegistry) send(t *testing.T, method, path, who string, body io.Read
 	return resp
 }
 
-// upload begins an upload to repo as the admin and returns where it continues.
+// upload begins an upload to repo as the admin and returns the location where it continues.
 func (r *testRegistry) upload(t *testing.T, repo string) string {
 	t.Helper()
 	resp := r.send(t, http.MethodPost, "/v2/"+repo+"/blobs/uploads/", "admin", nil)
@@ -52,8 +53,8 @@ func (b signalBody) Read(p []byte) (int, error) {
 	return b.ReadCloser.Read(p)
 }
 
-// TestCollectWaitsForWrites waits for an upload whose data is on its way, refusing other writes
-// meanwhile, and runs once it is done.
+// TestCollectWaitsForWrites proves that a collection waits for a running upload, refuses other
+// writes meanwhile, and runs once the upload is done.
 func TestCollectWaitsForWrites(t *testing.T) {
 	reading := make(chan struct{})
 	var once sync.Once
@@ -107,7 +108,7 @@ func TestCollectWaitsForWrites(t *testing.T) {
 	}
 }
 
-// TestWritesDuringCollection refuses every kind of write while a collection runs.
+// TestWritesDuringCollection proves that every kind of write is refused while a collection runs.
 func TestWritesDuringCollection(t *testing.T) {
 	r := startRegistry(t)
 	loc := r.upload(t, "docker.io/library/x")
@@ -128,10 +129,11 @@ func TestWritesDuringCollection(t *testing.T) {
 	}
 }
 
-// TestRequestsAtTheEdges answers requests of odd methods and paths: a method other than GET and
-// HEAD, in any spelling, is a write; a read without a certificate is refused whatever its path;
-// the collection's path is matched exactly, and the path cleaning of distribution's router
-// redirects.
+// TestRequestsAtTheEdges proves the handling of unusual methods and paths:
+//   - Every method other than GET and HEAD, in any spelling, counts as a write.
+//   - A read without a certificate is refused whatever its path.
+//   - The path of the collection must match exactly.
+//   - The path cleaning of distribution's router redirects.
 func TestRequestsAtTheEdges(t *testing.T) {
 	r := startRegistry(t)
 	for _, tc := range []struct {
@@ -161,8 +163,8 @@ func TestRequestsAtTheEdges(t *testing.T) {
 	}
 }
 
-// TestQuietLogsOfRequests logs nothing of the reads that the registry refuses: unknown images,
-// invalid names and pages, and reads without a certificate.
+// TestQuietLogsOfRequests proves that refused reads are not logged: unknown images, invalid names
+// and pages, and reads without a certificate.
 func TestQuietLogsOfRequests(t *testing.T) {
 	r := startRegistry(t)
 	var out bytes.Buffer

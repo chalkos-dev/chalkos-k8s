@@ -24,7 +24,7 @@ func TestEncryptionKeyOf(t *testing.T) {
 	}
 }
 
-// pagedKV puts a key between the first and the second page of a read.
+// pagedKV writes a key between the first and the second page of a read.
 type pagedKV struct {
 	clientv3.KV
 	gets  int
@@ -38,8 +38,8 @@ func (p *pagedKV) Get(ctx context.Context, key string, opts ...clientv3.OpOption
 	return p.KV.Get(ctx, key, opts...)
 }
 
-// TestCountByKeyReadsOneRevision checks that a count spanning pages reads them all at the
-// revision of the first, so a key written meanwhile neither adds to it nor shifts it.
+// TestCountByKeyReadsOneRevision checks that all pages of a count are read at the revision of the
+// first. A key written in the meantime neither adds to the count nor shifts it.
 func TestCountByKeyReadsOneRevision(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "cp0")

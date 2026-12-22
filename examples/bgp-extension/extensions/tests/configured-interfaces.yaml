@@ -1,4 +1,4 @@
-# The Peer's and the Speaker's interfaces each have a Network document of their own.
+# Each interface of the Peer and the Speaker has its own Network document.
 ---
 apiVersion: bgp.example.org/v1alpha1
 kind: Speaker

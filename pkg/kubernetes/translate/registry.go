@@ -7,7 +7,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// ClusterRegistry returns the ClusterRegistry among docs; ok is false without one.
+// ClusterRegistry returns the ClusterRegistry in docs. ok is false without one.
 func ClusterRegistry(docs config.Documents) (r clusterregistry.Registry, ok bool, err error) {
 	found := docs.Of(API, clusterregistry.Kind)
 	if len(found) == 0 {

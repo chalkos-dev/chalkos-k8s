@@ -7,9 +7,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/imageref"
 )
 
-// Images are the images the cluster's components run from, as the Cluster document names them:
-// the control plane's static pods, the add-ons chalkd applies and the pod sandbox. Flannel is empty
-// without flannel.
+// Images are the images the cluster's components run from, as given in the Cluster document: the
+// control plane's static pods, the add-ons chalkd applies and the pod sandbox. Flannel is empty for
+// a cluster without flannel.
 type Images struct {
 	Etcd                  string `json:"etcd"`
 	KubeAPIServer         string `json:"kubeAPIServer"`
@@ -21,14 +21,14 @@ type Images struct {
 	Flannel               string `json:"flannel"`
 }
 
-// imageField is an image of Images with the name its config field has.
+// imageField is an image of Images with the name of its config field.
 type imageField struct {
 	field, ref string
-	// versioned is set for the components whose tag names their Kubernetes version.
+	// versioned is set for the components whose tag is their Kubernetes version.
 	versioned bool
 }
 
-// fields are the images of the Cluster document's images block, by their config names.
+// fields returns the images of the Cluster document's images block with their config names.
 func (i Images) fields() []imageField {
 	return []imageField{
 		{"apiServer", i.KubeAPIServer, true},
@@ -41,9 +41,9 @@ func (i Images) fields() []imageField {
 	}
 }
 
-// validateImages checks that every image is a reference, that the Kubernetes components' tags
-// name their versions, that the cluster has a flannel image exactly when it runs flannel, and the
-// versions with checkSkew.
+// validateImages checks that every image is a reference and that the tags of the Kubernetes
+// components have their versions. The cluster must have a flannel image if it runs flannel, and
+// none otherwise. The versions must pass checkSkew.
 func (c Cluster) validateImages() error {
 	versions := map[string]imageref.Version{}
 	for _, f := range c.Images.fields() {
@@ -85,12 +85,12 @@ func (c Cluster) validateImages() error {
 	return nil
 }
 
-// checkSkew checks the components' versions by their config names against each other and the
-// kubelet's with Kubernetes's version skew policy, which compares minor versions. The policy's
-// bound between kube-proxy and the kubelet follows from the others.
+// checkSkew checks the components' versions against each other and the kubelet's with Kubernetes's
+// version skew policy, which compares minor versions. v has the versions by config name. The
+// policy's limit between kube-proxy and the kubelet follows from the others.
 func checkSkew(kubelet imageref.Version, v map[string]imageref.Version) error {
 	api := v["apiServer"]
-	// In the order of the fields, so that the refusal names the same field every time.
+	// Use the order of the fields, so that the error is always about the same field.
 	for _, field := range []string{"apiServer", "controllerManager", "scheduler", "proxy"} {
 		if version := v[field]; version.Major != kubelet.Major {
 			return fmt.Errorf("images.%s: %s is of Kubernetes %d, the image's kubelet %s of Kubernetes %d", field, version, version.Major, kubelet, kubelet.Major)
@@ -120,12 +120,12 @@ func checkSkew(kubelet imageref.Version, v map[string]imageref.Version) error {
 	return nil
 }
 
-// APIServerVersion is the Kubernetes version images.apiServer's tag names.
+// APIServerVersion returns the Kubernetes version in the tag of images.apiServer.
 func (i Images) APIServerVersion() (imageref.Version, error) {
 	return componentVersion("apiServer", i.KubeAPIServer)
 }
 
-// componentVersion is the Kubernetes version the tag of ref, the image of images.<field>, names.
+// componentVersion returns the Kubernetes version in the tag of ref, the image of images.<field>.
 func componentVersion(field, ref string) (imageref.Version, error) {
 	r, err := imageref.Parse(ref)
 	if err != nil {

@@ -1,5 +1,5 @@
-# A node with two ports on one link, each with a session bound to it, to one of the router's two
-# addresses, with a password.
+# A node with two ports on one link. Each port has its own session, with a password, to one of the
+# router's two addresses.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

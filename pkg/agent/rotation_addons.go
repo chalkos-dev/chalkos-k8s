@@ -23,8 +23,8 @@ import (
 	kapply "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/apply"
 )
 
-// restartedAnnotation is the annotation of a workload's pod template that restarting it for a
-// rotation sets, as kubectl rollout restart sets its own.
+// restartedAnnotation is set on a workload's pod template to restart it for a rotation, like the
+// annotation of kubectl rollout restart.
 const restartedAnnotation = "chalkos.dev/restarted-at"
 
 // workload is a Deployment, DaemonSet or StatefulSet that chalkd applied.
@@ -52,10 +52,10 @@ type addonRollout struct {
 	now        func() time.Time
 }
 
-// restart restarts the workloads chalkd applied once kube-root-ca.crt holds all of bundle's
-// CAs in their namespaces, as a pod reads its service account's CAs at start, and waits for their
-// rollouts. A workload that only updates its pods when they are deleted is restarted and returned
-// in notWaited instead.
+// restart restarts the workloads chalkd applied and waits for their rollouts. A pod reads its
+// service account's CAs at start, so it first waits until kube-root-ca.crt has all of bundle's CAs
+// in their namespaces. A workload that updates its pods only when they are deleted is restarted
+// too, but returned in notWaited.
 func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, notWaited []string, err error) {
 	workloads, err := r.discover(ctx, bundle)
 	if err != nil {
@@ -64,7 +64,7 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 	stamp := r.now().UTC().Format(time.RFC3339)
 	var rollouts []workload
 	for _, w := range workloads {
-		// A workload replaced since the list by one chalkd did not apply is not an add-on.
+		// The workload may have been replaced since the list by one that chalkd did not apply.
 		if ok, err := stillApplied(ctx, r.apps, w); err != nil {
 			return restarted, notWaited, fmt.Errorf("read %s: %w", w, err)
 		} else if !ok {
@@ -73,7 +73,7 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 		if err := ctx.Err(); err != nil {
 			return restarted, notWaited, err
 		}
-		// Bind the patch to the object we checked even if the name is reused.
+		// The UID binds the patch to the object that was checked, even if the name is reused.
 		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q},"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, w.uid, restartedAnnotation, stamp)
 		rollsOut, err := patchWorkload(ctx, r.apps, w, patch)
 		if err != nil {
@@ -109,8 +109,8 @@ func (r addonRollout) discover(ctx context.Context, bundle string) ([]workload, 
 		return nil, err
 	}
 	slices.Sort(want)
-	// The workloads are listed again after each wait, until a list names no namespace not waited
-	// for, so one applied during a wait is restarted too.
+	// List the workloads again after each wait, until no new namespace appears. A workload applied
+	// during a wait is then restarted too.
 	waited := map[string]bool{}
 	var previous []workload
 	for {
@@ -210,11 +210,10 @@ func appliedByChalkd(meta metav1.ObjectMeta) bool {
 }
 
 // appliedWorkloads lists the Deployments, DaemonSets and StatefulSets that chalkd applied, each
-// kind in namespace and name order: chalkos's add-ons and the objects of the Addon documents of
-// every control plane, which may differ from one control plane to another.
+// kind sorted by namespace and name. They are chalkos's add-ons and the objects of every control
+// plane's Addon documents, which may differ between control planes.
 func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]workload, error) {
 	var workloads []workload
-	// add adds a kind's workloads that chalkd applied, in namespace and name order.
 	add := func(kind string, metas []metav1.ObjectMeta) {
 		start := len(workloads)
 		for _, m := range metas {
@@ -256,8 +255,8 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 	return workloads, nil
 }
 
-// rootCAHolds checks that a namespace's kube-root-ca.crt holds the CAs of the fingerprints, which
-// the controller-manager publishes from the CAs it trusts.
+// rootCAHolds checks that a namespace's kube-root-ca.crt has exactly the CAs with the fingerprints
+// in want. The controller-manager publishes the CAs it trusts there.
 func rootCAHolds(ctx context.Context, client coreclient.ConfigMapsGetter, namespace string, want []string) error {
 	cm, err := client.ConfigMaps(namespace).Get(ctx, rootCAConfigMap, metav1.GetOptions{})
 	if err != nil {
@@ -317,7 +316,7 @@ func rolledOut(ctx context.Context, apps appsclient.AppsV1Interface, w workload)
 	return nil
 }
 
-// replicas is a workload's replica count, which is one when the specification sets none.
+// replicas returns a workload's replica count. Unset means one.
 func replicas(n *int32) int32 {
 	if n == nil {
 		return 1

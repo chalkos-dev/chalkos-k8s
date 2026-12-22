@@ -1,6 +1,6 @@
-# A dual-stack node that peers with a top-of-rack switch at an address of each family, each
-# session carrying its family's routes; the IPv4 peer gives the node no routes, and the speaker
-# takes the Node's IPv4 address as its router ID.
+# A dual-stack node that peers with a top-of-rack switch at one address per family. Each session
+# carries its family's routes. The node takes no routes from the IPv4 peer, and the speaker uses the
+# Node's IPv4 address as its router ID.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}

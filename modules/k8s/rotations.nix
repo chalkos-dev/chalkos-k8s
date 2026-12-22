@@ -1,21 +1,23 @@
-# The rotations of the flavor's materials, chalkctl rotate lab/<target>, in the phases accept,
-# switch, refresh and finish, which deliver every holder its materials. None pauses: each finish
-# waits for its guards instead, which --finish-now passes unless a guard keeps data readable.
-#   - cas, the group of the cluster's four CAs: the control planes take each phase one at a time,
-#     each counting once its components run on the new files; the last one restarts the add-ons
-#     in its turn, whose pods read the CAs at start. Once every node applied the refresh, every
-#     node's kubelet, workers' included, gets a serving certificate of the new kubelet serving
-#     CA. The API server serves the new Kubernetes CA cross-signed by the old one from the switch
-#     to the finish, so kubeconfigs and pods that trust the old CA alone keep verifying it. The
-#     finish waits for the kubeconfigs k8s kubeconfig wrote (derivesFrom) to be refreshed, and
-#     for podsTrustCA: no running pod read its service account's CAs before the rotation began.
-#   - serviceAccountKey: the control planes in turn; once every one applied the refresh, the
-#     add-ons restart, so their pods get tokens of the new key. The finish comes no earlier than
-#     the cluster's longest token lifetime after the switch, and waits for tokensCurrent: no pod
-#     may still hold a projected token of the old key, and no Secret holds one.
-#   - encryptionKey: the control planes in turn; once every one applied the refresh, the
-#     encrypted objects are rewritten with the new key. The finish waits for encryptedCurrent,
-#     which --finish-now never passes: etcd holds no object of the old key.
+# The rotations of the flavor's materials, run with chalkctl rotate lab/<target>. Each has the
+# phases accept, switch, refresh and finish, which deliver the materials to every node that holds
+# them. In each phase the control planes go one at a time, and each counts once its components run
+# on the new files. No rotation pauses; the finish waits for its guards instead. --finish-now skips
+# a guard, except the one that keeps data readable.
+#
+#   - cas rotates the cluster's four CAs. The last control plane restarts the add-ons in its turn,
+#     because their pods read the CAs only at the start. After the refresh, every kubelet, including
+#     the workers', gets a serving certificate from the new kubelet serving CA. From the switch to
+#     the finish the API server also serves the new Kubernetes CA cross-signed by the old one, so
+#     kubeconfigs and pods that trust only the old CA keep working. The finish waits until the
+#     kubeconfigs written by k8s kubeconfig (derivesFrom) are refreshed. It also waits for
+#     podsTrustCA: no running pod may have read its service account's CAs before the rotation.
+#   - serviceAccountKey restarts the add-ons after the refresh, so that their pods get tokens signed
+#     with the new key. The finish waits for the cluster's longest token lifetime after the switch,
+#     and for tokensCurrent: no pod may hold a projected token of the old key, and no Secret may
+#     contain one.
+#   - encryptionKey rewrites the encrypted objects with the new key after the refresh. The finish
+#     waits for encryptedCurrent: etcd may hold no object of the old key. --finish-now cannot skip
+#     this guard.
 { chalkosLib, config, ... }:
 let
   inherit (chalkosLib) cel on;
@@ -29,35 +31,36 @@ in
 {
   chalkos.orchestration.rotations = {
     cas = inTurn // {
-      # Only the leading controller-manager publishes kube-root-ca.crt, from the CAs it read when it
-      # started, and the lease does not follow the turn. In the last control plane's turn every
-      # other one runs on the phase's CAs, so kube-root-ca.crt gets them whichever one leads.
+      # Restart the add-ons only in the last control plane's turn. Pods get the CAs from
+      # kube-root-ca.crt, which only the leading controller-manager publishes, using the CAs it read
+      # when it started. The leader may be on any control plane. In the last turn all other
+      # controller-managers already run on the phase's CAs, so any leader publishes the right ones.
       hooks = [
         (hooks.restart-addons.on on.target {
           when = cel "cel.bind(cps, cluster.nodes.filter(n, n.role.coordinator), cps[size(cps) - 1].name == node.name)";
         })
       ];
-      # Once every node applied the refresh, the new kubelet serving CA issues: every kubelet,
-      # workers' too, gets a serving certificate of it, which the finish leaves the only one the
-      # API server trusts for exec, logs and port forwards.
+      # Every kubelet, including the workers', gets a serving certificate from the new CA. After the
+      # finish the API server trusts only that CA for exec, logs and port forwards.
       refresh = hooks.renew-kubelet-serving.on (on.each (cel "true")) { };
-      # Pods that started before the rotation read the old Kubernetes CA alone, and lose the API
-      # server at the finish; the add-ons restart in the accept phase, other workloads are the
-      # cluster's own.
+      # Pods that started before the rotation trust only the old Kubernetes CA and would lose the
+      # API server at the finish. The add-ons restart in the accept phase. Other workloads have to
+      # be restarted by the cluster's users.
       finishGuards.podsTrustCA = hooks.pods-trust-ca.on anyControlPlane { } // {
         expectWithin = "30m";
       };
     };
     serviceAccountKey = inTurn // {
       refresh = hooks.restart-addons.on anyControlPlane { };
-      # The longest token lifetime the API server issues, the Cluster document's, 3600 seconds
-      # unless it names another. It covers tokens held outside pods, which no hook sees.
+      # The longest token lifetime the API server issues, from the Cluster document or 3600 seconds
+      # by default. This covers tokens used outside pods, which no hook can see.
       finishAfter = cel ''
         cel.bind(c, cluster.nodes.filter(n, n.role.coordinator)[0].config.documents.filter(d, d.kind == "Cluster")[0].spec,
           duration(string(has(c.serviceAccount) && has(c.serviceAccount.maxTokenExpirationSeconds)
             ? c.serviceAccount.maxTokenExpirationSeconds : 3600) + "s"))'';
-      # RETRY while kubelets have yet to renew pods' projected tokens of the old key, DENIED while
-      # a Secret holds a token of it, which nothing signs again.
+      # The guard answers RETRY while pods still have projected tokens of the old key, which their
+      # kubelets will renew. It answers DENIED while a Secret contains such a token, because nothing
+      # signs that one again.
       finishGuards.tokensCurrent =
         hooks.tokens-current.on anyControlPlane {
           args.switched = cel "string(rotation.switched)";
@@ -68,8 +71,8 @@ in
     };
     encryptionKey = inTurn // {
       refresh = hooks.reencrypt-secrets.on anyControlPlane { };
-      # Removing the old key while etcd holds objects of it makes them unreadable: --finish-now
-      # does not pass the guard, and a RETRY rewrites them again.
+      # Without the old key, etcd's remaining objects of that key would be unreadable. So
+      # --finish-now cannot skip this guard, and a RETRY rewrites the objects again.
       finishGuards.encryptedCurrent = hooks.encrypted-current.on anyControlPlane { } // {
         refreshOnRetry = true;
         overridable = false;

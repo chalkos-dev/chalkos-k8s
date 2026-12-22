@@ -10,8 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 )
 
-// A peer counts when the kernel would reach it from an address the node's certificates lack; the
-// node's own member, peers reached from a certificate's address and peers without a route do not.
+// A peer is reported when the kernel would reach it from an address missing in the node's
+// certificates. The node's own member, peers reached from a certificate's address and peers without
+// a route are not reported.
 func TestWrongSources(t *testing.T) {
 	addrs := func(s ...string) []netip.Addr {
 		var a []netip.Addr
@@ -21,7 +22,7 @@ func TestWrongSources(t *testing.T) {
 		return a
 	}
 	nodeIPs := addrs("10.0.0.11", "fd00::11")
-	// The certificates name the node's addresses and its static ones.
+	// The certificates have the node's addresses and its static ones.
 	own := append(addrs("127.0.0.1", "::1", "10.0.0.31"), nodeIPs...)
 	routes := map[string]string{
 		"10.0.0.12": "10.0.0.11",
@@ -54,11 +55,12 @@ func TestWrongSources(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("wrongSources:\n%+v\nwant\n%+v", got, want)
 	}
-	// One route per address of another member; none for the node's own or a host name.
+	// The route is asked once per address of another member, and not for the node's own address or
+	// a host name.
 	if want := []string{"10.0.0.12", "fd00::12", "10.0.0.13", "10.0.0.14", "10.0.0.15"}; !reflect.DeepEqual(asked, want) {
 		t.Errorf("asked for routes to %v, want %v", asked, want)
 	}
-	// A node without an address of the peer's family names none.
+	// NodeAddress is empty on a node without an address of the peer's family.
 	if got := wrongSources(members[2:3], own, nodeIPs[1:], route); len(got) != 1 || got[0].NodeAddress != "" {
 		t.Errorf("without an IPv4 node address: %+v", got)
 	}
@@ -76,8 +78,9 @@ func TestInitialMembers(t *testing.T) {
 	}
 }
 
-// Without members from etcd, a joining node checks the initial cluster it joins with, and a node
-// that joined checks nothing: its initial cluster names the peers it joined, not its members.
+// When etcd lists no members, a joining node checks the initial cluster it joins with. A node that
+// has joined checks nothing, because its initial cluster lists the peers at that time and not the
+// current members.
 func TestWrongSourcesInitialCluster(t *testing.T) {
 	n := kubernetesNode(t, k8s.KindControlPlane, true)
 	n.k.hooks.RouteSource = func(netip.Addr) (netip.Addr, error) { return netip.MustParseAddr("192.168.100.50"), nil }

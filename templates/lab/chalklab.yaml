@@ -1,6 +1,6 @@
-# The nodes chalklab runs as virtual machines. Each VM's card on the lab network gets the MAC
-# address its node's Network document matches. This machine reaches cp1's API server, port 6443,
-# at a port on 127.0.0.1 that chalklab status lists.
+# The nodes that chalklab runs as virtual machines. mac is the MAC address of the VM's card on the
+# lab network, which the node's Network document matches. chalklab forwards a port on 127.0.0.1 of
+# this machine to cp1's API server, port 6443. chalklab status shows which.
 apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: lab}

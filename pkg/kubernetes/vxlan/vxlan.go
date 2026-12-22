@@ -1,11 +1,13 @@
-// Package vxlan fills the nftables table k8s-vxlan, which lets the firewall accept flannel's
-// VXLAN only when it is sent to the node's addresses.
+// Package vxlan fills the nftables table k8s-vxlan. With it the firewall accepts flannel's VXLAN
+// only if it is sent to the node's addresses.
 //
-// The NixOS firewall drops what its own input chain does not accept, whatever other tables do, so
-// the table only marks VXLAN packets sent to the node's addresses, and the firewall accepts
-// packets carrying Mark (see modules/node/kubernetes/firewall.nix). The table is not the
-// firewall's: reloading the firewall leaves it alone. With source ranges the table also drops the
-// VXLAN pods send through the node to them.
+// The NixOS firewall drops what its own input chain does not accept, whatever other tables do. The
+// table therefore only marks VXLAN packets sent to the node's addresses, and the firewall accepts
+// packets with Mark (see modules/k8s/firewall.nix). Reloading the firewall does not change the
+// table.
+//
+// With source ranges, the table also drops VXLAN that pods send through the node to addresses in
+// these ranges.
 package vxlan
 
 import (
@@ -30,33 +32,34 @@ import (
 const (
 	// tableName is the name of the table, of the inet family.
 	tableName = "k8s-vxlan"
-	// Mark is the packet mark bit the firewall accepts VXLAN with. kube-proxy (0x4000, 0x8000)
-	// and flannel leave it alone.
+	// Mark is the packet mark bit with which the firewall accepts VXLAN. kube-proxy (0x4000,
+	// 0x8000) and flannel do not use it.
 	Mark = "0x01000000"
 	// vxlanPort is flannel's VXLAN port.
 	vxlanPort = 8472
-	// lockFile serialises the runs on a node.
+	// lockFile is locked during a run, so that only one runs on a node at a time.
 	lockFile = "/run/k8s-vxlan-rule.lock"
 )
 
-// Destination is an address of the node that takes VXLAN.
+// Destination is an address of the node that accepts VXLAN.
 type Destination struct {
 	IP netip.Addr
-	// AnyInterface takes VXLAN arriving on any interface but those of the pod network and
-	// kube-proxy; otherwise VXLAN must arrive on the interface holding IP.
+	// AnyInterface accepts VXLAN on any interface except those of the pod network and kube-proxy.
+	// Otherwise VXLAN must arrive on the interface with IP.
 	AnyInterface bool
 }
 
-// DestinationOf is the destination of a node address. An address on a network interface takes
-// VXLAN on that interface alone. One on a loopback or dummy interface is an address routers reach
-// the node at through its other interfaces, as with a routing daemon that announces it, so VXLAN
-// to it arrives on any interface.
+// DestinationOf returns the destination for a node address. An address on a network interface
+// accepts VXLAN only on that interface.
+//
+// An address on a loopback or dummy interface accepts it on any interface. Routers reach the node
+// at such an address through its other interfaces, for example if a routing daemon announces it.
 func DestinationOf(a nodeip.Address) Destination {
 	return Destination{IP: a.IP, AnyInterface: a.Link.Loopback || a.Link.Kind == "dummy"}
 }
 
 // Accept is what the table accepts: VXLAN to the destinations, at most one per family, from the
-// sources, or from any source without them.
+// sources. Without sources it accepts VXLAN from anywhere.
 type Accept struct {
 	Destinations []Destination
 	Sources      []netip.Prefix
@@ -79,8 +82,8 @@ func (a Accept) Marshal() []byte {
 	return []byte(b.String())
 }
 
-// parseAccept reads what Marshal writes. Every line must be one Marshal writes, with at least one
-// destination and at most one per family; addresses with a zone are refused.
+// parseAccept reads the format of Marshal and refuses any other line. There must be at least one
+// destination and at most one per family. Addresses with a zone are refused.
 func parseAccept(data []byte) (Accept, error) {
 	var a Accept
 	text := string(data)
@@ -121,7 +124,7 @@ func parseAccept(data []byte) (Accept, error) {
 	return a, nil
 }
 
-// nftFamily is the nft family of an address family: ip or ip6.
+// nftFamily returns nft's name for an address family: ip or ip6.
 func nftFamily(f nodeip.Family) string {
 	if f == nodeip.IPv6 {
 		return "ip6"
@@ -129,16 +132,19 @@ func nftFamily(f nodeip.Family) string {
 	return "ip"
 }
 
-// dropAll is the forward chain that drops all VXLAN the node forwards, the chain until the
-// cluster's ranges are read and when they cannot be.
+// dropAll is the forward chain that drops all VXLAN the node forwards. It is used if the cluster's
+// ranges cannot be read.
 var dropAll = []string{fmt.Sprintf("udp dport %d drop", vxlanPort)}
 
-// forwardRules returns the forward chain's rules from the cluster's ranges. The node masquerades
-// what pods send to other nodes behind its own address, which is in the source ranges, so pods
-// could send VXLAN the other nodes take as this node's. The chain drops it as the node forwards it,
-// per family of the cluster with source ranges; flannel's own VXLAN is the node's, not forwarded.
-// Source ranges of a family the cluster lacks are skipped. A family without a pod range, and a
-// source range that is not one, are errors, which the caller answers with dropAll.
+// forwardRules returns the forward chain's rules from the cluster's ranges.
+//
+// The node masquerades what pods send to other nodes behind its own address, which is in the source
+// ranges. Pods could therefore send VXLAN that the other nodes accept as coming from this node. The
+// chain drops such packets when the node forwards them, for each family of the cluster with source
+// ranges. flannel's own VXLAN is sent by the node and not forwarded.
+//
+// Source ranges of a family that the cluster does not have are skipped. A family without a pod
+// range and an invalid source range are errors. The caller then uses dropAll.
 func forwardRules(c kubernetes.Cluster) ([]string, error) {
 	for _, s := range c.VXLANSources() {
 		if !s.IsValid() {
@@ -166,8 +172,8 @@ func forwardRules(c kubernetes.Cluster) ([]string, error) {
 	return rules, nil
 }
 
-// readForward reads the cluster file without checking the rest of the cluster, so the forward
-// chain stands whatever else the file or the preparation gets wrong.
+// readForward reads the cluster file but does not check the rest of the cluster. The forward chain
+// then works even if something else in the file or in the preparation is wrong.
 func readForward(clusterFile string) ([]string, error) {
 	data, err := os.ReadFile(clusterFile)
 	if err != nil {
@@ -180,13 +186,13 @@ func readForward(clusterFile string) ([]string, error) {
 	return forwardRules(c)
 }
 
-// ruleset is the table, replaced in one transaction, marking VXLAN as accept says and with the
-// forward rules given.
-//   - Its input chain runs before the firewall's, which drops what it does not accept, and first
-//     clears the mark, so only these rules set it whatever ran earlier.
-//   - Its clear chain runs after the firewall's, so the mark never outlives it: not on packets the
-//     firewall accepted before looking at it, such as those on lo or of established connections,
-//     nor on the packets VXLAN carries.
+// ruleset returns the table that marks the VXLAN in accept and has the given forward rules. It is
+// replaced in one transaction.
+//   - Its input chain runs before the firewall's, which drops what it does not accept. The chain
+//     clears the mark first, so that only these rules can set it.
+//   - Its clear chain runs after the firewall's and removes the mark again. This includes packets
+//     that the firewall accepted before it checked the mark, such as those on lo or of established
+//     connections, and the packets inside VXLAN.
 func ruleset(accept Accept, forward []string) string {
 	clear := fmt.Sprintf("meta mark & %[1]s == %[1]s meta mark set meta mark ^ %[1]s", Mark)
 	var b strings.Builder
@@ -210,10 +216,12 @@ func ruleset(accept Accept, forward []string) string {
 	return b.String()
 }
 
-// inputRules mark VXLAN to each destination. With source ranges a family without one takes no
-// VXLAN. The ranges limit who may send VXLAN; within them a source may be forged. The kernel
-// drops an IPv4 packet with a source of the node's own arriving from the network (accept_local
-// is off), but IPv6 has no such check.
+// inputRules returns the rules that mark VXLAN to each destination. If there are source ranges, a
+// family without one accepts no VXLAN.
+//
+// The ranges limit who may send VXLAN, but a source inside them can be forged. The kernel drops an
+// IPv4 packet from the network that has one of the node's own addresses as its source, because
+// accept_local is off. IPv6 has no such check.
 func inputRules(accept Accept) []string {
 	var interfaces []string
 	for _, prefix := range nodeip.KubernetesInterfaces() {
@@ -238,7 +246,8 @@ func inputRules(accept Accept) []string {
 			rule = fmt.Sprintf("%s saddr { %s } %s", fam, strs.Join(sources, ", "), rule)
 		}
 		if d.AnyInterface {
-			// Not on the interfaces of the pod network and kube-proxy, where pods could send it.
+			// Exclude the interfaces of the pod network and kube-proxy, because pods could send
+			// VXLAN there.
 			rule += " iifname != { " + strings.Join(interfaces, ", ") + " }"
 		} else {
 			rule += " fib daddr . iif type local"
@@ -250,16 +259,17 @@ func inputRules(accept Accept) []string {
 
 // Rule fills the table on a node.
 type Rule struct {
-	// LockFile serialises the runs: the preparation runs the rule before and after it picks the
-	// node's addresses, and the last run must see the files as they are then.
+	// LockFile is locked during a run, so that only one runs at a time. The preparation runs the
+	// rule before and after it picks the node's addresses, and the last run must see the current
+	// files.
 	LockFile string
-	// ClusterFile is the cluster the forward chain's ranges come from.
+	// ClusterFile is the file with the cluster, whose ranges the forward chain uses.
 	ClusterFile string
-	// NFT runs nft with the arguments, the input on its standard input.
+	// NFT runs nft with the arguments and passes input on its standard input.
 	NFT func(input string, args ...string) error
 }
 
-// Default is the Rule of a node, running the nft on the PATH.
+// Default returns the Rule for a node, which runs the nft on the PATH.
 func Default() Rule {
 	return Rule{LockFile: lockFile, ClusterFile: kubernetes.ClusterFile, NFT: runNFT}
 }
@@ -272,12 +282,17 @@ func runNFT(input string, args ...string) error {
 	return err
 }
 
-// Apply fills the table from file (Accept.Marshal's format). A file given as "" or missing leaves
-// the input chain empty; one that cannot be read or parsed does too, and Apply fails. The forward
-// chain always comes from the cluster file, or drops all forwarded VXLAN when that cannot be read.
-// If nft refuses the ruleset, Apply falls back to an empty input chain with forwarded VXLAN
-// dropped and, failing that, deletes the table, so no rule of an earlier run stays. The table goes
-// to the standard output.
+// Apply fills the table from file, which has the format of Accept.Marshal, and prints the table to
+// the standard output.
+//
+// If file is "" or does not exist, the input chain stays empty. If it cannot be read or parsed, the
+// chain stays empty too and Apply fails.
+//
+// The forward chain comes from the cluster file. If that cannot be read, all forwarded VXLAN is
+// dropped.
+//
+// If nft refuses the ruleset, Apply loads an empty input chain and drops all forwarded VXLAN. If
+// that fails too, it deletes the table, so that no rules of an earlier run stay.
 func (r Rule) Apply(file string) error {
 	unlock, err := lock(r.LockFile)
 	if err != nil {
@@ -318,8 +333,8 @@ func (r Rule) Apply(file string) error {
 	return refused
 }
 
-// empty empties the input chain, with the forward rules given, or deletes the table should nft
-// refuse that.
+// empty empties the input chain and sets the forward rules. If nft refuses that, it deletes the
+// table.
 func (r Rule) empty(forward []string) error {
 	err := r.NFT(ruleset(Accept{}, forward), "-f", "-")
 	if err == nil {
@@ -331,7 +346,7 @@ func (r Rule) empty(forward []string) error {
 	return nil
 }
 
-// lock takes the lock file, waiting for other runs.
+// lock locks the lock file and waits for other runs to finish.
 func lock(path string) (unlock func(), err error) {
 	f, err := atomicfile.Lock(path, 0o644, true)
 	if err != nil {

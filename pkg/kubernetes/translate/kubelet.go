@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// The labels a kubelet may set on its own Node (k8s.io/kubelet's IsKubeletLabel in Kubernetes
-// 1.37): it refuses other labels in the kubernetes.io and k8s.io namespaces and does not start.
+// The labels a kubelet may set on its own Node, from IsKubeletLabel of k8s.io/kubelet in Kubernetes
+// 1.37. The kubelet does not start with any other label in the kubernetes.io and k8s.io namespaces.
 var kubeletLabels = []string{
 	"kubernetes.io/hostname", "topology.kubernetes.io/zone", "topology.kubernetes.io/region",
 	"failure-domain.beta.kubernetes.io/zone", "failure-domain.beta.kubernetes.io/region",
@@ -42,11 +42,12 @@ func refusedLabel(key string) bool {
 	return in("kubernetes.io", "k8s.io") && !slices.Contains(kubeletLabels, key) && !in(kubeletLabelNamespaces...)
 }
 
-// Node is the Kubernetes settings of the node called name from its documents: those of its Node
-// document, which the cluster c was built with, its Host's hostname and its Network documents'
-// static addresses. It refuses settings the kubelet would not start with. The errors come in this
-// order: a provider ID that is no single kubelet argument, refused labels and taints, swap volumes
-// by name, then the node's addresses.
+// Node returns the Kubernetes settings of the node called name. They come from its Node document,
+// the hostname of its Host and the static addresses of its Network documents. c is the cluster
+// built from the same documents.
+//
+// Settings that the kubelet would not start with are refused. The errors are in this order: the
+// provider ID, labels, taints, swap volumes by name, and the node's addresses.
 func Node(docs config.Documents, name string, c kubernetes.Cluster) (kubernetes.NodeSettings, error) {
 	if name == "" {
 		return kubernetes.NodeSettings{}, errors.New("the node has no name")
@@ -78,9 +79,9 @@ func Node(docs config.Documents, name string, c kubernetes.Cluster) (kubernetes.
 	}, nil
 }
 
-// checkProviderID refuses a provider ID that the kubelet's arguments would not carry as one
-// argument, --provider-id: it would add arguments of its own, lose its quotes, or lose its
-// backslashes.
+// checkProviderID refuses a provider ID that cannot be passed as the single kubelet argument
+// --provider-id. Whitespace would split it into several arguments, and quotes and backslashes would
+// be lost.
 func checkProviderID(id string) []string {
 	if kubernetes.KubeletArgument(id) {
 		return nil
@@ -88,9 +89,9 @@ func checkProviderID(id string) []string {
 	return []string{fmt.Sprintf("Node: providerID %q: a provider ID cannot hold whitespace, quotes, control characters or backslashes, as it is one of the kubelet's arguments", id)}
 }
 
-// checkLabels refuses, by key, the labels the kubelet does not parse and those it may not set on
-// its own Node. A label that parses holds no whitespace, quotes or backslashes, so it stays within
-// its kubelet argument.
+// checkLabels refuses labels that the kubelet cannot parse and those it may not set on its own
+// Node. The errors are sorted by key. A label that parses has no whitespace, quotes or backslashes,
+// so it cannot break up the kubelet's argument.
 func checkLabels(labels map[string]string) []string {
 	var errs []string
 	for _, key := range slices.Sorted(maps.Keys(labels)) {
@@ -103,7 +104,8 @@ func checkLabels(labels map[string]string) []string {
 	return errs
 }
 
-// checkTaints refuses the taints the kubelet does not parse, by key, in the order given.
+// checkTaints refuses taints that the kubelet cannot parse. The errors include the key and are in
+// the order given.
 func checkTaints(taints []kubernetes.Taint) []string {
 	var errs []string
 	for _, t := range taints {
@@ -118,8 +120,8 @@ func checkTaints(taints []kubernetes.Taint) []string {
 	return errs
 }
 
-// checkKeyValue is why the kubelet refuses key and value as a label's or taint's, or none if it
-// takes them.
+// checkKeyValue returns why the kubelet refuses key and value in a label or taint. It returns none
+// if they are valid.
 func checkKeyValue(key, value string) []string {
 	var why []string
 	if errs := validation.IsQualifiedName(key); len(errs) > 0 {
@@ -131,7 +133,8 @@ func checkKeyValue(key, value string) []string {
 	return why
 }
 
-// checkSwap refuses swap volumes, by name, which the kubelet does not run with.
+// checkSwap refuses swap volumes, because the kubelet does not run with swap. The errors include
+// the volumes' names.
 func checkSwap(docs config.Documents) []string {
 	var errs []string
 	for _, d := range docs {
@@ -148,16 +151,16 @@ func checkSwap(docs config.Documents) []string {
 // storageAPI is the apiVersion of chalkos's Volume documents.
 const storageAPI = "storage.chalkos.dev/v1alpha1"
 
-// nodeIPs are the addresses the node of spec registers with in the cluster c: those its Node
-// document gives, or else defaultNodeIPs of static. It also returns why they, or the subnets the
-// node picks its addresses from, do not fit the cluster.
+// nodeIPs returns the addresses with which the node of spec registers in the cluster c. They come
+// from its Node document, or else from defaultNodeIPs. It also returns the errors if these
+// addresses, or the subnets the node picks its addresses from, do not fit the cluster.
 func nodeIPs(spec nodeSpec, c kubernetes.Cluster, static []string) ([]string, []string) {
 	families := c.Families()
 	var errs []string
 	add := func(format string, args ...any) { errs = append(errs, fmt.Sprintf(format, args...)) }
 
 	subnets := c.NodeIP.ValidSubnets
-	// The node's own subnets replace the cluster's as a whole.
+	// If the node has its own subnets, none of the cluster's apply.
 	if spec.NodeIP.ValidSubnets != nil {
 		subnets = spec.NodeIP.ValidSubnets
 	}
@@ -171,8 +174,8 @@ func nodeIPs(spec nodeSpec, c kubernetes.Cluster, static []string) ([]string, []
 	}
 	counts := map[nodeip.Family]int{}
 	var addrs []netip.Addr
-	// The schema's format ip has checked the Node's addresses, and defaultNodeIPs takes the static
-	// addresses that parse alone.
+	// All addresses parse here. The schema's format ip has checked the Node's addresses, and
+	// defaultNodeIPs returns only static addresses that parse.
 	for _, a := range ips {
 		if ip, err := netip.ParseAddr(a); err == nil {
 			counts[nodeip.FamilyOf(ip)]++
@@ -190,8 +193,8 @@ func nodeIPs(spec nodeSpec, c kubernetes.Cluster, static []string) ([]string, []
 			add("Node: nodeIP.addresses: an %s address, but the cluster's ipFamilies are [ %s ]", f, strs.Join(families, " "))
 		}
 	}
-	// The other nodes take VXLAN only from vxlanSourceSubnets, so every address the node has or
-	// may pick must lie in them; the node checks the addresses it picks at boot again.
+	// The other nodes accept VXLAN only from vxlanSourceSubnets, so every address that the node has
+	// or may pick must be in them. The node checks the addresses again when it picks them at boot.
 	sources := c.VXLANSources()
 	if err := kubernetes.CheckVXLANSources(sources, addrs); err != nil {
 		add("Node: nodeIP.addresses: %v", err)
@@ -202,7 +205,7 @@ func nodeIPs(spec nodeSpec, c kubernetes.Cluster, static []string) ([]string, []
 			add("Node: the node picks its address from %s, which is not inside vxlanSourceSubnets, from which alone the other nodes take VXLAN", s)
 		}
 	}
-	// Invalid subnets are reported above; which families they would pick from is moot.
+	// Invalid subnets were reported above, so do not check their families.
 	if subnetErr == nil {
 		for _, f := range families {
 			if counts[f] == 0 && !picks(subnets, f) {
@@ -213,8 +216,8 @@ func nodeIPs(spec nodeSpec, c kubernetes.Cluster, static []string) ([]string, []
 	return ips, errs
 }
 
-// defaultNodeIPs are the first static address of each of the cluster's families, or none when
-// subnets apply to the node, which then picks every address at boot.
+// defaultNodeIPs returns the first static address of each of the cluster's families. If subnets
+// apply to the node it returns none, because the node then picks every address at boot.
 func defaultNodeIPs(static []string, families []nodeip.Family, subnets []string) []string {
 	nodeIPs := []string{}
 	if len(subnets) > 0 {
@@ -231,8 +234,8 @@ func defaultNodeIPs(static []string, families []nodeip.Family, subnets []string)
 	return nodeIPs
 }
 
-// picks tells whether a node picks an address of family f from subnets: when they include one of
-// f or include none at all.
+// picks reports whether a node can pick an address of family f from subnets. It can if they include
+// one of f or include none at all.
 func picks(subnets []string, f nodeip.Family) bool {
 	anyIncluded := false
 	for _, s := range subnets {

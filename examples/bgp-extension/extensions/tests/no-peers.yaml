@@ -1,4 +1,4 @@
-# Network documents alone: a node without BGP.
+# A node without BGP: it has only Network documents.
 ---
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network

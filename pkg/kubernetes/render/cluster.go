@@ -1,5 +1,5 @@
-// Package render renders the outputs of the k8s flavor from a renderer's input: the node's name
-// and its documents by kind, as chalkd hands them to a renderer on standard input.
+// Package render renders the outputs of the k8s flavor from a renderer's input. chalkd passes this
+// input, the node's name and its documents by kind, on standard input.
 package render
 
 import (
@@ -14,14 +14,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// Input is a renderer's input: the node's name and its documents, those of every input kind.
+// Input is a renderer's input: the node's name and its documents of all input kinds.
 type Input struct {
 	Node      string
 	Documents config.Documents
 }
 
-// ReadInput reads a renderer's input from r, with its numbers exact, as config's documents hold
-// them.
+// ReadInput reads a renderer's input from r. Numbers keep their exact value, as in config's
+// documents.
 func ReadInput(r io.Reader) (Input, error) {
 	var raw struct {
 		Node struct {
@@ -44,11 +44,13 @@ func ReadInput(r io.Reader) (Input, error) {
 	return in, nil
 }
 
-// Cluster writes the output k8s-cluster into out: cluster.json, the cluster the documents
-// give on the image whose flavor facts are at imageFacts, and node.json, the node's Kubernetes
-// settings. Documents without a Node and a Cluster give no files: the node is in no cluster. It
-// refuses documents that give one without the other, no valid cluster, or settings the kubelet
-// would not start with.
+// Cluster writes the output k8s-cluster into out. cluster.json is the cluster that the documents
+// describe, on the image whose flavor facts are at imageFacts. node.json has the node's Kubernetes
+// settings.
+//
+// Without a Node and a Cluster document the node is in no cluster, and no files are written.
+// Cluster fails if only one of the two exists, if the cluster is invalid, or if the kubelet would
+// not start with the settings.
 func Cluster(in Input, imageFacts, out string) error {
 	_, node := in.Documents.Single(translate.API, "Node")
 	_, cluster := in.Documents.Single(translate.API, "Cluster")
@@ -79,9 +81,9 @@ func Cluster(in Input, imageFacts, out string) error {
 	return nil
 }
 
-// CheckCluster checks the output k8s-cluster in out: the cluster and the node's settings parse
-// and hold together, as the units that read them check them. An empty output, of a node in no
-// cluster, passes.
+// CheckCluster checks the output k8s-cluster in out. The cluster and the node's settings must parse
+// and fit together, with the same checks as in the units that read them. An empty output passes,
+// because it belongs to a node that is in no cluster.
 func CheckCluster(out string) error {
 	entries, err := os.ReadDir(out)
 	if err != nil {

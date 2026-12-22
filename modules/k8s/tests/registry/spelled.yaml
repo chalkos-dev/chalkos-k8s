@@ -1,4 +1,4 @@
-# A control plane that serves the endpoint its Network spells otherwise.
+# A control plane that serves an endpoint, which its Network writes in another spelling.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}

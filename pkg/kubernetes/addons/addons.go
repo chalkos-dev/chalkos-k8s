@@ -1,6 +1,6 @@
 // Package addons renders the Kubernetes objects chalkos applies to every cluster before the
-// cluster's own manifests: RBAC for chalkos's identities, kube-proxy, flannel when it is the pod
-// network, and CoreDNS.
+// cluster's own manifests: RBAC for chalkos's identities, kube-proxy, CoreDNS, and flannel if it is
+// the pod network.
 package addons
 
 import (
@@ -53,7 +53,7 @@ func Render(c kubernetes.Cluster) ([]map[string]any, error) {
 	return objects, nil
 }
 
-// compact is v as JSON on one line, as a ConfigMap carries a configuration file.
+// compact returns v as JSON on one line, for a configuration file in a ConfigMap.
 func compact(v any) (string, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -114,11 +114,11 @@ func port(name string, number int32, protocol corev1.Protocol) *corev1ac.Contain
 
 func rbac() []any {
 	return []any{
-		// Admin kubeconfigs from chalkctl kubeconfig carry this group, which RBAC can revoke,
-		// unlike system:masters.
+		// Admin kubeconfigs from chalkctl kubeconfig are in this group. Unlike system:masters, RBAC
+		// can revoke its rights.
 		clusterRoleBinding(kpki.ClusterAdminGroup, "cluster-admin", subject("Group", kpki.ClusterAdminGroup)),
-		// Kubelets renew their client certificates; the controller-manager approves the requests
-		// of nodes renewing their own.
+		// Kubelets renew their client certificates. The controller-manager approves requests of
+		// nodes that renew their own.
 		clusterRoleBinding("chalkos:selfnodeclient", "system:certificates.k8s.io:certificatesigningrequests:selfnodeclient",
 			subject("Group", kpki.NodesGroup)),
 		// The API server reaches kubelets for logs, exec and port forwarding.
@@ -126,7 +126,7 @@ func rbac() []any {
 	}
 }
 
-// kubeProxyConfiguration is kube-proxy's configuration file, its fields in key order.
+// kubeProxyConfiguration is kube-proxy's configuration file, with its fields in key order.
 type kubeProxyConfiguration struct {
 	APIVersion       string `json:"apiVersion"`
 	BindAddress      string `json:"bindAddress"`
@@ -134,7 +134,7 @@ type kubeProxyConfiguration struct {
 		Kubeconfig string `json:"kubeconfig"`
 	} `json:"clientConnection"`
 	ClusterCIDR string `json:"clusterCIDR"`
-	// Conntrack is set on the container platform alone.
+	// Conntrack is set only on the container platform.
 	Conntrack         *kubeProxyConntrack `json:"conntrack,omitempty"`
 	Kind              string              `json:"kind"`
 	Mode              string              `json:"mode"`
@@ -146,8 +146,8 @@ type kubeProxyConntrack struct {
 }
 
 func kubeProxy(c kubernetes.Cluster) ([]any, error) {
-	// kube-proxy serves every family the node has addresses of; it binds as kubeadm's does, by
-	// the primary family.
+	// kube-proxy serves every family the node has addresses of. As in kubeadm, only its bind
+	// address follows the primary family.
 	bind := "0.0.0.0"
 	if c.Primary() == nodeip.IPv6 {
 		bind = "::"
@@ -155,12 +155,11 @@ func kubeProxy(c kubernetes.Cluster) ([]any, error) {
 	proxyConfig := kubeProxyConfiguration{
 		APIVersion: "kubeproxy.config.k8s.io/v1alpha1",
 		Kind:       "KubeProxyConfiguration",
-		// The node's firewall and flannel run on nftables too.
+		// The node's firewall and flannel use nftables too.
 		Mode:        "nftables",
 		ClusterCIDR: strs.Join(c.PodCIDRList(), ","),
 		BindAddress: bind,
-		// NodePorts answer on the node's own addresses, one per family, as the kubelet registered
-		// them.
+		// NodePorts answer on the node's addresses that the kubelet registered, one per family.
 		NodePortAddresses: []string{"primary"},
 	}
 	proxyConfig.ClientConnection.Kubeconfig = "/var/lib/kube-proxy/kubeconfig.conf"
@@ -170,8 +169,8 @@ func kubeProxy(c kubernetes.Cluster) ([]any, error) {
 	}
 	volumes := []*corev1ac.VolumeApplyConfiguration{configMapVolume("kube-proxy", "kube-proxy"), xtablesLock()}
 	if c.Container {
-		// On the container platform, as on kind, nf_conntrack_max is the host kernel's, which
-		// kube-proxy leaves as it is, and the node's root holds no /lib/modules.
+		// On the container platform, as on kind, nf_conntrack_max belongs to the host kernel, so
+		// kube-proxy must not change it. The node's root also has no /lib/modules to mount.
 		proxyConfig.Conntrack = &kubeProxyConntrack{MaxPerCore: 0}
 	} else {
 		mounts = append(mounts, mount("lib-modules", "/lib/modules").WithReadOnly(true))
@@ -181,7 +180,8 @@ func kubeProxy(c kubernetes.Cluster) ([]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Pods reach the API server at the cluster endpoint: the service address needs kube-proxy.
+	// kube-proxy reaches the API server at the cluster endpoint, because the service address only
+	// works once kube-proxy runs.
 	encoded, err := kpki.Kubeconfig{
 		Name:      "default",
 		Server:    c.Endpoint,
@@ -231,9 +231,10 @@ func kubeProxy(c kubernetes.Cluster) ([]any, error) {
 	}, nil
 }
 
-// flanneld uses exactly the node's addresses, one per family, as the kubelet registered them and
-// reports them as the pod's addresses: the firewall accepts VXLAN to those alone. With them as
-// public addresses flanneld finds the interface holding them.
+// flanneld must use exactly the node's addresses that the kubelet registered, one per family,
+// because the firewall accepts VXLAN only to those. The kubelet also reports them as the pod's
+// addresses, which is where the script reads them. Given as public addresses, they also tell
+// flanneld which interface to use.
 const flanneld = `set -- --ip-masq --kube-subnet-mgr --healthz-port=8081
 # Split on commas alone, without expanding file names.
 set -f
@@ -247,13 +248,13 @@ done
 exec /opt/bin/flanneld "$@"
 `
 
-// netConf is flannel's network configuration, its fields in key order.
+// netConf is flannel's network configuration, with its fields in key order.
 type netConf struct {
 	Backend struct {
 		MTU  int    `json:"MTU,omitempty"`
 		Type string `json:"Type"`
 	} `json:"Backend"`
-	// EnableIPv4 is set to false alone, for clusters without IPv4.
+	// EnableIPv4 is only ever set to false, for clusters without IPv4.
 	EnableIPv4     *bool  `json:"EnableIPv4,omitempty"`
 	EnableIPv6     bool   `json:"EnableIPv6,omitempty"`
 	EnableNFTables bool   `json:"EnableNFTables"`
@@ -261,7 +262,8 @@ type netConf struct {
 	Network        string `json:"Network,omitempty"`
 }
 
-// The CNI network configuration list flannel installs on the node, its fields in key order.
+// The CNI network configuration list that flannel installs on the node, with its fields in key
+// order.
 type (
 	conflist struct {
 		CNIVersion string      `json:"cniVersion"`
@@ -285,8 +287,8 @@ type (
 
 func flannel(c kubernetes.Cluster) ([]any, error) {
 	families := c.Families()
-	// VXLAN in every family of the cluster (flannel.1 and flannel-v6.1, both on UDP 8472), with
-	// the rules flannel needs in nftables tables of its own.
+	// Use VXLAN in every family of the cluster (flannel.1 and flannel-v6.1, both on UDP 8472).
+	// flannel keeps its rules in its own nftables tables.
 	var nc netConf
 	nc.Backend.Type = "vxlan"
 	nc.Backend.MTU = c.Flannel.MTU
@@ -342,7 +344,7 @@ func flannel(c kubernetes.Cluster) ([]any, error) {
 						WithServiceAccountName("flannel").
 						WithNodeSelector(map[string]string{"kubernetes.io/os": "linux"}).
 						WithTolerations(corev1ac.Toleration().WithOperator(corev1.TolerationOpExists).WithEffect(corev1.TaintEffectNoSchedule)).
-						// The flannel CNI plugin comes with the image (containerd's bin_dirs), so
+						// The image already has the flannel CNI plugin (containerd's bin_dirs), so
 						// only the network configuration is installed on the host.
 						WithInitContainers(corev1ac.Container().
 							WithName("install-cni").
@@ -370,7 +372,8 @@ func flannel(c kubernetes.Cluster) ([]any, error) {
 							WithEnv(
 								fieldRef("POD_NAME", "metadata.name"),
 								fieldRef("POD_NAMESPACE", "metadata.namespace"),
-								// The node's addresses, the primary family's first, separated by commas.
+								// The node's addresses, separated by commas, starting with the
+								// primary family's.
 								fieldRef("POD_IPS", "status.podIPs"),
 								corev1ac.EnvVar().WithName("EVENT_QUEUE_DEPTH").WithValue("5000"),
 								corev1ac.EnvVar().WithName("CONT_WHEN_CACHE_NOT_READY").WithValue("false"),
@@ -390,7 +393,7 @@ func flannel(c kubernetes.Cluster) ([]any, error) {
 	}, nil
 }
 
-// corefile answers for the cluster domain and forwards other names to the nodes' resolvers.
+// corefile answers for the cluster domain and forwards all other names to the nodes' resolvers.
 const corefile = `.:53 {
     errors
     health {
@@ -500,8 +503,8 @@ func coreDNS(c kubernetes.Cluster) []any {
 								WithItems(corev1ac.KeyToPath().WithKey("Corefile").WithPath("Corefile"))))))),
 		corev1ac.Service("kube-dns", metav1.NamespaceSystem).
 			WithLabels(serviceLabels).
-			// One address of the primary family, which every pod has, as kubeadm's DNS service
-			// gets: the kubelet hands pods one name server. It still answers A and AAAA queries.
+			// A single address of the primary family, which every pod has, as with kubeadm's DNS
+			// service. The kubelet gives pods one name server. It still answers A and AAAA queries.
 			WithSpec(corev1ac.ServiceSpec().
 				WithClusterIP(c.DNSIPs.Of(primary).String()).
 				WithIPFamilyPolicy(corev1.IPFamilyPolicySingleStack).

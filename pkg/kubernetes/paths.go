@@ -5,19 +5,19 @@ const (
 	// RunDir holds the files the preparation writes at boot: the kubelet's files, the control
 	// plane's certificates and static pods, and the credential provider's files.
 	RunDir = "/run/k8s"
-	// ClusterDir is the output k8s-cluster's directory, which holds ClusterFile and NodeFile.
+	// ClusterDir is the directory of the output k8s-cluster, with ClusterFile and NodeFile.
 	ClusterDir = "/run/chalkos/outputs/k8s-cluster"
-	// ClusterFile is the cluster the output k8s-cluster renders from the node's documents and
+	// ClusterFile has the cluster that the output k8s-cluster renders from the node's documents and
 	// image.
 	ClusterFile = ClusterDir + "/cluster.json"
-	// NodeFile is the node's Kubernetes settings the output k8s-cluster renders beside it.
+	// NodeFile has the node's Kubernetes settings, also rendered by the output k8s-cluster.
 	NodeFile = ClusterDir + "/node.json"
 	// PKIDir holds the control plane's certificates, which its static pods mount.
 	PKIDir = RunDir + "/pki"
-	// CredentialProviderDir holds the kubelet's image credential provider's files. The Nix module
-	// names the same directory.
+	// CredentialProviderDir holds the files of the kubelet's image credential provider. The Nix
+	// module must use the same directory.
 	CredentialProviderDir = RunDir + "/credential-provider"
-	// ImageFile is the image's flavor facts, which name its Kubernetes release and CNI.
+	// ImageFile has the image's flavor facts, including its Kubernetes release and CNI.
 	ImageFile = "/etc/chalkos/flavor-facts.json"
 	// EtcdDataDir is etcd's data directory on VAR.
 	EtcdDataDir = "/var/lib/etcd"

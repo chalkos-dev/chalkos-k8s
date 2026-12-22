@@ -1,12 +1,10 @@
-# What nix build links: the images the cluster files point at and the installer, the signed copies
-# chalkbuild sign writes beside them, and the container images chalkbuild copy writes, all below
-# images/.
+# Outputs of nix build: the installer and the images the cluster files use. Signed copies from
+# chalkbuild sign and container images from chalkbuild copy are below images/ too.
 result*
 images/
-# What the guide's commands write and must stay out of git: the WireGuard private keys, the
-# admin kubeconfig, the clusters' secrets in plain text and the files chalkctl rotate and chalkctl
-# secrets sync leave beside them, and the run lock and record every command that changes nodes
-# keeps in runs/.
+# Files the guide's commands write that must stay out of git: the WireGuard private keys, the admin
+# kubeconfig, the clusters' secrets in plain text, and what chalkctl rotate and chalkctl secrets
+# sync write beside them. runs/ has the run lock and the records of commands that change nodes.
 *.key
 kubeconfig
 edge.json
@@ -18,8 +16,8 @@ lab.json.lock
 edge.pub.json.prev
 lab.pub.json.prev
 runs/
-# The admin client file the air-gapped lab pushes to the cluster registry with, and the lists of
-# the container images it copies.
+# The admin client file for pushing to the cluster registry in the air-gapped lab, and the lists of
+# the container images to copy.
 admin.json
 refs.txt
 controller-refs.txt

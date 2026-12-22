@@ -1,6 +1,6 @@
-# The node's registries on images that run Kubernetes: containerd's mirrors, from the Mirror and
-# Registry documents and, with the cluster registry, its ClusterRegistry and the node's static
-# addresses, and the kubelet's registry credentials, from the Registry documents.
+# Registry settings of the node. containerd's mirrors come from the Mirror and Registry documents
+# and, for the cluster registry, from its ClusterRegistry and the node's static addresses. The
+# kubelet's registry credentials come from the Registry documents.
 {
   chalkos-k8s,
   chalkosLib,
@@ -16,13 +16,15 @@ let
 in
 {
   config = {
-    # chalkos-k8s renders each registry's hosts.toml from the Mirror and Registry documents, so
-    # containerd also reaches a registry over plain HTTP when its Registry allows it. It swaps the
-    # files in for /run/containerd/certs.d in one rename, so containerd never reads a mix of two
-    # configs nor finds none; a document it cannot read leaves them as they were. With the cluster
-    # registry, its endpoints come first, the one the node serves first of them, by the node's
-    # static addresses; containerd verifies them by the cluster CAs in /run/chalkos/node and
-    # presents the node's certificate, which chalkd grants the unit and renews by restarting it.
+    # Writes a hosts.toml for each registry in the Mirror and Registry documents. containerd can
+    # then also reach a registry over plain HTTP if its Registry allows it. The files replace
+    # /run/containerd/certs.d in one rename, so containerd never sees a mix of two configs or none
+    # at all. If a document cannot be read, the old files stay.
+    #
+    # The endpoints of the cluster registry come first, starting with the one this node serves
+    # itself, which is found by the node's static addresses. containerd verifies them with the
+    # cluster CAs in /run/chalkos/node and presents the node's certificate. chalkd grants that to
+    # the unit and restarts it on renewal.
     systemd.services.k8s-registry-mirrors = {
       description = "Write containerd's registry hosts from the config";
       chalkos.kinds = [
@@ -36,8 +38,8 @@ in
       wantedBy = [ "containerd.service" ];
       before = [ "containerd.service" ];
       after = [ "chalkos-config.service" ];
-      # It reads the documents and writes below /run/containerd alone, which needs no capability:
-      # the swap renames certs.d within it.
+      # It only reads documents and writes below /run/containerd, where the rename also happens, so
+      # it needs no capability.
       serviceConfig = chalkosLib.sandbox.hardened // {
         ReadWritePaths = [ "/run/containerd" ];
         Type = "oneshot";
@@ -46,17 +48,17 @@ in
       };
     };
 
-    # The kubelet's credential provider, which is chalkos-k8s, and the node's registry credentials,
-    # from the Registry documents and the passwords chalkd grants the unit. It keeps the
-    # credentials in a directory readable by root alone.
+    # Writes the config of the kubelet's credential provider, which is chalkos-k8s, and the node's
+    # registry credentials. They come from the Registry documents and the passwords chalkd grants
+    # the unit. Only root can read the credentials' directory.
     systemd.services.k8s-registry-credentials = {
       description = "Write the kubelet's registry credentials from the config";
       chalkos.kinds = [ "Registry" ];
       wantedBy = [ "multi-user.target" ];
       before = [ "kubelet.service" ];
       after = [ "chalkos-config.service" ];
-      # It reads the documents and its credentials and writes below /run/chalkos alone, which needs
-      # no capability.
+      # It only reads the documents and its credentials and writes to /run/k8s, so it needs no
+      # capability.
       serviceConfig = chalkosLib.sandbox.hardened // {
         ReadWritePaths = [ "/run/k8s" ];
         Type = "oneshot";
@@ -67,9 +69,9 @@ in
 
     chalkos.secrets.grantTo."k8s-registry-mirrors.service" = lib.mkIf clusterRegistry [ "node" ];
 
-    # The registry mirrors read the Mirror and Registry documents when they start, and the
-    # ClusterRegistry and the Network documents, which give the node's static addresses; no
-    # password reaches hosts.toml, so a changed Secret alone restarts nothing.
+    # The unit reads its documents only when it starts. These are Mirror and Registry and, for the
+    # cluster registry, ClusterRegistry and the Network documents with the node's static addresses.
+    # hosts.toml contains no password, so a changed Secret alone does not restart it.
     chalkos.effects.registry-mirrors = {
       when = lib.concatStringsSep " || " (
         [
@@ -85,9 +87,9 @@ in
       );
       restart = [ "k8s-registry-mirrors.service" ];
     };
-    # The kubelet reads its credential provider's config when it starts and caches answers, so a
-    # Registry change, or a change of a password it references, writes the files again and starts
-    # the kubelet again, which empties the cache; its pods keep running.
+    # The kubelet reads its credential provider's config when it starts and caches the answers.
+    # After a change of a Registry or of a password it references, write the files again and restart
+    # the kubelet to empty the cache. Its pods keep running.
     chalkos.effects.registry-credentials = {
       kinds = [ "Registry" ];
       restart = [

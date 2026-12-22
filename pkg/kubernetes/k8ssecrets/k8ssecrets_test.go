@@ -13,8 +13,8 @@ import (
 
 var now = time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)
 
-// The view of a generated cluster holds four distinct CAs, the service account key and the
-// encryption key, which it validates; writing it back changes nothing.
+// The view of a generated cluster is valid and has four distinct CAs, the service account key and
+// the encryption key. Writing it back changes nothing.
 func TestOf(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
 	k, err := k8ssecrets.Of(s)
@@ -42,8 +42,8 @@ func TestOf(t *testing.T) {
 	}
 }
 
-// A view read during the accept phase of a rotation accepts the next value; written back and read
-// again, it accepts it once.
+// A view read during the accept phase of a rotation accepts the next value. After writing it back
+// and reading it again, the value is still accepted only once.
 func TestSetKubernetesAcceptPhase(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
 	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "encryptionKey"}, k8ssecretstest.KubernetesDeclarations(), now); err != nil {
@@ -69,7 +69,7 @@ func TestSetKubernetesAcceptPhase(t *testing.T) {
 	}
 }
 
-// A cluster without the materials has no view.
+// Reading a cluster without the materials fails.
 func TestOfWithoutMaterials(t *testing.T) {
 	s, err := clustersecrets.Generate("edge", "k8s", now)
 	if err != nil {
@@ -80,8 +80,8 @@ func TestOfWithoutMaterials(t *testing.T) {
 	}
 }
 
-// Validate refuses a CA that is no CA, a short encryption key, a bad service account key and a CA
-// used twice, without printing a key.
+// Validate refuses a certificate that is not a CA, a short encryption key, a bad service account
+// key and a CA used twice. Its errors never print a key.
 func TestValidateRefuses(t *testing.T) {
 	leaf, err := pki.SelfSigned("leaf", now)
 	if err != nil {

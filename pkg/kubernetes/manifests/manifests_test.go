@@ -28,7 +28,7 @@ func testCluster() kubernetes.Cluster {
 
 var testNode = kubetest.Node("cp1", "10.0.0.11")
 
-// testFiles stands for the certificates: their content only feeds the hashes.
+// testFiles returns stand-ins for the certificates. Only the hashes depend on their content.
 func testFiles() map[string][]byte {
 	files := map[string][]byte{}
 	for _, name := range []string{
@@ -44,8 +44,8 @@ func testFiles() map[string][]byte {
 	return files
 }
 
-// familySetups are the clusters of each setup of address families by the name of their golden
-// files' directory, with the node's addresses, the primary family's first.
+// familySetups returns a cluster for each combination of address families, by the name of its
+// golden files' directory. The node's addresses start with the primary family's.
 func familySetups() map[string]struct {
 	c kubernetes.Cluster
 	n kubernetes.Node
@@ -99,7 +99,7 @@ func decode(t *testing.T, data []byte) corev1.Pod {
 	return p
 }
 
-// A member joining an existing cluster starts with the cluster's members.
+// A member that joins an existing cluster starts with that cluster's members.
 func TestEtcdJoiningExistingCluster(t *testing.T) {
 	initial := "cp1=https://10.0.0.11:2380,cp2=https://10.0.0.12:2380"
 	n := kubetest.Node("cp2", "10.0.0.12")
@@ -132,8 +132,8 @@ func TestExtraArgsOverride(t *testing.T) {
 	}
 }
 
-// The API server caps every service-account token at the cluster's lifetime and extends none past
-// it.
+// The API server caps every service-account token at the cluster's maximum lifetime and does not
+// extend any past it.
 func TestAPIServerCapsTokens(t *testing.T) {
 	c := testCluster()
 	c.ServiceAccount.MaxTokenExpirationSeconds = 86400
@@ -147,7 +147,7 @@ func TestAPIServerCapsTokens(t *testing.T) {
 	}
 }
 
-// commandFlags returns a pod's flags by name; a flag given twice fails the test.
+// commandFlags returns a pod's flags by name. A duplicate flag fails the test.
 func commandFlags(t *testing.T, data []byte) map[string]string {
 	t.Helper()
 	flags := map[string]string{}
@@ -181,8 +181,8 @@ func TestCertificatesHashFollowsMountedFiles(t *testing.T) {
 		}
 		changed[name] = a != b
 	}
-	// etcd mounts its own certificates, the API server and the controller-manager the whole
-	// directory, the scheduler only its kubeconfig.
+	// etcd mounts only its own certificates and the scheduler only its kubeconfig. The API server
+	// and the controller-manager mount the whole directory.
 	want := map[string]bool{"etcd.json": true, "kube-apiserver.json": true, "kube-controller-manager.json": true, "kube-scheduler.json": false}
 	for name, w := range want {
 		if changed[name] != w {
@@ -197,8 +197,9 @@ func TestStaticPodsNeedNodeIP(t *testing.T) {
 	}
 }
 
-// TestCertificatesHashFollowsBundles checks that a bundle that changes alone, as when a CA is
-// accepted or no longer is, changes the hash of the pods that trust it, so they restart on it.
+// TestCertificatesHashFollowsBundles checks that a change of only a bundle, as when a CA is newly
+// accepted or no longer accepted, changes the hash of the pods that trust it. They then restart
+// with the new bundle.
 func TestCertificatesHashFollowsBundles(t *testing.T) {
 	before, err := StaticPods(testCluster(), testNode, kubernetes.PKIDir, testFiles(), "")
 	if err != nil {
@@ -225,7 +226,8 @@ func TestCertificatesHashFollowsBundles(t *testing.T) {
 	}
 }
 
-// The API server's enable-admission-plugins adds to chalkos's plugins, in either spelling.
+// Extra plugins in the API server's enable-admission-plugins are added to chalkos's, in either
+// spelling of the flag.
 func TestExtraAdmissionPluginsKeepNodeRestriction(t *testing.T) {
 	for _, name := range []string{"enable-admission-plugins", "enable_admission_plugins"} {
 		c := testCluster()
@@ -240,7 +242,8 @@ func TestExtraAdmissionPluginsKeepNodeRestriction(t *testing.T) {
 	}
 }
 
-// kubernetes.APIServerFlags, which extra flags must not override, are the flags chalkos sets.
+// kubernetes.APIServerFlags, which extra flags must not override, must match the flags chalkos
+// sets.
 func TestAPIServerFlagsAreChalkos(t *testing.T) {
 	c := testCluster()
 	c.ExtraArgs = nil

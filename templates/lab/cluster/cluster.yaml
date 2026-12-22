@@ -4,13 +4,16 @@ apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}
 spec:
-  # The API server at the Endpoint api of endpoints.yaml.
+  # The API server is at the Endpoint api of endpoints.yaml.
   endpoint: {endpointRef: {name: api, port: apiserver}}
-  # The images of the cluster's components, which containerd pulls as written. The tags of the API
-  # server, the controller-manager, the scheduler and kube-proxy follow the kubelet of the nodes'
-  # image, the newest Kubernetes release chalkos-k8s pins; the image's checker holds them to
-  # Kubernetes's version skew policy. The digests pin what containerd pulls. Read the digest of
-  # another reference with `crane digest <ref>` or
+  # The images of the cluster's components, which containerd pulls as written. The digests pin what
+  # it pulls.
+  #
+  # The API server, the controller-manager, the scheduler and kube-proxy have the version of the
+  # kubelet in the nodes' image, the newest Kubernetes release that chalkos-k8s pins. The image's
+  # checker refuses versions that break Kubernetes's version skew policy.
+  #
+  # Read the digest of another reference with `crane digest <ref>` or
   # `skopeo inspect --format '{{.Digest}}' docker://<ref>`.
   images:
     apiServer: registry.k8s.io/kube-apiserver:v1.37.3@sha256:1a00343a748fe98faed757d719c4836465dfc63c96a6d3d07f2fc20397971773
@@ -22,8 +25,8 @@ spec:
     pause: registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4
     flannel: ghcr.io/flannel-io/flannel:v0.28.9@sha256:708a2c9c1cfbfe529d1dbb249cb7113af117f3ed26b5e3e4c8ee015e10555204
 ---
-# flannel takes its VXLAN, which carries the pods' traffic between the nodes unauthenticated, only
-# from the lab network.
+# flannel accepts VXLAN packets only from the lab network. VXLAN carries the pods' traffic between
+# the nodes without authentication.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Flannel
 metadata: {name: default}

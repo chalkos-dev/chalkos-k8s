@@ -19,19 +19,19 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 )
 
-// FieldManager owns the fields chalkd applies.
+// FieldManager is the field manager that owns the fields chalkd applies.
 const FieldManager = "chalkd"
 
 // Applier applies objects with server-side apply.
 type Applier struct {
 	dynamic dynamic.Interface
 	mapper  meta.ResettableRESTMapper
-	// NoMatchRetry is how long Apply waits for the API server to serve a kind it does not know
-	// yet, such as a custom resource whose definition was applied just before. Zero tries once.
+	// NoMatchRetry is how long Apply waits for the API server to serve a kind it does not know yet,
+	// such as a custom resource whose definition was just applied. Zero means a single attempt.
 	NoMatchRetry time.Duration
 }
 
-// NewApplier returns an applier for the cluster the configuration reaches.
+// NewApplier returns an applier for the cluster that cfg connects to.
 func NewApplier(cfg *rest.Config) (*Applier, error) {
 	dc, err := discovery.NewDiscoveryClientForConfig(cfg)
 	if err != nil {
@@ -48,9 +48,8 @@ func NewApplier(cfg *rest.Config) (*Applier, error) {
 	}, nil
 }
 
-// Apply applies the objects in order, taking over fields others manage, so the image's
-// manifests always win. Objects without a namespace go to default when their kind is
-// namespaced.
+// Apply applies the objects in order. It takes over fields that others manage, so the image's
+// manifests always win. Objects of a namespaced kind without a namespace go to default.
 func (a *Applier) Apply(ctx context.Context, objects []map[string]any) error {
 	for i, raw := range objects {
 		obj := &unstructured.Unstructured{Object: raw}
@@ -78,8 +77,8 @@ func (a *Applier) Apply(ctx context.Context, objects []map[string]any) error {
 	return nil
 }
 
-// mapping finds the resource of the object's kind, asking the API server again while it does
-// not know the kind.
+// mapping finds the resource of the object's kind. While the API server does not know the kind, it
+// asks again.
 func (a *Applier) mapping(ctx context.Context, obj *unstructured.Unstructured) (*meta.RESTMapping, error) {
 	gvk := obj.GroupVersionKind()
 	var mapping *meta.RESTMapping

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// EtcdState lists the members with their health and the one that leads; MoveLeader moves the
-// leadership away from the member named, and leaves another's where it is.
+// EtcdState lists the members with their health and the leader. MoveLeader moves the leadership
+// away from the given member, and does nothing if another one leads.
 func TestEtcdStateAndMoveLeader(t *testing.T) {
 	t.Parallel()
 	s, _, _ := memberNode(t, "cp2")

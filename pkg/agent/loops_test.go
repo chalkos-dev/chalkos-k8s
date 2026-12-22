@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// TestLoopGroupStop ends the group's context, waits for the loops that end and gives up on those
-// that do not once the timeout, one for all of them, passed.
+// TestLoopGroupStop checks that Stop ends the group's context and waits for its loops. It gives up
+// on the ones that do not end after one timeout for all of them.
 func TestLoopGroupStop(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		g := newLoopGroup()
@@ -37,7 +37,7 @@ func TestLoopGroupStop(t *testing.T) {
 	})
 }
 
-// A context that ends before the timeout ends Stop's wait, as the restart action's does.
+// Stop also stops waiting when its context ends before the timeout, as in the restart action.
 func TestLoopGroupStopEndsWithItsContext(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		g := newLoopGroup()
@@ -54,11 +54,11 @@ func TestLoopGroupStopEndsWithItsContext(t *testing.T) {
 	})
 }
 
-// A join of loops that stopped leaves the join of the loops started since alone as it ends.
+// A join from stopped loops that ends late does not affect the join of the loops started since.
 func TestLeftoverJoinLeavesTheNextGeneration(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
-	// The join ends at once: the node is bootstrapped.
+	// The node is bootstrapped, so the join ends at once.
 	write(t, k.state.BootstrappedMarker(), "")
 	k.mu.Lock()
 	old := k.loops()

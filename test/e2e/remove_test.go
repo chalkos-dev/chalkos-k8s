@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/revoked"
 )
 
-// renewals renews the node certificates of cp1 and w1 with chalkctl node renew: each node's
-// chalkd serves a new certificate afterwards, and the cluster stays healthy, its Nodes Ready.
+// renewals renews the node certificates of cp1 and w1 with chalkctl node renew. Afterwards each
+// node's chalkd serves a new certificate, and the cluster's Nodes are Ready.
 func (c *kubernetesCluster) renewals(t *testing.T) {
 	ctx := t.Context()
 	for _, name := range []string{"cp1", "w1"} {
@@ -38,8 +38,8 @@ func (c *kubernetesCluster) renewals(t *testing.T) {
 	c.status(t)
 }
 
-// chalkdSerial is the serial number of the certificate the node's chalkd serves, as the host
-// reaches it at its forwarded port.
+// chalkdSerial returns the serial number of the certificate that the node's chalkd serves at its
+// forwarded port.
 func (c *kubernetesCluster) chalkdSerial(t *testing.T, name string) string {
 	t.Helper()
 	cert := labtest.ClientCertificate(t, pki.RoleReader)
@@ -51,9 +51,8 @@ func (c *kubernetesCluster) chalkdSerial(t *testing.T, name string) string {
 	return conn.ConnectionState().PeerCertificates[0].SerialNumber.String()
 }
 
-// remove removes w1 with chalkctl node remove: the remove phase drains it through cp1, and its
-// name is retired, which the revoke phase gives the cluster's admission policy and the deletion of
-// its Node.
+// remove removes w1 with chalkctl node remove. The remove phase drains it through cp1. Its name is
+// then retired: the revoke phase adds it to the cluster's admission policy and deletes its Node.
 func (c *kubernetesCluster) remove(t *testing.T) {
 	out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "remove", "w1")
 	if err != nil {
@@ -66,8 +65,9 @@ func (c *kubernetesCluster) remove(t *testing.T) {
 	}
 }
 
-// revoke checks that the retired w1 stays out of the cluster: the admission policy names it, its
-// kubelet, which still runs, cannot register its Node again, and cp1's status lists the name.
+// revoke checks that the retired w1 stays out of the cluster. The admission policy contains its
+// name, its kubelet, which still runs, cannot register its Node again, and cp1's status lists the
+// name.
 func (c *kubernetesCluster) revoke(t *testing.T) {
 	ctx := t.Context()
 	p, err := c.cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(ctx, revoked.Name, metav1.GetOptions{})
@@ -77,7 +77,7 @@ func (c *kubernetesCluster) revoke(t *testing.T) {
 	if got := p.Spec.Variables[0].Expression; got != `["w1"]` {
 		t.Errorf("the admission policy names %s, want w1", got)
 	}
-	// The kubelet tries to register its Node every few seconds; it stays refused.
+	// The kubelet tries to register its Node every few seconds and must stay refused.
 	wait, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	for wait.Err() == nil {

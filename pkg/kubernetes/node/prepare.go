@@ -1,6 +1,7 @@
-// Package node prepares a node's Kubernetes files at boot: the node's address, the kubelet's
-// credentials, kubeconfig and flags from the node's materials and identity, and on control-plane
-// nodes the control plane's certificates and, once bootstrapped, its static pods.
+// Package node prepares a node's Kubernetes files at boot. It picks the node's address and writes
+// the kubelet's credentials, kubeconfig and flags from the node's materials and identity. On
+// control-plane nodes it also writes the control plane's certificates and, once bootstrapped, its
+// static pods.
 package node
 
 import (
@@ -15,15 +16,15 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// inputs are what the node's Kubernetes files are made from.
+// inputs are what the node's Kubernetes files are generated from.
 type inputs struct {
 	secrets kpki.Secrets
 	cluster kubernetes.Cluster
-	// node is the node's identity, with the addresses the preparation picked once they are known.
+	// node is the node's identity. It includes the addresses once the preparation picked them.
 	node kubernetes.Node
 }
 
-// load reads the node's materials, its cluster file and its identity, and checks they belong
+// load reads the node's materials, its cluster file and its identity, and checks that they belong
 // together.
 func (s State) load() (inputs, error) {
 	secrets, err := s.ReadSecrets()
@@ -65,11 +66,14 @@ func (in inputs) check() error {
 	return nil
 }
 
-// Prepare picks the node's address, writes the kubelet's files and, on a control plane, its
-// certificates and, once bootstrapped, its static pods, then lets the firewall, if any, accept
-// VXLAN to the address. Without materials or an address, or on any failure, the node keeps none of
-// them, so its kubelet does not start and no VXLAN is accepted; PrepareError says why. The node is
-// marked prepared last.
+// Prepare prepares the node's Kubernetes files in this order:
+//   - It picks the node's address and writes the kubelet's files.
+//   - On a control plane it writes the certificates and, once bootstrapped, the static pods.
+//   - It lets the firewall, if any, accept VXLAN to the address.
+//   - It marks the node as prepared.
+//
+// Without materials or an address, or on any other failure, the node keeps none of these files. Its
+// kubelet then does not start and no VXLAN is accepted. PrepareError says why.
 func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error {
 	// chalkd renews the control plane's certificates only between preparations.
 	unlock, err := s.lockPKI(true)
@@ -91,8 +95,9 @@ func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error
 			return nil
 		}
 	}
-	// The kubelet must not start with what an earlier attempt wrote, nor the control plane with
-	// certificates naming the address picked then, nor VXLAN reach that address.
+	// Remove everything from an earlier attempt. Otherwise the kubelet could start with old files,
+	// the control plane could use certificates for the old address, and VXLAN could still reach
+	// that address.
 	for _, path := range []string{s.KubeletDir(), s.Manifests(), s.PKI, s.OldPKI(), s.PKI + ".new", s.NodeIP(), s.VXLAN()} {
 		if rerr := os.RemoveAll(path); rerr != nil {
 			log.Print(rerr)
@@ -103,7 +108,7 @@ func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error
 			log.Print(ferr)
 		}
 	}
-	// chalkd reports the reason in the node's status. Errors never hold key material.
+	// chalkd reports the reason in the node's status. The errors never contain key material.
 	if werr := atomicfile.WriteFile(s.PrepareError(), []byte(err.Error()+"\n"), 0o644); werr != nil {
 		log.Print(werr)
 	}
@@ -111,7 +116,7 @@ func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error
 }
 
 func (s State) prepare(now time.Time, resolve Resolver) error {
-	// An address picked before must not outlive an attempt that fails.
+	// If this attempt fails, the previously picked address must be gone.
 	for _, f := range []string{s.NodeIP(), s.VXLAN()} {
 		if err := removeIfExists(f); err != nil {
 			return err
@@ -150,14 +155,14 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 	if err := s.writeKubeletFiles(in, *kubeletCert, now); err != nil {
 		return err
 	}
-	// Written once the certificates naming it are, which Bootstrap relies on.
+	// Write the addresses after the certificates that include them. Bootstrap relies on this order.
 	if err := atomicfile.WriteFile(s.NodeIP(), nodeIPFile(in.node.IPs), 0o644); err != nil {
 		return err
 	}
 	if err := atomicfile.WriteFile(s.VXLAN(), vxlanAccept(picked, in.cluster.VXLANSources()).Marshal(), 0o644); err != nil {
 		return err
 	}
-	// The kubelet starts once its kubeconfig exists, so it is written last.
+	// Write the kubeconfig last, because the kubelet starts once it exists.
 	kubeconfig, err := kpki.Kubeconfig{
 		Name:       "chalkos",
 		Server:     in.cluster.Endpoint,
@@ -176,14 +181,16 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 	if err := os.MkdirAll(s.Manifests(), 0o755); err != nil {
 		return err
 	}
-	// A leave that was interrupted keeps the bootstrapped marker, but the node's member is gone.
+	// An interrupted leave may have kept the bootstrapped marker although the node's member is
+	// gone.
 	if renders, err := s.rendersStaticPods(); err != nil || !renders {
 		return err
 	}
 	if err := s.CheckEtcdData(); err != nil {
 		return err
 	}
-	// The addresses and certificates are read back as the static pods see them.
+	// Read the addresses and certificates back, so that the static pods are rendered from what is
+	// on disk.
 	if in.node.IPs, err = s.ReadNodeIPs(); err != nil {
 		return fmt.Errorf("the node's addresses: %w", err)
 	}

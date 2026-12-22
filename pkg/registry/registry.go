@@ -1,13 +1,21 @@
 // Package registry is the cluster registry of chalkos-k8s: distribution's registry handlers with
-// their filesystem storage, served over TLS with the node certificate. A certificate of the cluster
-// CA reads, a node's or a client file's of any role; one of the admin role writes and deletes, and
-// collects garbage, which runs on request alone: nothing deletes an image on its own. A certificate
-// the node's revocation list or retired names refuse does neither, as chalkd refuses it. The
-// registry reads the node's trust from the files chalkd keeps current at each request, so it
-// follows a rotation of the cluster CA or a revocation without a restart. A certificate of a
-// reader CA, another cluster's CA the ClusterRegistry names, a node's or a client's of any role,
-// reads and does nothing else; the node's lists do not apply to it. A Unix socket on the node
-// serves reads without a certificate, to whoever its file mode lets connect.
+// their filesystem storage, served over TLS with the node certificate.
+//
+// Certificates decide what a client may do:
+//   - A certificate of the cluster CA may read. It can be a node's or a client file's of any role.
+//   - One of the admin role may also write, delete and collect garbage.
+//   - A certificate that the node's revocation list or retired names refuse may do nothing, as in
+//     chalkd.
+//   - A certificate of a reader CA, another cluster's CA in the ClusterRegistry document, may only
+//     read. The node's lists do not apply to it.
+//
+// The registry reads the node's trust at each request, from the files that chalkd keeps current. A
+// rotation of the cluster CA or a revocation therefore needs no restart.
+//
+// Images are only deleted on request, and garbage is only collected on request.
+//
+// A Unix socket on the node serves reads, deletions by digest and garbage collection without a
+// certificate. Its file mode decides who can connect.
 package registry
 
 import (
@@ -37,7 +45,7 @@ import (
 	"github.com/distribution/distribution/v3/registry/storage"
 	storagedriver "github.com/distribution/distribution/v3/registry/storage/driver"
 	"github.com/distribution/distribution/v3/registry/storage/driver/factory"
-	// The filesystem driver alone, which registers itself with the factory.
+	// Registers the filesystem driver, the only storage driver in use.
 	_ "github.com/distribution/distribution/v3/registry/storage/driver/filesystem"
 	"github.com/sirupsen/logrus"
 
@@ -47,43 +55,45 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
 )
 
-// GCPath is where an admin's POST, or one over the socket, collects garbage.
+// GCPath is the path that starts a garbage collection, with a POST by an admin or over the socket.
 const GCPath = clusterregistry.GCPath
 
-// WriteIdle is how long a write's body may send nothing before the registry ends the request, so
-// that a stalled upload does not keep a collection waiting.
+// WriteIdle is how long a write may send no data before the registry ends it, so that a stalled
+// upload does not block a collection.
 const WriteIdle = 5 * time.Minute
 
 // GCResult is the answer to a collection.
 type GCResult = clusterregistry.GCResult
 
-// ErrCollecting is a collection asked for while another runs.
+// ErrCollecting means that another collection is already running.
 var ErrCollecting = errors.New("the registry is collecting garbage already")
 
-// Config is where the registry keeps its images and finds the node's certificate and trust.
+// Config says where the registry stores its images and finds the node's certificate and trust.
 type Config struct {
 	// Storage is the directory of the images.
 	Storage string
-	// Credentials holds the node's key and certificate, as a unit granted the pseudo-material
-	// node gets them in $CREDENTIALS_DIRECTORY. The registry reads them once, at New: a renewal
-	// gives the node a new key, and chalkd restarts the unit with it.
+	// Credentials is the directory with the node's key and certificate, usually
+	// $CREDENTIALS_DIRECTORY of a unit that is granted the pseudo-material node. New reads them
+	// once. A renewal creates a new key, and chalkd then restarts the unit.
 	Credentials string
-	// Trust holds the node's public trust, nodetrust.Dir on a node: the cluster CAs client
-	// certificates verify against, and the revocation list and retired names that refuse
-	// certificates by name as chalkd does. The registry reads it at every request.
+	// Trust is the directory with the node's public trust, nodetrust.Dir on a node. It has the
+	// cluster CAs that client certificates are verified against, and the revocation list and
+	// retired names, which refuse certificates by name as in chalkd. The registry reads it at every
+	// request.
 	Trust string
-	// ReaderCAs is a PEM bundle of other clusters' CAs whose certificates may read; empty for none.
+	// ReaderCAs is a PEM bundle of other clusters' CAs whose certificates may read. It may be
+	// empty.
 	ReaderCAs string
 }
 
-// Server is the registry, an http.Handler served with TLSConfig.
+// Server is the registry. It is an http.Handler and must be served with TLSConfig.
 type Server struct {
 	app       http.Handler
 	driver    storagedriver.StorageDriver
 	namespace distribution.Namespace
 	storage   string
-	// Every write holds writes for reading and a collection for writing; a write that finds it
-	// held or wanted is refused rather than waiting for the collection.
+	// Writes take the read lock and a collection takes the write lock. A write that cannot get the
+	// lock at once is refused and does not wait for the collection.
 	writes     sync.RWMutex
 	collecting atomic.Bool
 	cert       tls.Certificate
@@ -93,15 +103,16 @@ type Server struct {
 	readers *x509.CertPool
 }
 
-// New is the registry of c. Deletion is on, so explicit deletes work. No blob descriptor cache
-// is configured, so a blob a collection removed is uploaded again rather than found in a cache.
+// New returns the registry for c. Deletion is enabled, so that explicit deletes work. There is no
+// blob descriptor cache, because it could still list a blob that a collection has removed, and the
+// blob would then not be uploaded again.
 func New(ctx context.Context, c Config) (*Server, error) {
 	cert, err := nodetrust.Credential(c.Credentials)
 	if err != nil {
 		return nil, err
 	}
-	// The node's trust is read again at each request; one it cannot read now fails the start,
-	// rather than every request after it.
+	// The trust is read at each request. Read it once here, so that unreadable trust fails the
+	// start and not every request.
 	if _, err := nodetrust.Load(c.Trust); err != nil {
 		return nil, err
 	}
@@ -115,21 +126,22 @@ func New(ctx context.Context, c Config) (*Server, error) {
 		Storage: configuration.Storage{
 			"filesystem": configuration.Parameters{"rootdirectory": c.Storage},
 			"delete":     configuration.Parameters{"enabled": true},
-			// Removes uploads begun more than a week ago and never finished, once a day, as
-			// distribution does by default; never an image.
+			// Once a day, remove uploads that started more than a week ago and never finished. This
+			// is distribution's default and never removes an image.
 			"maintenance": configuration.Parameters{"uploadpurging": map[any]any{
 				"enabled": true, "age": "168h", "interval": "24h", "dryrun": false,
 			}},
 		},
 	}
-	// Signs the state of uploads in progress, which one process alone serves.
+	// Signs the state of uploads in progress. A random secret is enough, because one process serves
+	// them all.
 	cfg.HTTP.Secret = rand.Text()
-	// The limits distribution's config parser defaults to, which a config built in Go lacks: a
-	// catalog of at most 0 entries refuses every client that asks for a page size.
+	// Distribution's config parser sets these defaults, but a config built in Go does not get them.
+	// With 0 entries, the catalog refuses every client that asks for a page size.
 	cfg.Catalog.MaxEntries = 1000
 	cfg.Tags.MaxTags = 1000
 	app := handlers.NewApp(ctx, cfg)
-	// The collection's own view of the storage, which the app keeps to itself.
+	// The app does not expose its storage driver, so the collection needs its own.
 	driver, err := factory.Create(ctx, "filesystem", map[string]any{"rootdirectory": c.Storage})
 	if err != nil {
 		return nil, err
@@ -141,10 +153,10 @@ func New(ctx context.Context, c Config) (*Server, error) {
 	return &Server{app: app, driver: driver, namespace: namespace, storage: c.Storage, cert: *cert, trust: c.Trust, readers: readers}, nil
 }
 
-// TLSConfig serves the node certificate over HTTP/2 or HTTP/1.1 and asks a client for its
-// certificate, which each request verifies against the node's trust of that moment. A client
-// without one completes the handshake, and ServeHTTP refuses its requests with an answer that
-// says why.
+// TLSConfig returns the config to serve the node certificate over HTTP/2 or HTTP/1.1. It asks
+// clients for a certificate, but each request verifies it against the node's trust at that time. A
+// client without a certificate completes the handshake, so that ServeHTTP can refuse its requests
+// with an explanation.
 func (s *Server) TLSConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion:   tls.VersionTLS13,
@@ -180,27 +192,31 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.app.ServeHTTP(w, r)
 }
 
-// read is whether r only reads: a GET or a HEAD.
+// read reports whether r only reads: a GET or a HEAD.
 func read(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
 }
 
-// serveRead serves a read. containerd sends a host's Registry credentials to its mirror
-// endpoints, which mean nothing here.
+// serveRead serves a read. It ignores Basic credentials: containerd sends a host's Registry
+// credentials to its mirror endpoints too, but they mean nothing here.
 func (s *Server) serveRead(w http.ResponseWriter, r *http.Request) {
 	r.Header.Del("Authorization")
 	s.app.ServeHTTP(w, r)
 }
 
-// client refuses a request, which does what, without a certificate of the cluster CA that grants
-// need: pki.RoleReader takes a node's or a client's of any role, pki.RoleAdmin a client's of the
-// admin role alone. It verifies the certificate at the time of the request, against the node's
-// trust as chalkd keeps it then, as chalkd does: a verification at the handshake would last as long
-// as the client keeps the connection. On a failure the connection closes, so the client's next one
-// takes a new handshake. pki.ClientRole makes a certificate of the node issuer a node's, whatever
-// its Organization, so no node writes. A certificate the lists refuse, a revoked or retired node's
-// or client's, does nothing. A read whose certificate does not verify against the cluster CAs is
-// verified against the reader CAs, which the lists do not cover; a write never is.
+// client refuses a request unless its certificate of the cluster CA grants the role need. what
+// describes the request. pki.RoleReader accepts any node or client certificate; pki.RoleAdmin
+// accepts only a client certificate of the admin role. pki.ClientRole treats every certificate of
+// the node issuer as a node's, whatever its Organization, so no node can write.
+//
+// It verifies the certificate at each request, against the node's current trust and in the same way
+// as chalkd. A verification at the handshake would stay valid for as long as the client keeps the
+// connection. On a failure the connection is closed, so that the client starts with a new
+// handshake.
+//
+// Revoked and retired nodes and clients are always refused. A read whose certificate does not
+// verify against the cluster CAs is checked against the reader CAs, to which the lists do not
+// apply. A write never is.
 func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, need pki.Role) (int, error) {
 	needs := what + " the registry needs a client certificate of the admin role"
 	if need == pki.RoleReader {
@@ -238,10 +254,10 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 	return 0, nil
 }
 
-// Local serves a Unix socket on the node without a certificate: the socket's file mode decides
-// who connects. It serves reads, the deletion of a manifest by its digest and a collection, as
-// the cluster registry's operations ask for them through their hooks, and refuses uploads, which
-// go over TLS with a client certificate of the admin role.
+// Local returns the handler for a Unix socket on the node. It asks for no certificate, because the
+// socket's file mode decides who can connect. The hooks of the cluster registry's operations use
+// it, so it serves reads, deletions of a manifest by its digest, and collections. It refuses
+// uploads, which need TLS and a client certificate of the admin role.
 func (s *Server) Local() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -262,11 +278,11 @@ func (s *Server) Local() http.Handler {
 	})
 }
 
-// manifestByDigest is the path of a manifest named by its digest.
+// manifestByDigest matches the path of a manifest with a digest.
 var manifestByDigest = regexp.MustCompile(`^/v2/.+/manifests/sha256:[0-9a-f]{64}$`)
 
-// idleBody ends a write whose client sends nothing for WriteIdle, which releases the collection
-// that waits for it.
+// idleBody ends a write if its client sends nothing for WriteIdle, so that a waiting collection can
+// start.
 type idleBody struct {
 	io.ReadCloser
 	rc *http.ResponseController
@@ -289,13 +305,13 @@ func (s *Server) serveCollect(w http.ResponseWriter, r *http.Request) {
 	s.collect(w, r)
 }
 
-// collect answers a request for a collection with the bytes it freed.
+// collect runs a collection for a request and answers with the bytes it freed.
 func (s *Server) collect(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "collect garbage with POST")
 		return
 	}
-	// A collection runs to its end once begun, also when the client goes away.
+	// Finish the collection even if the client disconnects.
 	freed, err := s.Collect(context.WithoutCancel(r.Context()))
 	switch {
 	case errors.Is(err, ErrCollecting):
@@ -308,12 +324,15 @@ func (s *Server) collect(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// Collect removes the blobs no manifest references and returns the bytes it freed. It keeps
-// untagged manifests. It waits for the writes in flight, each of which ends after WriteIdle
-// without data, refuses new ones while it runs, and leaves reads alone. Writes between requests
-// are not held: a push whose blobs were uploaded before it and whose manifest comes after it
-// fails on the missing blobs and is pushed again, and an upload begun before it and finished
-// after it leaves a blob that the next collection frees unless a manifest references it.
+// Collect removes the blobs that no manifest references and returns the bytes it freed. It keeps
+// untagged manifests. It first waits for running writes, which end after WriteIdle without data.
+// New writes are refused while it runs; reads continue.
+//
+// It does not know about pushes that are between two requests:
+//   - If a push has uploaded blobs but not its manifest, the manifest fails on the missing blobs
+//     and the image has to be pushed again.
+//   - An upload that began before the collection and finishes after it leaves a blob. The next
+//     collection frees it unless a manifest references it.
 func (s *Server) Collect(ctx context.Context) (int64, error) {
 	if !s.collecting.CompareAndSwap(false, true) {
 		return 0, ErrCollecting
@@ -321,8 +340,7 @@ func (s *Server) Collect(ctx context.Context) (int64, error) {
 	defer s.collecting.Store(false)
 	s.writes.Lock()
 	defer s.writes.Unlock()
-	// MarkAndSweep fails on a storage without the directories of repositories and blobs, which the
-	// first push makes.
+	// MarkAndSweep fails if these directories do not exist. The first push would create them.
 	for _, dir := range []string{"repositories", "blobs"} {
 		if err := os.MkdirAll(filepath.Join(s.storage, "docker/registry/v2", dir), 0o700); err != nil {
 			return 0, err
@@ -342,8 +360,8 @@ func (s *Server) Collect(ctx context.Context) (int64, error) {
 	return before - after, nil
 }
 
-// usage is the size of the regular files below dir, apart from uploads in progress, which the
-// upload purger may remove while a collection runs.
+// usage returns the size of the regular files below dir. It skips uploads in progress, because the
+// upload purger may remove them while a collection runs.
 func usage(dir string) (int64, error) {
 	var n int64
 	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
@@ -364,24 +382,22 @@ func usage(dir string) (int64, error) {
 	return n, err
 }
 
-// writeError answers as the distribution spec's errors do.
+// writeError writes an error in the format of the distribution spec.
 func writeError(w http.ResponseWriter, status int, code, message string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(map[string]any{"errors": []map[string]string{{"code": code, "message": message}}})
 }
 
-// QuietLogs has the process's logrus logger, which distribution's handlers log through, write
-// warnings and errors alone, and of a request only that the registry failed it: anyone can make
-// requests the registry refuses, a pull of an image it lacks is one, and containerd's mirror
-// lookups make them all the time.
+// QuietLogs limits the process's logrus logger, which distribution's handlers use, to warnings and
+// errors. A request is only logged if the registry itself failed. Anyone can make requests that are
+// refused, and containerd's mirror lookups ask for missing images all the time.
 func QuietLogs() {
 	logrus.SetLevel(logrus.WarnLevel)
 	logrus.SetFormatter(quiet{logrus.StandardLogger().Formatter})
 }
 
-// quiet drops the lines of a request, which carry its ID, unless they report a status of 500 or
-// above.
+// quiet drops the lines of requests, which have a request ID, unless their status is 500 or above.
 type quiet struct{ logrus.Formatter }
 
 func (q quiet) Format(e *logrus.Entry) ([]byte, error) {
@@ -393,8 +409,8 @@ func (q quiet) Format(e *logrus.Entry) ([]byte, error) {
 	return q.Formatter.Format(e)
 }
 
-// ErrorLog is the http.Server's error log, written to w without the failed TLS handshakes, which
-// anyone who connects can cause.
+// ErrorLog returns a logger for the http.Server that writes to w but drops failed TLS handshakes,
+// which anyone who connects can cause.
 func ErrorLog(w io.Writer) *log.Logger {
 	return log.New(handshakes{w}, "", 0)
 }

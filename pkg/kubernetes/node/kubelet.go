@@ -24,9 +24,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// writeKubeletFiles installs the kubelet's client certificate cert and writes the cluster's CA,
-// the kubelet's flags and its configuration. The kubeconfig, which starts the kubelet, is not
-// among them.
+// writeKubeletFiles installs the kubelet's client certificate cert and writes the cluster's CA, the
+// kubelet's flags and its configuration. It does not write the kubeconfig, because that file starts
+// the kubelet.
 func (s State) writeKubeletFiles(in inputs, cert pki.CertKey, now time.Time) error {
 	if err := s.installKubeletClient(in.secrets.CA, cert, in.node.Name, now); err != nil {
 		return err
@@ -50,7 +50,7 @@ func (s State) writeKubeletFiles(in inputs, cert pki.CertKey, now time.Time) err
 	return nil
 }
 
-// kubeletConfiguration is the kubelet's configuration file, its fields in key order.
+// kubeletConfiguration is the kubelet's configuration file, with its fields in key order.
 type kubeletConfiguration struct {
 	APIVersion     string `json:"apiVersion"`
 	Authentication struct {
@@ -67,11 +67,11 @@ type kubeletConfiguration struct {
 	ClusterDNS               []string `json:"clusterDNS"`
 	ClusterDomain            string   `json:"clusterDomain"`
 	ContainerRuntimeEndpoint string   `json:"containerRuntimeEndpoint"`
-	// EvictionHard is set on the container platform alone.
+	// EvictionHard is set only on the container platform.
 	EvictionHard map[string]string `json:"evictionHard,omitempty"`
-	// FailSwapOn is set on the container platform alone.
+	// FailSwapOn is set only on the container platform.
 	FailSwapOn *bool `json:"failSwapOn,omitempty"`
-	// ImageGCHighThresholdPercent is set on the container platform alone.
+	// ImageGCHighThresholdPercent is set only on the container platform.
 	ImageGCHighThresholdPercent *int   `json:"imageGCHighThresholdPercent,omitempty"`
 	Kind                        string `json:"kind"`
 	ProtectKernelDefaults       bool   `json:"protectKernelDefaults"`
@@ -87,26 +87,26 @@ type enabled struct {
 	Enabled bool `json:"enabled"`
 }
 
-// kubeletConfig is the kubelet's configuration for the cluster.
+// kubeletConfig returns the kubelet's configuration for the cluster.
 func kubeletConfig(p Paths, c kubernetes.Cluster) kubeletConfiguration {
 	config := kubeletConfiguration{
 		APIVersion:    "kubelet.config.k8s.io/v1beta1",
 		Kind:          "KubeletConfiguration",
 		ReadOnlyPort:  0,
 		TLSMinVersion: "VersionTLS12",
-		// The kubelet refuses to start unless the kernel tunables hold its values, rather than
-		// changing them itself.
+		// The kubelet does not change kernel tunables itself, but refuses to start if they do not
+		// have the values it needs.
 		ProtectKernelDefaults:    true,
 		CgroupDriver:             "systemd",
 		ClusterDNS:               []string{c.DNSIPs.Of(c.Primary()).String()},
 		ClusterDomain:            c.Domain,
 		ContainerRuntimeEndpoint: "unix:///run/containerd/containerd.sock",
-		// The client certificate from chalkos is renewed by the kubelet; the serving certificate
-		// is requested from the cluster and approved by chalkd on the control plane.
+		// The kubelet renews the client certificate it got from chalkos. It requests the serving
+		// certificate from the cluster, and chalkd on the control plane approves it.
 		RotateCertificates: true,
 		ServerTLSBootstrap: true,
 		StaticPodPath:      p.Manifests(),
-		// The stub resolver at 127.0.0.53 is unreachable from pods.
+		// Pods cannot reach the stub resolver at 127.0.0.53.
 		ResolvConf: "/run/systemd/resolve/resolv.conf",
 	}
 	config.Authentication.Anonymous.Enabled = false
@@ -114,11 +114,12 @@ func kubeletConfig(p Paths, c kubernetes.Cluster) kubeletConfiguration {
 	config.Authentication.X509.ClientCAFile = p.KubeletCA()
 	config.Authorization.Mode = "Webhook"
 	if c.Container {
-		// A container node runs on its host's kernel and disk, as kind's nodes do: the host's
-		// swap is the host's business, and the host's disk fills with more than the node's
-		// files, so the kubelet neither evicts pods nor collects images by the disk's usage. The
-		// kernel's tunables stay protected: the container cannot write them, so the kubelet
-		// checks them on the host and names the value it needs.
+		// A container node runs on its host's kernel and disk, like the nodes of kind. Swap is up
+		// to the host. Other files fill the host's disk too, so the kubelet must not evict pods or
+		// collect images based on disk usage.
+		//
+		// ProtectKernelDefaults stays set. The container cannot write the kernel's tunables, so the
+		// kubelet checks them and reports the value it needs.
 		config.FailSwapOn = new(false)
 		config.EvictionHard = map[string]string{"imagefs.available": "0%", "nodefs.available": "0%", "nodefs.inodesFree": "0%"}
 		config.ImageGCHighThresholdPercent = new(100)
@@ -126,10 +127,10 @@ func kubeletConfig(p Paths, c kubernetes.Cluster) kubeletConfiguration {
 	return config
 }
 
-// kubeletFlags are the kubelet's node-specific flags, its name, addresses, provider ID, labels and
-// taints, followed by the cluster's extra kubelet flags in name order. Coming last, the extra
-// flags override chalkos's, except the protected ones, which Cluster.Validate refuses.
-// Control-plane nodes are tainted unless the cluster allows workloads on them.
+// kubeletFlags returns the kubelet's node-specific flags (its name, addresses, provider ID, labels
+// and taints), followed by the cluster's extra kubelet flags sorted by name. The extra flags come
+// last and override chalkos's. Cluster.Validate refuses the protected ones. Control-plane nodes are
+// tainted unless the cluster allows workloads on them.
 func kubeletFlags(c kubernetes.Cluster, n kubernetes.Node) []string {
 	flags := []string{"--hostname-override=" + n.Name}
 	if len(n.IPs) > 0 {
@@ -163,8 +164,8 @@ func kubeletFlags(c kubernetes.Cluster, n kubernetes.Node) []string {
 	return flags
 }
 
-// installKubeletClient puts the certificate into the kubelet's certificate store unless the
-// store holds one the kubelet renewed itself that is trusted and expires later.
+// installKubeletClient puts the certificate into the kubelet's certificate store. It keeps the
+// stored certificate if the kubelet renewed it itself, it is trusted and it expires later.
 func (s State) installKubeletClient(ca pki.CertKey, ck pki.CertKey, node string, now time.Time) error {
 	cert, _, err := ck.Parse()
 	if err != nil {
@@ -179,12 +180,13 @@ func (s State) installKubeletClient(ca pki.CertKey, ck pki.CertKey, node string,
 	if err := os.MkdirAll(s.KubeletPKI, 0o700); err != nil {
 		return err
 	}
-	// One file, replaced atomically; the kubelet writes renewed certificates next to it.
+	// A single file that is replaced atomically. The kubelet writes renewed certificates next to
+	// it.
 	name := "kubelet-client-chalkos.pem"
 	if err := atomicfile.WriteFile(filepath.Join(s.KubeletPKI, name), []byte(ck.Certificate+ck.Key), 0o600); err != nil {
 		return err
 	}
-	// The kubelet's store follows the link and refuses to replace a file that is not one.
+	// The kubelet's store follows this link, and refuses to replace a file that is not a link.
 	tmp := s.KubeletClient() + ".chalkos"
 	os.Remove(tmp)
 	if err := os.Symlink(name, tmp); err != nil {
@@ -194,15 +196,15 @@ func (s State) installKubeletClient(ca pki.CertKey, ck pki.CertKey, node string,
 }
 
 // checkRenewedClient returns nil if the kubelet's current client certificate in path should be
-// kept: it was issued by ca for node with its own key, is valid now and expires after want.
+// kept. It must be issued by ca for node, have its own key, be valid now and expire after want.
 // Errors never include the file's contents.
 func checkRenewedClient(path string, ca pki.CertKey, want *x509.Certificate, node string, now time.Time) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	// The kubelet stores the certificate and its key in one file; X509KeyPair also checks that
-	// the key belongs to the certificate, whatever encoding the key has.
+	// The kubelet stores the certificate and its key in one file. X509KeyPair also checks that the
+	// key belongs to the certificate, in any key encoding.
 	pair, err := tls.X509KeyPair(data, data)
 	if err != nil {
 		return fmt.Errorf("not a certificate with its key: %w", err)

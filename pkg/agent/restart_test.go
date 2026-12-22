@@ -19,7 +19,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// restartTTL is how long etcd's restart reservation lasts still.
+// restartTTL returns how much longer etcd's restart reservation lasts.
 func restartTTL(t *testing.T, cli *etcd.Client) time.Duration {
 	t.Helper()
 	r, err := cli.Reservation(context.Background(), etcdRestartKey)
@@ -29,9 +29,9 @@ func restartTTL(t *testing.T, cli *etcd.Client) time.Duration {
 	return r.TTL
 }
 
-// A reboot of a control plane reserves the restart of its etcd member for long enough to drain
-// and boot it: a renewal, or the reboot of another control plane, waits meanwhile, and the
-// rollout's etcd hooks count its member as down.
+// Rebooting a control plane reserves the restart of its etcd member for long enough to drain and
+// boot it. Meanwhile renewals and reboots of other control planes wait, and the rollout's etcd
+// hooks count the member as down.
 func TestReserveRestartForReboot(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -44,12 +44,12 @@ func TestReserveRestartForReboot(t *testing.T) {
 	if got := restartReserved(t, cli); got != "cp2" {
 		t.Fatalf("restart reserved by %q, want cp2", got)
 	}
-	// Longer than a drain and a boot; bounded, so a node that never comes back blocks no one for
-	// good.
+	// The reservation must outlast a drain and a boot. It must also end, so that a node that never
+	// comes back does not block the others for good.
 	if ttl := restartTTL(t, cli); ttl <= MaxDrainTimeout || ttl > rebootRestartTTL {
 		t.Errorf("the reservation lasts %v, want about %v", ttl, rebootRestartTTL)
 	}
-	// Asked again, as when the rollout's action retries, cp2 keeps it.
+	// cp2 keeps the reservation when asked again, as when the rollout's action retries.
 	if res, err := a.ReserveRestart(ctx, "cp2"); err != nil || !res.Reserved {
 		t.Errorf("reserve cp2's reboot again: %+v, %v", res, err)
 	}
@@ -73,8 +73,8 @@ func TestReserveRestartForReboot(t *testing.T) {
 	}
 }
 
-// The renewal of a control plane that holds the reservation for its reboot goes ahead and leaves
-// the reservation as long as it was: a renewal's shorter one never cuts a reboot's short.
+// A control plane that holds the reservation for its reboot can still renew its certificates. The
+// renewal's shorter reservation does not cut the reboot's short.
 func TestRenewalKeepsRebootReservation(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -89,8 +89,8 @@ func TestRenewalKeepsRebootReservation(t *testing.T) {
 	}
 }
 
-// A node released once its member is a healthy voter again frees the reservation for the next
-// step at once; a node that holds none, or a member still down, leaves it as it is.
+// Releasing a node whose member is a healthy voter again frees the reservation at once. It stays as
+// it is when the node does not hold it or its member is still down.
 func TestReleaseRestart(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -113,7 +113,7 @@ func TestReleaseRestart(t *testing.T) {
 	}
 }
 
-// While the rebooted node's member is not back, its reservation stays.
+// The reservation stays until the rebooted node's member is back.
 func TestReleaseRestartWaitsForMember(t *testing.T) {
 	t.Parallel()
 	s, cli, members := memberNode(t, "cp2", "cp3")
@@ -132,8 +132,8 @@ func TestReleaseRestartWaitsForMember(t *testing.T) {
 	}
 }
 
-// A node that never comes back holds the reservation until its lease expires; then the others go
-// on.
+// A node that never comes back holds the reservation until its lease expires. Then the others can
+// go on.
 func TestRestartReservationExpires(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -150,8 +150,8 @@ func TestRestartReservationExpires(t *testing.T) {
 	}
 }
 
-// Fewer than three voters lose the quorum with any member, and a node that is no etcd member takes
-// nothing of it down: neither reserves.
+// No reservation is made with fewer than three voters, where any member costs the quorum, or for a
+// node that is no etcd member and costs it nothing.
 func TestReserveRestartWithoutReservation(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2")
@@ -170,7 +170,7 @@ func TestReserveRestartWithoutReservation(t *testing.T) {
 	}
 }
 
-// servedCertificate is the certificate the node's etcd member serves.
+// servedCertificate returns the certificate that the node's etcd member serves.
 func servedCertificate(t *testing.T, s *testNode) *x509.Certificate {
 	t.Helper()
 	u, err := url.Parse(s.k.o.LocalEtcd)
@@ -185,9 +185,8 @@ func servedCertificate(t *testing.T, s *testNode) *x509.Certificate {
 	return conn.ConnectionState().PeerCertificates[0]
 }
 
-// restartedOnRenewal makes the node's etcd member serve the certificate the renewal wrote, as
-// once the kubelet started it again: the renewal's certificate becomes the one the test member
-// serves.
+// restartedOnRenewal simulates the restart of the node's etcd member after a renewal: the renewal's
+// certificate becomes the one the test member serves.
 func restartedOnRenewal(t *testing.T, s *testNode) {
 	t.Helper()
 	cert := servedCertificate(t, s)
@@ -199,7 +198,7 @@ func restartedOnRenewal(t *testing.T, s *testNode) {
 	s.k.renewal.cert = cert
 }
 
-// restartMarked is the holder of the mark of a renewal's restart.
+// restartMarked returns the holder of the mark of a renewal's restart.
 func restartMarked(t *testing.T, cli *etcd.Client) string {
 	t.Helper()
 	holder, err := cli.Reserved(context.Background(), etcdRestartMark)
@@ -209,9 +208,9 @@ func restartMarked(t *testing.T, cli *etcd.Client) string {
 	return holder
 }
 
-// A renewal hands its reservation to the watcher only once it wrote the certificates: a tick
-// between the reservation and the write, while the member still serves the certificate on disk
-// and is a healthy voter, leaves the reservation.
+// A renewal passes its reservation to the watcher only after it wrote the certificates. A tick
+// before that sees a healthy voter that serves the certificate on disk, and must not release the
+// reservation.
 func TestRenewalReleasesNothingBeforeItWrites(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -240,9 +239,9 @@ func TestRenewalReleasesNothingBeforeItWrites(t *testing.T) {
 	}
 }
 
-// A reboot's completion leaves the reservation while a renewal of the same node marked a restart
-// that may still be ahead, whether the renewal or the reboot reserved first, and releases it
-// once the renewal's watcher saw the member restarted on the renewed certificate.
+// Completing a reboot keeps the reservation while a renewal of the same node may still restart the
+// member, no matter which of the two reserved first. It is released once the renewal's watcher saw
+// the member serve the renewed certificate.
 func TestReleaseRestartWaitsForRenewal(t *testing.T) {
 	t.Parallel()
 	for _, rebootFirst := range []bool{false, true} {
@@ -279,8 +278,8 @@ func TestReleaseRestartWaitsForRenewal(t *testing.T) {
 	}
 }
 
-// A renewal releases its reservation once its member restarted on the renewed certificate and is
-// a healthy voter, before the lease ends.
+// A renewal releases its reservation before the lease ends, once its member restarted on the
+// renewed certificate and is a healthy voter.
 func TestRenewalReleasesReservation(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -288,7 +287,7 @@ func TestRenewalReleasesReservation(t *testing.T) {
 	if renewed, err := renewLeaves(t, s); err != nil || !renewed {
 		t.Fatalf("renewal: renewed %v, %v", renewed, err)
 	}
-	// etcd still serves the certificate before the renewal: it has not restarted yet.
+	// etcd has not restarted yet and still serves the previous certificate.
 	s.k.releaseRenewal(ctx)
 	if got := restartReserved(t, cli); got != "n1" {
 		t.Fatalf("restart reserved by %q before etcd restarted, want n1", got)
@@ -334,8 +333,8 @@ func TestRenewalKeepsReservationWhileUnhealthy(t *testing.T) {
 	}
 }
 
-// A reservation a reboot took in the node's name stays until etcd-restart-release, whether the
-// reboot took it after the renewal or before.
+// A reservation that a reboot took in the node's name stays until etcd-restart-release, no matter
+// whether the reboot took it before or after the renewal.
 func TestRenewalLeavesRebootReservation(t *testing.T) {
 	t.Parallel()
 	for _, rebootFirst := range []bool{false, true} {

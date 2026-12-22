@@ -67,7 +67,7 @@ virsh() {
   command virsh --connect qemu:///system "$@"
 }
 
-# node_mac N PORT prints the MAC of node N's port a or b, as nodes/nodeN.yaml names it.
+# node_mac N PORT prints the MAC of node N's port a or b. It must match nodes/nodeN.yaml.
 node_mac() {
   case "$2" in
     a) printf '02:00:00:00:1%s:01' "$1" ;;
@@ -75,7 +75,7 @@ node_mac() {
   esac
 }
 
-# check_host names what the host lacks: virsh, UEFI firmware (OVMF) or swtpm for the TPM.
+# check_host reports what is missing on the host: virsh, UEFI firmware (OVMF) or swtpm for the TPM.
 check_host() {
   local missing='' caps
   command -v virsh >/dev/null || fail 'virsh is missing: install libvirt and enable libvirtd.'
@@ -152,8 +152,8 @@ define_domain() {
     virsh vol-create-as --pool "$pool" "$disk" "$size" --format qcow2
   fi
 
-  # The NICs sit on PCIe root ports of their own, the disk on SATA with the serial the example's
-  # SystemDisk selects. With Secure Boot, the firmware enrols no keys and starts in setup mode.
+  # Each NIC has its own PCIe root port. The disk's serial is the one the example's SystemDisk
+  # selects. With Secure Boot, the firmware has no keys enrolled and starts in setup mode.
   virsh define --validate /dev/stdin <<XML
 <domain type='kvm'>
   <name>$name</name>
@@ -285,8 +285,8 @@ insert() {
   if virsh vol-info --pool "$pool" "$volume" >/dev/null 2>&1; then
     fail "$vm has a USB stick already: run ./vm.sh eject $vm first."
   fi
-  # The installer writes to the stick's EFI partition, so each VM gets a copy of its own and the
-  # Nix build output stays as built.
+  # The installer writes to the stick's EFI partition, so each VM gets its own copy. The Nix build
+  # output stays unchanged.
   bytes=$(stat -c '%s' -- "$raw")
   virsh vol-create-as --pool "$pool" "$volume" "$bytes" --format raw
   virsh vol-upload --pool "$pool" "$volume" "$raw"

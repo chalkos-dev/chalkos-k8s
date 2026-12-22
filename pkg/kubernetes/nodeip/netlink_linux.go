@@ -11,11 +11,12 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/netdump"
 )
 
-// SystemAddresses lists the addresses of the node's interfaces that are up. It leaves out
-// addresses the node cannot be reached at or should not be registered with (see usable).
-// net.Interfaces does not report these flags, so the addresses come from netlink, and so do the
-// kinds of the interfaces. If either dump is interrupted, read both again so that
-// the link indices used to match addresses come from the same attempt.
+// SystemAddresses lists the addresses of the node's interfaces that are up. It leaves out addresses
+// at which the node cannot be reached or with which it should not be registered (see usable).
+//
+// The addresses and the kinds of the interfaces come from netlink, because net.Interfaces does not
+// report these flags. If either dump is interrupted, both are read again, so that the link indices
+// that match them come from the same attempt.
 func SystemAddresses() ([]Address, error) {
 	return systemAddresses(netlink.LinkList, func() ([]netlink.Addr, error) {
 		return netlink.AddrList(nil, netlink.FAMILY_ALL)
@@ -43,10 +44,10 @@ func interfaceAddresses(links []netlink.Link, addrs []netlink.Addr) []Address {
 		if a.Flags&net.FlagUp == 0 {
 			continue
 		}
-		// The kind is the link's type as netlink names it, which is IFLA_INFO_KIND for most links;
-		// netlink derives some, such as the gre and vti kinds, from a tunnel's local address
-		// instead. A link without a kind, a physical one or the loopback, is a Device, and a tun is a
-		// Tuntap.
+		// The kind is the link's type in the netlink package. For most links this is
+		// IFLA_INFO_KIND, but the package derives some, such as the gre and vti kinds, from a
+		// tunnel's local address. A link without a kind, such as a physical one or the loopback, is
+		// a Device, and a tun is a Tuntap.
 		kind := l.Type()
 		switch l.(type) {
 		case *netlink.Device:
@@ -62,7 +63,8 @@ func interfaceAddresses(links []netlink.Link, addrs []netlink.Addr) []Address {
 		if !ok || a.IPNet == nil {
 			continue
 		}
-		// On point-to-point links the address is IFA_LOCAL, the node's, and Peer the other end's.
+		// On point-to-point links, IFA_LOCAL is the node's address and Peer is that of the other
+		// end.
 		ip, ok := netip.AddrFromSlice(a.IP)
 		if !ok || !usable(len(a.IP) == net.IPv6len, uint32(a.Flags)) {
 			continue
@@ -72,20 +74,20 @@ func interfaceAddresses(links []netlink.Link, addrs []netlink.Addr) []Address {
 	return found
 }
 
-// usable reports whether an address of the flags may be registered: not tentative, whose
-// duplicate address detection has not finished or failed, not deprecated, and, for IPv6, not a
-// temporary privacy address.
+// usable reports whether an address with the flags may be registered. A tentative address may not,
+// because its duplicate address detection has not finished or has failed. Deprecated addresses and
+// temporary IPv6 privacy addresses may not either.
 func usable(ipv6 bool, flags uint32) bool {
 	unusable := uint32(unix.IFA_F_TENTATIVE | unix.IFA_F_DADFAILED | unix.IFA_F_DEPRECATED)
-	// The same bit marks secondary IPv4 addresses, which are the node's own.
+	// For IPv4 the same bit marks secondary addresses, which are usable.
 	if ipv6 {
 		unusable |= unix.IFA_F_TEMPORARY
 	}
 	return flags&unusable == 0
 }
 
-// RouteSource returns the source address the kernel picks for a connection to dst: the preferred
-// source of the route it takes there, as ip route get prints it.
+// RouteSource returns the source address the kernel picks for a connection to dst. It is the
+// preferred source of the route to dst, as printed by ip route get.
 func RouteSource(dst netip.Addr) (netip.Addr, error) {
 	routes, err := netlink.RouteGet(dst.AsSlice())
 	if err != nil {

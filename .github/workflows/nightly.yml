@@ -1,8 +1,8 @@
-# Runs nix flake check, govulncheck, the container test and every exported VM and end-to-end
-# check on main each night. Each VM and end-to-end check gets its own job.
-# A failing check opens or updates the issue labelled ci-failure. vulnix scans the release
-# images' packages for CVEs and opens an issue labelled security for a high-score match.
-# Forks do not run it.
+# Runs CI on main every night, including all VM and end-to-end checks. A failure opens or updates
+# the issue labelled ci-failure.
+#
+# It also scans the packages of the release images for CVEs with vulnix. A match with a high score
+# opens an issue labelled security.
 name: nightly
 
 on:
@@ -26,14 +26,15 @@ jobs:
       issues: write
       pull-requests: read
 
-  # vulnix matches the packages of each release image's NixOS system, its runtime closure, against
-  # the National Vulnerability Database's CVEs, which it downloads, every night. It reports what it
-  # finds in the run's summary and as the artifact vulnix, one JSON file per image, and fails only
-  # when it cannot scan; the job vulnix-issue opens an issue for a high-score match. The images'
-  # packages come from chalkos's nixpkgs, so a CVE in them is fixed by an update of chalkos. The
-  # matches judged not to apply, each with its reason, are those of chalkos's
-  # .github/vulnix-whitelist.toml, read from the chalkos release the flake pins, and of
-  # .github/vulnix-whitelist.toml here, which holds the matches of this repository's own packages.
+  # Compares the packages in each release image with the CVEs of the National Vulnerability
+  # Database. The findings go to the run's summary and to the artifact vulnix, one JSON file per
+  # image. The job fails only when the scan itself fails.
+  #
+  # The packages come from chalkos's nixpkgs, so the fix for a CVE is usually an update of chalkos.
+  # Matches that do not apply are listed with a reason in two whitelists:
+  #
+  # - chalkos's .github/vulnix-whitelist.toml, read from the pinned chalkos release,
+  # - .github/vulnix-whitelist.toml here, for the packages chalkos-k8s adds.
   vulnix:
     if: github.repository == 'chalkos-dev/chalkos-k8s'
     runs-on: ubuntu-latest
@@ -46,7 +47,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The images' systems come from the cache that CI's runs on main fill.
+      # CI's runs on main have already built these systems, so they come from the cache.
       - uses: ./.github/actions/nix
         with:
           read-only: "true"
@@ -57,8 +58,7 @@ jobs:
             nix build --print-build-logs -o "systems/$name" \
               ".#releaseImages.x86_64-linux.\"$name\".nixos.config.system.build.toplevel"
           done
-      # vulnix exits with 2 when it finds a CVE the whitelists do not hold, and with 1 when it
-      # fails.
+      # vulnix exits with 2 when it finds a CVE that is not whitelisted, and with 1 when it fails.
       - name: Scan the systems
         run: |
           chalkos=$(nix flake archive --json | jq -r .inputs.chalkos.path)
@@ -100,11 +100,11 @@ jobs:
           name: vulnix
           path: reports
 
-  # Opens the issue labelled security that lists the vulnix matches with a CVSS v3 score of 7 or
-  # more, or comments on the open one when the scan finds a match it does not list. A run with no
-  # new match leaves the issue as it is, and the job never closes it: closing it acknowledges the
-  # matches it lists, and the next new match opens another. It runs apart from the scan so that
-  # issues: write stays away from the Nix action.
+  # Opens the issue labelled security with all matches that have a CVSS v3 score of 7 or more, or
+  # comments on the open issue when there are new ones. Closing the issue acknowledges the matches
+  # it lists. The next new match then opens another issue.
+  #
+  # It is a separate job so that the Nix action does not run with issues: write.
   vulnix-issue:
     needs: vulnix
     runs-on: ubuntu-latest
@@ -126,7 +126,7 @@ jobs:
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           title="vulnix matches high-score CVEs in the release images"
-          # The newest issue of that title, open or closed, holds the matches already reported.
+          # The newest issue with this title, open or closed, lists the matches already reported.
           issues=$(gh issue list --label security --state all --limit 100 --json number,title,state)
           number=$(jq -r --arg title "$title" 'map(select(.title == $title)) | .[0].number // empty' <<<"$issues")
           state=$(jq -r --arg title "$title" 'map(select(.title == $title)) | .[0].state // empty' <<<"$issues")
@@ -140,9 +140,9 @@ jobs:
           if [ ! -s new.md ]; then
             echo "No new match with a CVSS v3 score of 7 or more."
           elif [ "$state" = OPEN ]; then
-            # The comment goes first: until the body lists the new matches, the next run finds them
-            # new again, so a comment that fails is posted by that run. A body edit that fails after
-            # the comment makes the next run post the comment a second time, which is acceptable.
+            # Comment before editing the body. If the comment fails, the matches are still missing
+            # from the body, so the next run reports them again. If the edit fails, the next run
+            # repeats the comment, which is acceptable.
             {
               echo "The nightly run $RUN found matches the issue did not list:"
               echo
@@ -155,9 +155,9 @@ jobs:
             gh issue create --title "$title" --label security --body-file body.md
           fi
 
-  # Opens or updates the issue labelled ci-failure when the scan or its issue fails, which
-  # vulnix-issue cannot report: it skips when the scan fails. It runs apart from both so that
-  # issues: write stays away from the Nix action.
+  # Opens or updates the issue labelled ci-failure when one of the two vulnix jobs fails.
+  # vulnix-issue cannot do this itself, because it is skipped when the scan fails. It is a separate
+  # job so that the Nix action does not run with issues: write.
   vulnix-report:
     needs: [vulnix, vulnix-issue]
     if: failure()

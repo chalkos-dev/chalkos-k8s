@@ -1,17 +1,17 @@
-// certs writes, for the VM check registry, the files of a node that serves the cluster registry
-// at 127.0.0.1 and of its clients, from a new cluster CA:
+// Command certs writes files for the VM check registry, from a new cluster CA. They belong to a
+// node that serves the cluster registry at 127.0.0.1, and to its clients. The client directories
+// have the layout of skopeo's --cert-dir: client.cert, client.key and ca.crt.
 //
-//   - credentials/: the node's certificate and key, as chalkd grants them to k8s-registry;
+//   - credentials/: the node's certificate and key, as chalkd provides them to k8s-registry.
 //
-//   - trust/: the node's trust, as chalkd keeps it in /run/chalkos/node;
+//   - trust/: the node's trust, as chalkd keeps it in /run/chalkos/node.
 //
-//   - admin/ and reader/: a client file's certificate and key of the role, with the cluster CA, as
-//     skopeo's --cert-dir takes them: client.cert, client.key and ca.crt;
+//   - admin/ and reader/: a client certificate and key of the role, with the cluster CA.
 //
-//   - anonymous/: the cluster CA alone, ca.crt;
+//   - anonymous/: only the cluster CA, ca.crt.
 //
-//   - other/: a node certificate and key of a second cluster's CA, with the first cluster CA, which
-//     verifies the registry, as skopeo's --cert-dir takes them;
+//   - other/: a node certificate and key of a second cluster's CA. Its ca.crt is the first
+//     cluster's CA, which verifies the registry.
 //
 //   - reader-cas.pem: the second cluster's CA, as the registry's reader CAs.
 //

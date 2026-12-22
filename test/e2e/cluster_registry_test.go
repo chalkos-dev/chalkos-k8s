@@ -23,9 +23,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 )
 
-// The cluster registry's port on cp1, which the lab file forwards; the host the cluster registry
-// mirrors, which resolves nowhere and has no Mirror, so its images come from the cluster registry
-// alone; and the image the test pushes there.
+// The cluster registry of the test:
+//   - clusterRegistryPort is the cluster registry's port on cp1, which the lab file forwards.
+//   - clusterRegistryHost is the host the cluster registry mirrors. It does not resolve and has no
+//     Mirror, so its images can only come from the cluster registry.
+//   - clusterRegistryImage is the image the test pushes there.
 const (
 	clusterRegistryPort  = 5000
 	clusterRegistryHost  = "cluster-registry.chalkos.test"
@@ -33,13 +35,14 @@ const (
 	clusterRegistryImage = clusterRegistryRepo + ":1.37.0"
 )
 
-// freedRE is the line of registry-gc on cp1, which freed bytes.
+// freedRE matches the line of registry-gc for cp1 if it freed anything.
 var freedRE = regexp.MustCompile(`(?m)^cp1: freed [1-9][0-9]* bytes$`)
 
-// registry pushes busybox to the cluster registry cp1 serves, through its forwarded port and
-// with an admin's client file, as an operator pushes with skopeo; lists it with registry-list and
-// cp1's diagnostic; runs it in a pod on w1, whose containerd pulls it from cp1; and deletes it
-// with registry-delete and frees its blobs with registry-gc.
+// registry uses the cluster registry on cp1 the way an operator does:
+//   - It pushes busybox through the forwarded port with an admin's client file, as with skopeo.
+//   - It finds the image with registry-list and in cp1's diagnostic.
+//   - It runs the image in a pod on w1, whose containerd pulls it from cp1.
+//   - It deletes the image with registry-delete and frees its blobs with registry-gc.
 func (c *kubernetesCluster) registry(t *testing.T) {
 	ctx := t.Context()
 	digest := c.pushToClusterRegistry(t)
@@ -87,10 +90,10 @@ func (c *kubernetesCluster) registry(t *testing.T) {
 	}
 }
 
-// pushToClusterRegistry pushes the busybox layout CHALKLAB_K8S_IMAGES lists to cp1's cluster
+// pushToClusterRegistry pushes the busybox layout from CHALKLAB_K8S_IMAGES to cp1's cluster
 // registry as clusterRegistryImage, with the certificate of a new admin client, and returns its
-// digest. It verifies cp1's node certificate by the client's cluster CA, for the endpoint
-// 192.168.100.11, which it reaches through the forwarded port.
+// digest. The connection goes through the forwarded port, but cp1's node certificate is verified
+// for the endpoint 192.168.100.11, with the client's cluster CA.
 func (c *kubernetesCluster) pushToClusterRegistry(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "certs")
@@ -135,7 +138,7 @@ func (c *kubernetesCluster) pushToClusterRegistry(t *testing.T) string {
 	return d.String()
 }
 
-// busyboxLayout is the OCI image layout of busybox that CHALKLAB_K8S_IMAGES lists.
+// busyboxLayout returns the OCI layout of busybox listed in CHALKLAB_K8S_IMAGES.
 func busyboxLayout(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("CHALKLAB_K8S_IMAGES"))

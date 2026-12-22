@@ -20,40 +20,40 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 )
 
-// clusterLab is the metadata.name of cluster-lab.yaml, by which chalklab keys the lab's state
+// clusterLab is the metadata.name of cluster-lab.yaml, which chalklab uses to name the lab's state
 // directory.
 const clusterLab = "k8s-cluster"
 
-// clusterName is the Cluster of cluster.yaml, whose secrets file CHALKLAB_SECRETS is: the fixtures
-// name it secrets.json.
+// clusterName is the Cluster of cluster.yaml. Its secrets file is a copy of CHALKLAB_SECRETS,
+// secrets.json in the fixtures.
 const clusterName = "lab"
 
-// registryGuest is where the nodes reach the test's registry: chalklab forwards it to the host.
+// registryGuest is the address where the nodes reach the test's registry. chalklab forwards it to
+// the host.
 const registryGuest = "10.0.2.100:5000"
 
 // apiServerPort is the API server's port on cp1, which the lab file forwards to the host.
 const apiServerPort = 6443
 
-// busybox is the workload's image, which the test's registry serves through the Mirror of
-// docker.io.
+// busybox is the workload's image. The test's registry serves it through the Mirror of docker.io.
 const busybox = "docker.io/library/busybox:1.37.0@sha256:66a6306db78bf2dbf3487f293aa8d6990d8e506fdffab9cc43fe422becf886e4"
 
 // kubernetesCluster is the lab of TestKubernetesCluster.
 type kubernetesCluster struct {
 	*labtest.Lab
-	// file is the lab's cluster files, which name cp1 and w1 at their forwarded ports.
+	// file is the lab's cluster file, in which cp1 and w1 have their forwarded ports as addresses.
 	file string
-	// apiPort is the host's port forwarded to cp1's API server, and registryPort the one
-	// forwarded to the cluster registry cp1 serves.
+	// apiPort and registryPort are the host's ports that are forwarded to cp1's API server and
+	// cluster registry.
 	apiPort, registryPort int
-	// cs is a cluster-admin client of the cluster, once bring-up made one, and cfg its config.
+	// cs is a cluster-admin client of the cluster and cfg its config. bringUp sets them.
 	cs  kubernetes.Interface
 	cfg *rest.Config
 }
 
-// TestKubernetesCluster brings a cluster of cp1 and w1 up, as startCluster does, and runs the
-// phases below in order; a failed phase stops the rest. The reboots run in TestKubernetesReboot,
-// which keeps each test within its budget.
+// TestKubernetesCluster brings up a cluster of cp1 and w1 with startCluster and runs the phases
+// below in order. A failed phase stops the test. The reboots are in TestKubernetesReboot, so that
+// each test stays within its time limit.
 func TestKubernetesCluster(t *testing.T) {
 	c := startCluster(t)
 	for _, phase := range []struct {
@@ -67,8 +67,8 @@ func TestKubernetesCluster(t *testing.T) {
 	}
 }
 
-// TestKubernetesReboot brings a cluster of cp1 and w1 up, as startCluster does, and reboots w1,
-// then cp1, through the descriptor's phases.
+// TestKubernetesReboot brings up a cluster of cp1 and w1 with startCluster and reboots w1, then
+// cp1, through the descriptor's phases.
 func TestKubernetesReboot(t *testing.T) {
 	c := startCluster(t)
 	for _, phase := range []struct {
@@ -83,7 +83,8 @@ func TestKubernetesReboot(t *testing.T) {
 
 // startCluster boots cp1, a control plane of 2048 MiB, and w1, a worker of 1024 MiB, through
 // chalklab, which installs them without materials. The nodes pull every container image from a
-// registry the test serves, which chalklab forwards to 10.0.2.100:5000 on their user-mode NICs.
+// registry the test serves. They reach it at 10.0.2.100:5000 on their user-mode NICs, which
+// chalklab forwards to the host.
 func startCluster(t *testing.T) *kubernetesCluster {
 	t.Helper()
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
@@ -109,11 +110,13 @@ func startCluster(t *testing.T) *kubernetesCluster {
 	return c
 }
 
-// writableSecrets copies src, a secrets file of the cluster of file, which is read-only in the
-// store, to name in the copy of the fixtures, the file the Cluster names in spec.secrets.file, in
-// place of the link labtest.Setup made there. It generates the materials the images of the cluster
-// declare into the copy, which chalkctl install requires and the bring-up delivers, and returns
-// the copy's path. chalkctl records the cluster's ID there.
+// writableSecrets copies the secrets file src to name in the copy of the fixtures and returns the
+// copy's path. The Cluster in file has name in spec.secrets.file, where labtest.Setup made a link
+// to the read-only file in the store. chalkctl needs a writable file, because it records the
+// cluster's ID there.
+//
+// It also adds the materials that the cluster's images declare. chalkctl install requires them and
+// the bring-up delivers them.
 func writableSecrets(t *testing.T, file, cluster, src, name string) string {
 	t.Helper()
 	data, err := os.ReadFile(src)
@@ -133,17 +136,17 @@ func writableSecrets(t *testing.T, file, cluster, src, name string) string {
 	return path
 }
 
-// labSecrets copies CHALKLAB_SECRETS, the secrets file of the cluster lab of file, with
-// writableSecrets to secrets.json, which the fixtures' Cluster lab names, and points
-// CHALKLAB_SECRETS at the copy, with which labtest runs chalkctl.
+// labSecrets makes a writable copy of CHALKLAB_SECRETS, the secrets file of the cluster lab in
+// file, and points CHALKLAB_SECRETS at it. The copy is secrets.json, as in the fixtures' Cluster
+// lab. labtest runs chalkctl with it.
 func labSecrets(t *testing.T, file string) {
 	t.Helper()
 	t.Setenv("CHALKLAB_SECRETS", writableSecrets(t, file, clusterName, os.Getenv("CHALKLAB_SECRETS"), labtest.FixtureSecretsFile))
 }
 
-// bringUp brings the cluster up with chalkctl config apply: cp1 gets its materials and
-// bootstraps, then w1 joins once its Node is Ready. Both nodes are then Ready, and the secrets
-// file records the cluster's etcd ID.
+// bringUp brings the cluster up with chalkctl config apply. cp1 gets its materials and bootstraps,
+// and w1 joins once cp1's Node is Ready. Afterwards both Nodes are Ready and the secrets file has
+// the cluster's etcd ID.
 func (c *kubernetesCluster) bringUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
 	defer cancel()
@@ -168,9 +171,9 @@ func (c *kubernetesCluster) bringUp(t *testing.T) {
 	}
 }
 
-// adminClient is a cluster-admin client of the API server at its forwarded port, from the
-// kubeconfig the operation kubeconfig writes to path, or writes again. The kubeconfig names the
-// API server's endpoint, which the host reaches only through the forwarded port.
+// adminClient returns a cluster-admin client of the API server at its forwarded port. The operation
+// kubeconfig writes its kubeconfig to path and overwrites an older one. The kubeconfig contains the
+// API server's endpoint, which the host can only reach through the forwarded port.
 func (c *kubernetesCluster) adminClient(t *testing.T, path string) kubernetes.Interface {
 	t.Helper()
 	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path, "--overwrite")
@@ -189,7 +192,8 @@ func (c *kubernetesCluster) adminClient(t *testing.T, path string) kubernetes.In
 		t.Errorf("the kubeconfig's server is %s, want %s", cfg.Host, want)
 	}
 	cfg.Host = fmt.Sprintf("https://127.0.0.1:%d", c.apiPort)
-	// The API server's certificate names kubernetes, not the host's forwarded address.
+	// The API server's certificate is valid for kubernetes, but not for the host's forwarded
+	// address.
 	cfg.ServerName = "kubernetes"
 	cfg.Timeout = 30 * time.Second
 	cs, err := kubernetes.NewForConfig(cfg)
@@ -200,8 +204,8 @@ func (c *kubernetesCluster) adminClient(t *testing.T, path string) kubernetes.In
 	return cs
 }
 
-// pods runs an HTTP server pod on cp1 and a client pod on w1, which fetches the server's page by
-// the server pod's IPv4 and IPv6 addresses over flannel's VXLAN and resolves the API server's
+// pods runs an HTTP server pod on cp1 and a client pod on w1. The client fetches the server's page
+// from the server pod's IPv4 and IPv6 addresses over flannel's VXLAN, and resolves the API server's
 // service through the cluster DNS.
 func (c *kubernetesCluster) pods(t *testing.T) {
 	ctx := t.Context()
@@ -268,7 +272,7 @@ func (c *kubernetesCluster) pods(t *testing.T) {
 	t.Logf("the client reached the server after %v", time.Since(start).Round(time.Second))
 }
 
-// nodesReady checks that each node of the names is Ready.
+// nodesReady checks that the Nodes names are Ready.
 func nodesReady(ctx context.Context, cs kubernetes.Interface, names ...string) error {
 	for _, name := range names {
 		n, err := cs.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
@@ -289,8 +293,9 @@ func nodesReady(ctx context.Context, cs kubernetes.Interface, names ...string) e
 	return nil
 }
 
-// status checks the flavor's section of chalkctl status on both nodes, which the status hook
-// answers, and the operation etcd-members, which lists cp1 as etcd's one voter and its leader.
+// status checks the Kubernetes section of chalkctl status on both nodes, which comes from the
+// status hook. It also checks that the operation etcd-members lists cp1 as etcd's only voter and
+// its leader.
 func (c *kubernetesCluster) status(t *testing.T) {
 	for name, want := range map[string][]string{
 		"cp1": {"kubernetes: control plane, bootstrapped", "node ready: True", "etcd: voter, leader, cluster "},
@@ -313,16 +318,17 @@ func (c *kubernetesCluster) status(t *testing.T) {
 		})
 	}
 	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "etcd-members", "--cluster", clusterName)
-	// The trail names the node the hook ran on and its message; the table lists cp1's member.
+	// The output has the node the hook ran on and its message, and then the table with cp1's
+	// member.
 	if err != nil || !strings.Contains(out, "etcd-members on cp1") || !strings.Contains(out, "members: 1") || strings.Count(out, "cp1") < 2 {
 		t.Errorf("etcd-members: %v\n%s", err, out)
 	}
 }
 
-// reboot reboots w1, then cp1, with chalkctl node reboot, which runs the descriptor's phases: a
-// node is drained through cp1 before its reboot and uncordoned after it. cp1, the one etcd voter,
-// reboots only with --allow-disruption, as etcd and the API are down meanwhile. Both nodes come
-// back Ready and schedulable, and the status shows no problem.
+// reboot reboots w1, then cp1, with chalkctl node reboot, which runs the descriptor's phases. A
+// node is drained through cp1 before its reboot and uncordoned after it. cp1 is the only etcd
+// voter, so etcd and the API are down while it reboots, and it needs --allow-disruption. Both nodes
+// come back Ready and schedulable, and the status shows no problem.
 func (c *kubernetesCluster) reboot(t *testing.T) {
 	ctx := t.Context()
 	for _, step := range []struct {

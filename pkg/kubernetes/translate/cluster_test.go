@@ -13,17 +13,18 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// testImage is the facts of a flannel image.
+// testImage has the facts of a flannel image.
 var testImage = kubernetes.Image{Version: "1.37.1", CNI: kubernetes.CNIFlannel}
 
-// kubernetesSet is minimal for a worker with an endpoint and the Cluster spec given, plus more
-// documents.
+// kubernetesSet returns the minimal documents of a worker, with an endpoint, the given Cluster spec
+// and more documents.
 func kubernetesSet(t *testing.T, spec, more string) *config.Set {
 	t.Helper()
 	return kubernetesNodeSet(t, spec, "", more)
 }
 
-// kubernetesNodeSet is kubernetesSet with the fields node gives, as YAML, in the worker's Node.
+// kubernetesNodeSet is like kubernetesSet, but the worker's Node also has the fields in node, given
+// as YAML.
 func kubernetesNodeSet(t *testing.T, spec, node, more string) *config.Set {
 	t.Helper()
 	if node != "" {
@@ -38,13 +39,13 @@ func kubernetesNodeSet(t *testing.T, spec, node, more string) *config.Set {
 	return s
 }
 
-// flannelDoc is a Flannel document called name with the spec given as YAML.
+// flannelDoc returns a Flannel document with the name and the spec, given as YAML.
 func flannelDoc(name, spec string) string {
 	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Flannel\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-// withoutFlannelImage drops flannel's image from the Cluster documents, as on an image without
-// flannel, whose schema has no such field.
+// withoutFlannelImage removes flannel's image from the Cluster documents. The schema of an image
+// without flannel does not have this field.
 func withoutFlannelImage(docs config.Documents) config.Documents {
 	for _, d := range docs {
 		if d.APIVersion == API && d.Kind == "Cluster" {
@@ -86,13 +87,13 @@ func TestClusterFromDefaults(t *testing.T) {
 	if dual.DNSIPs.IPv4 != netip.MustParseAddr("10.96.0.10") || dual.DNSIPs.IPv6 != netip.MustParseAddr("fd00:10:96::a") || dual.NodeCIDRMaskSizes.IPv6 != 64 {
 		t.Errorf("dual stack = %+v", dual)
 	}
-	// A flannel image without a Flannel document takes the interface's MTU.
+	// On a flannel image without a Flannel document, flannel uses the interface's MTU.
 	if c.Flannel == nil || c.Flannel.MTU != 0 {
 		t.Errorf("flannel = %+v", c.Flannel)
 	}
 }
 
-// A node of the container platform's image has a cluster on the container platform.
+// With an image of the container platform, the cluster is marked as running on that platform.
 func TestClusterOfAContainerImage(t *testing.T) {
 	img := testImage
 	img.Container = true
@@ -116,7 +117,7 @@ func TestClusterFromSettings(t *testing.T) {
 	if c, err := Cluster(withoutFlannelImage(kubernetesSet(t, "{}", "").Documents()), none); err != nil || c.Flannel != nil || c.Images.Flannel != "" {
 		t.Errorf("without flannel: %+v, %+v, %v", c.Flannel, c.Images, err)
 	}
-	// A cluster without flannel takes no image of it.
+	// A cluster without flannel must not have an image for it.
 	if _, err := Cluster(kubernetesSet(t, "{}", "").Documents(), none); err == nil || err.Error() != `Cluster "default": images.flannel: an image, but the cluster runs no flannel` {
 		t.Errorf("without flannel, its image: err = %v", err)
 	}
@@ -178,15 +179,16 @@ func TestIdentityTakesTheDocumentsFamilies(t *testing.T) {
 	}
 }
 
-// The cluster holds the values of its families alone.
+// The cluster has only the values of its own families.
 func TestClusterKeepsTheFamiliesInUse(t *testing.T) {
 	c, err := Cluster(kubernetesSet(t, `{podCIDRs: {ipv6: "fd00:1::/56"}, serviceCIDRs: {ipv6: "fd00:2::/112"},
   dnsIPs: {ipv6: "fd00:2::b"}, nodeCIDRMaskSizes: {ipv6: 60}}`, "").Documents(), testImage)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The values of the other families are neither kept nor checked beyond their formats: an IPv4
-	// range, a range with host bits and an IPv4 DNS address pass as an IPv4 cluster's IPv6 values.
+	// The values of other families are dropped, and only their formats are checked. An IPv4 cluster
+	// therefore accepts an IPv4 range, a range with host bits and an IPv4 DNS address as its IPv6
+	// values.
 	if _, err := Cluster(kubernetesSet(t, `{podCIDRs: {ipv6: "10.0.0.0/8"}, serviceCIDRs: {ipv6: "fd00:2::1/112"}, dnsIPs: {ipv6: "10.0.0.1"}}`, "").Documents(), testImage); err != nil {
 		t.Errorf("an ipv4 cluster checked its ipv6 values: %v", err)
 	}
@@ -197,7 +199,8 @@ func TestClusterKeepsTheFamiliesInUse(t *testing.T) {
 	}
 }
 
-// clusterOf is the cluster of a worker whose Cluster spec and Endpoint documents are given as YAML.
+// clusterOf returns the cluster of a worker with the Cluster spec and the Endpoint documents, given
+// as YAML.
 func clusterOf(t *testing.T, spec, endpoints string) (kubernetes.Cluster, error) {
 	t.Helper()
 	s, err := config.NewSet(parseDocs(t, minimal+kubetest.ClusterDoc("default", spec)+kubetest.NodeDoc("default", "{type: worker}")+endpoints), allSchemas(t))
@@ -207,9 +210,8 @@ func clusterOf(t *testing.T, spec, endpoints string) (kubernetes.Cluster, error)
 	return Cluster(s.Documents(), testImage)
 }
 
-// The Cluster's endpoint and VIP come from the Endpoints they reference: the URL names the host
-// when the Endpoint has one, its first address otherwise, and the addresses stay what the VIP and
-// every dial use.
+// The Cluster's endpoint and VIP come from the Endpoints they reference. The URL has the Endpoint's
+// host, or its first address if there is no host. The VIP and all connections use the addresses.
 func TestClusterFromEndpoint(t *testing.T) {
 	ports := "ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]"
 	ref := "endpoint: {endpointRef: {name: api, port: apiserver}}"
@@ -238,7 +240,7 @@ func TestClusterFromEndpoint(t *testing.T) {
 	}
 }
 
-// A reference may write its absent port as null, as the option's default does.
+// A reference may have null as its port, as in the option's default.
 func TestEndpointRefWithANullPort(t *testing.T) {
 	c, err := clusterOf(t, "{vip: {endpointRef: {name: api, port: null}}}", "")
 	if err != nil || len(c.VIP.Addresses) != 1 {
@@ -246,8 +248,8 @@ func TestEndpointRefWithANullPort(t *testing.T) {
 	}
 }
 
-// An Endpoint names its addresses, which the VIP, renewal and the checks dial: a host alone is
-// refused by its kind.
+// An Endpoint must have addresses, because the VIP, renewal and the checks connect to them. The
+// Endpoint's kind refuses one with only a host.
 func TestEndpointWithoutAddressesIsRefused(t *testing.T) {
 	yaml := minimal + kubetest.ClusterDoc("default", "{endpoint: {endpointRef: {name: api, port: apiserver}}}") +
 		kubetest.NodeDoc("default", "{type: worker}") + kubetest.EndpointDoc("api", "{host: k8s.example.com, ports: [{name: apiserver, port: 6443}]}")
@@ -257,7 +259,7 @@ func TestEndpointWithoutAddressesIsRefused(t *testing.T) {
 	}
 }
 
-// The API server's endpoint names the port it listens on.
+// The API server's endpoint must have the port that the API server listens on.
 func TestClusterEndpointMustNameAPort(t *testing.T) {
 	_, err := clusterOf(t, "{endpoint: {endpointRef: {name: api}}}", kubetest.EndpointDoc("api", kubetest.APIEndpoint))
 	want := `Cluster "default": spec.endpoint names no port of Endpoint api; name the API server's port`
@@ -266,7 +268,7 @@ func TestClusterEndpointMustNameAPort(t *testing.T) {
 	}
 }
 
-// A VIP of another Endpoint must still hold the endpoint's first address.
+// If the VIP uses another Endpoint, it must still include the endpoint's first address.
 func TestVIPOfAnotherEndpoint(t *testing.T) {
 	_, err := clusterOf(t, "{vip: {endpointRef: {name: vip}}}", kubetest.EndpointDoc("vip", "{addresses: [10.0.0.20]}"))
 	want := `Cluster "default": vip: the endpoint 10.0.0.10 is none of the virtual addresses`
@@ -275,7 +277,7 @@ func TestVIPOfAnotherEndpoint(t *testing.T) {
 	}
 }
 
-// The VIP's interface is the Node's, which a worker, holding no VIP, leaves null.
+// The VIP's interface comes from the Node. A worker leaves it null, because it never has the VIP.
 func TestClusterTakesGivenDNSAndVIPInterface(t *testing.T) {
 	s, err := config.NewSet(parseDocs(t, minimal+
 		kubetest.ClusterDoc("k", `{dnsIPs: {ipv4: 10.96.0.53}, vip: {endpointRef: {name: api}}}`)+
@@ -296,7 +298,7 @@ func TestClusterTakesGivenDNSAndVIPInterface(t *testing.T) {
 	}
 }
 
-// Errors name the document that holds the setting.
+// Errors include the document with the setting.
 func TestClusterNamesTheDocument(t *testing.T) {
 	endpoint := minimal + kubetest.NodeDoc("default", "{type: worker}") +
 		kubetest.ClusterDoc("k", "{endpoint: {endpointRef: {name: api}}}") + kubetest.EndpointDoc("api", kubetest.APIEndpoint)
@@ -311,15 +313,16 @@ func TestClusterNamesTheDocument(t *testing.T) {
 	if _, err := Cluster(s.Documents(), testImage); err == nil || !strings.HasPrefix(err.Error(), `Flannel "flannel": flannel: the MTU 600`) {
 		t.Errorf("mtu: err = %v", err)
 	}
-	// VXLAN sources are flannel's, checked against the Cluster document's families and ranges.
+	// The VXLAN sources are in the Flannel document and are checked against the Cluster document's
+	// families and ranges.
 	s = kubernetesSet(t, "{}", flannelDoc("flannel", "{vxlanSourceSubnets: [10.244.0.0/24]}"))
 	if _, err := Cluster(s.Documents(), testImage); err == nil || err.Error() != `Flannel "flannel": vxlanSourceSubnets: 10.244.0.0/24 overlaps podCIDRs.ipv4 10.244.0.0/16` {
 		t.Errorf("vxlanSourceSubnets: err = %v", err)
 	}
 }
 
-// An Addon object's apiVersion is written as Kubernetes writes it: /v1, which Kubernetes reads as
-// v1, would reach the API server in a spelling other code does not expect.
+// The apiVersion of an Addon object must be written the way Kubernetes writes it. Kubernetes reads
+// /v1 as v1, but other code does not expect that spelling.
 func TestAddonObjectsRefuseOddAPIVersions(t *testing.T) {
 	addon := func(apiVersion string) *config.Set {
 		return kubernetesSet(t, "{}", "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: m}\n"+
@@ -339,7 +342,7 @@ func TestAddonObjectsRefuseOddAPIVersions(t *testing.T) {
 	}
 }
 
-// Addon objects keep their numbers as written, so applying them sends the same digits.
+// Numbers in Addon objects stay as written, so that the same digits are applied.
 func TestAddonObjectsKeepNumbers(t *testing.T) {
 	s := kubernetesSet(t, "{}", "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Addon\nmetadata: {name: m}\n"+
 		"spec: {objects: [{apiVersion: v1, kind: ConfigMap, metadata: {name: c}, data: {}, big: 9007199254740993, f: 1.5}]}\n")
@@ -356,7 +359,7 @@ func TestAddonObjectsKeepNumbers(t *testing.T) {
 	}
 }
 
-// The cluster's endpoint is the one of the Endpoint its Cluster document references.
+// The cluster's endpoint is that of the Endpoint referenced by its Cluster document.
 func TestClusterTakesItsEndpoint(t *testing.T) {
 	s, err := config.NewSet(parseDocs(t, minimal+kubetest.NodeDoc("default", "{type: worker}")+
 		kubetest.ClusterDoc("k", "{endpoint: {endpointRef: {name: api, port: apiserver}}}")+
@@ -378,7 +381,7 @@ func TestClusterWithoutEndpointIsInvalid(t *testing.T) {
 	}
 }
 
-// VXLAN source ranges are flannel's, so the Cluster has none of its own.
+// VXLAN source ranges belong in the Flannel document, so the Cluster document refuses them.
 func TestClusterWithVXLANSourcesIsInvalid(t *testing.T) {
 	docs := parseDocs(t, minimal+kubetest.NodeDoc("default", "{type: worker}")+kubetest.ClusterDoc("default", "{vxlanSourceSubnets: [10.0.0.0/24]}"))
 	if _, err := config.NewSet(docs, allSchemas(t)); err == nil || !strings.Contains(err.Error(), "vxlanSourceSubnets") {
@@ -387,7 +390,7 @@ func TestClusterWithVXLANSourcesIsInvalid(t *testing.T) {
 }
 
 // The schemas refuse an address or a range that does not parse, in any family, before the cluster
-// is built; the formats ip and cidr name the field.
+// is built. The error of the formats ip and cidr includes the field.
 func TestKubernetesAddressFormats(t *testing.T) {
 	const notCIDR = "is not valid cidr: an address range is an address, a slash and a prefix length of at most 32 for IPv4 or 128 for IPv6"
 	const notIP = "is not valid ip: an address is an IPv4 address of four numbers from 0 to 255 without leading zeros, or an IPv6 address without a zone"
@@ -418,8 +421,8 @@ func TestKubernetesAddressFormats(t *testing.T) {
 	}
 }
 
-// Documents no schema checked, such as a test's, fail to decode a range that does not parse, so
-// the cluster is never built from it.
+// Documents that were not checked by a schema, such as those of a test, fail to decode if a range
+// does not parse. No cluster is built from them.
 func TestClusterOfUncheckedDocuments(t *testing.T) {
 	docs := config.Documents(parseDocs(t, minimal+kubetest.NodeDoc("w", "{type: worker}")+kubetest.ClusterDoc("k", "{podCIDRs: {ipv4: 10.244.0.0}}")))
 	if _, err := Cluster(docs, testImage); err == nil || err.Error() != `Cluster "k": netip.ParsePrefix("10.244.0.0"): no '/'` {
@@ -427,8 +430,8 @@ func TestClusterOfUncheckedDocuments(t *testing.T) {
 	}
 }
 
-// The schema refuses an images block without every image, a reference it cannot read, and a
-// reference of a Kubernetes component without a version tag.
+// The schema refuses an images block with a missing image, a reference it cannot parse, and a
+// reference to a Kubernetes component without a version tag.
 func TestClusterImagesRefusedBySchema(t *testing.T) {
 	const digest = "@sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d"
 	for name, tc := range map[string]struct {
@@ -450,7 +453,7 @@ func TestClusterImagesRefusedBySchema(t *testing.T) {
 	}
 }
 
-// The pod sandbox's image is the Cluster document's; a node without one has none.
+// The pod sandbox's image comes from the Cluster document. A node without that document has none.
 func TestSandboxImage(t *testing.T) {
 	if got, err := SandboxImage(kubernetesSet(t, "{}", "").Documents()); err != nil || got != kubetest.DocumentImages["pause"] {
 		t.Errorf("SandboxImage() = %q, %v, want %q", got, err, kubetest.DocumentImages["pause"])
@@ -464,7 +467,7 @@ func TestSandboxImage(t *testing.T) {
 	}
 }
 
-// A Cluster's integer fields decode however the config writes them.
+// The Cluster's integer fields decode from every spelling the config allows.
 func TestClusterTakesIntegerSpellings(t *testing.T) {
 	s := kubernetesSet(t, "{nodeCIDRMaskSizes: {ipv4: 2.4e1}}", flannelDoc("default", "{mtu: 1450.0}"))
 	c, err := Cluster(s.Documents(), testImage)
@@ -476,9 +479,9 @@ func TestClusterTakesIntegerSpellings(t *testing.T) {
 	}
 }
 
-// The longest service-account token lifetime is the Cluster document's, which the cluster file
-// carries; the Cluster kind's default without a Cluster document or, as in a document
-// of the cluster file, without the field.
+// The longest lifetime of a service-account token comes from the Cluster document and is included
+// in the cluster file. The Cluster kind's default applies without a Cluster document or without the
+// field, which can be missing in a document of the cluster file.
 func TestMaxTokenExpiration(t *testing.T) {
 	s := kubernetesSet(t, "{serviceAccount: {maxTokenExpirationSeconds: 86400}}", "")
 	if got, err := MaxTokenExpiration(s.Documents()); err != nil || got != 24*time.Hour {
@@ -488,7 +491,7 @@ func TestMaxTokenExpiration(t *testing.T) {
 	if err != nil || c.ServiceAccount.MaxTokenExpirationSeconds != 86400 {
 		t.Errorf("Cluster() = %+v, %v, want the cap of 86400 seconds", c.ServiceAccount, err)
 	}
-	// The set's documents carry the schema's default, which is Go's.
+	// The set's documents have the schema's default, which must equal the one in Go.
 	if got, err := MaxTokenExpiration(kubernetesSet(t, "{}", "").Documents()); err != nil || got != kubernetes.DefaultMaxTokenExpiration {
 		t.Errorf("by default: MaxTokenExpiration() = %v, %v, want %v", got, err, kubernetes.DefaultMaxTokenExpiration)
 	}

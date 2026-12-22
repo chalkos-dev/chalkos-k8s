@@ -8,9 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// TestOpenVXLAN reports a flannel cluster without vxlanSourceSubnets and suggests the prefixes of
-// the addresses its nodes register with: the network of a static address, a Node's own address
-// alone, and the subnets a node picks from.
+// TestOpenVXLAN checks that a flannel cluster without vxlanSourceSubnets is reported, and which
+// prefixes are suggested for its nodes' addresses. These are the network of a static address, a
+// Node's own address by itself, and the subnets a node picks from.
 func TestOpenVXLAN(t *testing.T) {
 	const (
 		flannelCluster = "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: default}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}, images: {flannel: ghcr.io/flannel-io/flannel:v0.28.9}}\n"

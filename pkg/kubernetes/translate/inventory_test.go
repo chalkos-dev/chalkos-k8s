@@ -22,14 +22,14 @@ func parseDocs(t *testing.T, yaml string) []config.Document {
 	return docs
 }
 
-// endpointDoc is a Cluster document called name that names its endpoint alone, the port
-// apiserver of the Endpoint api, and that Endpoint, at the address given and port 6443.
+// endpointDoc returns a Cluster document with the name and only an endpoint, the port apiserver of
+// the Endpoint api. It also returns that Endpoint, with the address and port 6443.
 func endpointDoc(name, address string) string {
 	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Cluster\nmetadata: {name: " + name + "}\nspec: {endpoint: {endpointRef: {name: api, port: apiserver}}}\n" +
 		kubetest.EndpointDoc("api", "{addresses: ["+address+"], ports: [{name: apiserver, port: 6443}]}")
 }
 
-// plainHost is a Host document of the hostname n1.lab.
+// plainHost is a Host document with the hostname n1.lab.
 const plainHost = "---\napiVersion: chalkos.dev/v1alpha1\nkind: Host\nmetadata: {name: default}\nspec: {hostname: n1.lab}\n"
 
 // addonDoc is an Addon document without objects.
@@ -43,7 +43,7 @@ func kindsOf(docs []config.Document) []string {
 	return out
 }
 
-// TestNodeType reads the type of the Kubernetes Node document among a node's documents.
+// TestNodeType checks that the type comes from the Kubernetes Node document.
 func TestNodeType(t *testing.T) {
 	for name, tc := range map[string]struct{ docs, want string }{
 		"a control plane": {plainHost + kubetest.NodeDoc("default", "{type: controlplane}"), "controlplane"},
@@ -57,8 +57,8 @@ func TestNodeType(t *testing.T) {
 	}
 }
 
-// TestNodeDocuments gives the Addon documents to control planes alone: not to a worker, nor to a
-// node without a Kubernetes Node, whatever the Node is called.
+// TestNodeDocuments checks that only control planes get the Addon documents. Workers and nodes
+// without a Kubernetes Node do not. The Node's name does not matter.
 func TestNodeDocuments(t *testing.T) {
 	for name, tc := range map[string]struct {
 		docs string
@@ -76,10 +76,10 @@ func TestNodeDocuments(t *testing.T) {
 	}
 }
 
-// TestEndpoint takes the endpoint of the Cluster documents, which every node holding one holds
-// with the same spec, as it holds the same Flannel spec or none, whatever the documents' names;
-// nodes without a Cluster document are skipped. Nodes that differ, and a node holding two, are
-// refused, and the message names the nodes of each spec.
+// TestEndpoint checks that the endpoint comes from the Cluster documents. All nodes with one must
+// have the same Cluster spec, and the same Flannel spec or none. The documents' names do not
+// matter, and nodes without a Cluster document are skipped. Nodes that differ and a node with two
+// Cluster documents are refused. The message lists the nodes of each spec.
 func TestEndpoint(t *testing.T) {
 	const want = "https://10.0.0.11:6443"
 	const addr = "10.0.0.11"
@@ -118,21 +118,21 @@ func TestEndpoint(t *testing.T) {
 			}
 		})
 	}
-	// Without a Cluster document, and without nodes, no node names an endpoint.
+	// Without a Cluster document or without nodes there is no endpoint.
 	for name, nodes := range map[string][]string{"no Cluster document": {"cp1", "w1"}, "no nodes": nil} {
 		endpoint, err := Endpoint(nodes, func(string) ([]config.Document, error) { return parseDocs(t, plainHost), nil })
 		if err != nil || endpoint != "" {
 			t.Errorf("%s: endpoint = %q, %v", name, endpoint, err)
 		}
 	}
-	// A node whose documents cannot be read stops the check with its error.
+	// If a node's documents cannot be read, the check returns that error.
 	if _, err := Endpoint([]string{"cp1"}, func(string) ([]config.Document, error) { return nil, fmt.Errorf("node cp1: broken") }); err == nil || err.Error() != "node cp1: broken" {
 		t.Errorf("err = %v, want node cp1: broken", err)
 	}
 }
 
-// TestEndpointNamesTheNodesOfEachSpec lists the nodes of each spec in the nodes' order, the spec
-// of the first node first.
+// TestEndpointNamesTheNodesOfEachSpec checks that the nodes of each spec are listed in the nodes'
+// order, starting with the first node's spec.
 func TestEndpointNamesTheNodesOfEachSpec(t *testing.T) {
 	hosts := map[string]string{"cp1": "10", "cp2": "10", "w1": "20", "w2": "10", "w3": "30"}
 	docs := map[string][]config.Document{}
@@ -146,9 +146,9 @@ func TestEndpointNamesTheNodesOfEachSpec(t *testing.T) {
 	}
 }
 
-// TestAlikeNamesTheFirstDifference names the first field that differs, in name order and list
-// items by index, with each value and its nodes; a field a spec lacks is unset. Flannel's
-// vxlanSourceSubnets compare as a set.
+// TestAlikeNamesTheFirstDifference checks that the error has the first field that differs, with
+// each value and its nodes. Fields are sorted by name and list items by index. A field that is
+// missing in a spec is unset. The order of Flannel's vxlanSourceSubnets does not matter.
 func TestAlikeNamesTheFirstDifference(t *testing.T) {
 	parse := func(s string) map[string]any {
 		var m map[string]any

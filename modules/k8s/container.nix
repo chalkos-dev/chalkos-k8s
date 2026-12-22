@@ -1,8 +1,10 @@
-# The flavor on chalkos's container platform, whose nodes run as privileged containers on their
-# host's kernel, as kind's nodes do, for tests and labs. The host loads the kernel modules and
-# holds the kernel-wide sysctls the image sets on other platforms (node.nix), and the features
-# that need kernel modules of their own are off unless the image turns them on. The image's flavor facts record the platform, so the kubelet
-# and kube-proxy leave the host's kernel-wide settings alone (pkg/kubernetes).
+# The flavor on chalkos's container platform. Its nodes are privileged containers on their host's
+# kernel, like kind's nodes, for tests and labs.
+#
+# The host loads the kernel modules and sets the kernel-wide sysctls that the image sets on other
+# platforms (node.nix). Features that need kernel modules of their own are off by default. The
+# image's flavor facts record the platform, so that the kubelet and kube-proxy do not change the
+# host's kernel-wide settings (pkg/kubernetes).
 {
   config,
   lib,

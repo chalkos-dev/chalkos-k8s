@@ -1,6 +1,6 @@
-# A reboot of cp-1 while cp-3's etcd member is unhealthy: etcd-quorum asks again until cp-3 is
-# back; cp-1 then reserves etcd's restart, hands the leadership away, as it leads etcd, and
-# reboots, and releases the reservation once it is back. Its trail is quorum-gate.golden.
+# Reboots cp-1 while cp-3's etcd member is unhealthy. etcd-quorum retries until cp-3 is back. cp-1,
+# the etcd leader, then reserves etcd's restart, hands the leadership away and reboots. It releases
+# the reservation once it is back. Expected trail: quorum-gate.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: quorum-gate

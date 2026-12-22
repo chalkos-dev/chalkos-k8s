@@ -27,7 +27,7 @@ func TestUsable(t *testing.T) {
 		{true, unix.IFA_F_DEPRECATED, false},
 		{false, unix.IFA_F_DEPRECATED, false},
 		{true, unix.IFA_F_TEMPORARY, false},
-		// A secondary IPv4 address carries the bit IPv6 uses for temporary addresses.
+		// A secondary IPv4 address has the bit that means temporary for IPv6.
 		{false, unix.IFA_F_SECONDARY, true},
 	} {
 		if got := usable(c.ipv6, c.flags); got != c.want {
@@ -36,9 +36,9 @@ func TestUsable(t *testing.T) {
 	}
 }
 
-// The system's addresses leave out those of interfaces that are down and those that are
-// tentative or deprecated, keep secondary IPv4 addresses, and give the node's own end of a
-// point-to-point address.
+// The system's addresses do not include those of interfaces that are down, or tentative and
+// deprecated ones. Secondary IPv4 addresses are included. For a point-to-point address, the node's
+// own end is returned.
 func TestSystemAddressesOfNamespace(t *testing.T) {
 	if !netnstest.InNamespace(t) {
 		return
@@ -55,7 +55,8 @@ func TestSystemAddressesOfNamespace(t *testing.T) {
 		{"link", "set", "eth0", "up"},
 		{"link", "add", "down0", "type", "dummy"},
 		{"addr", "add", "192.168.1.5/24", "dev", "down0"},
-		// Without a carrier, duplicate address detection waits, and the address stays tentative.
+		// Duplicate address detection waits for a carrier. This link has none, so the address stays
+		// tentative.
 		{"link", "add", "v0", "type", "veth", "peer", "name", "v1"},
 		{"link", "set", "v0", "up"},
 		{"addr", "add", "2001:db8:1::16/64", "dev", "v0"},
@@ -78,8 +79,8 @@ func TestSystemAddressesOfNamespace(t *testing.T) {
 	}
 }
 
-// The links of the system's addresses say which interface is the loopback one and which is a
-// dummy, with its MTU.
+// The links of the system's addresses show which interface is the loopback and which is a dummy,
+// with its MTU.
 func TestSystemAddressLinks(t *testing.T) {
 	if !netnstest.InNamespace(t) {
 		return
@@ -112,8 +113,8 @@ func TestSystemAddressLinks(t *testing.T) {
 	}
 }
 
-// The source of a route is the interface's primary address, a deprecated IPv6 address never, and
-// the route's preferred source once it names one, as networkd's preferredSource does.
+// A route's source is the interface's primary address, and never a deprecated IPv6 address. If the
+// route has a preferred source, as with networkd's preferredSource, that is used.
 func TestRouteSource(t *testing.T) {
 	if !netnstest.InNamespace(t) {
 		return

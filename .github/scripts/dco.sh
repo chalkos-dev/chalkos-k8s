@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Checks the Developer Certificate of Origin sign-off of each commit in BASE..HEAD:
+# Checks that every commit in BASE..HEAD is signed off (Developer Certificate of Origin):
 #
 #   dco.sh BASE HEAD
 #
-# A commit passes when a Signed-off-by trailer names its author exactly, as "Name <email>".
-# Renovate's commits pass without one, and so do merge commits, which a squash merge leaves out of
-# main. The check lists every commit that fails and how to sign them off.
+# A commit passes when a Signed-off-by trailer matches its author exactly, as "Name <email>".
+# Renovate's commits are exempt. So are merge commits, because a squash merge drops them. The script
+# lists every commit that fails and explains how to sign them off.
 set -euo pipefail
 
 base=$1 head=$2

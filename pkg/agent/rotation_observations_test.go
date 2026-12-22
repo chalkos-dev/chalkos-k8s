@@ -32,8 +32,8 @@ func TestListTokenSecrets(t *testing.T) {
 	}
 }
 
-// startedPod is a pod of the namespace and name that started at start, nil for one not started
-// yet, in the phase, with the volumes.
+// startedPod returns a pod with the volumes that started at start. A nil start means that it has
+// not started yet.
 func startedPod(namespace, name string, start *time.Time, phase corev1.PodPhase, volumes ...corev1.Volume) *corev1.Pod {
 	return pod(namespace, name, "", "", func(p *corev1.Pod) {
 		p.Spec.Volumes, p.Status.Phase = volumes, phase
@@ -43,8 +43,8 @@ func startedPod(namespace, name string, start *time.Time, phase corev1.PodPhase,
 	})
 }
 
-// kubeAPIAccess is the projected volume the API server gives a pod: a token that expires after
-// the seconds, kube-root-ca.crt and the namespace.
+// kubeAPIAccess returns the projected volume the API server gives a pod: kube-root-ca.crt, the
+// namespace, and a token that expires after expirationSeconds.
 func kubeAPIAccess(expirationSeconds int64) corev1.Volume {
 	return corev1.Volume{Name: "kube-api-access", VolumeSource: corev1.VolumeSource{Projected: &corev1.ProjectedVolumeSource{Sources: []corev1.VolumeProjection{
 		{ServiceAccountToken: &corev1.ServiceAccountTokenProjection{Path: "token", ExpirationSeconds: &expirationSeconds}},
@@ -52,8 +52,8 @@ func kubeAPIAccess(expirationSeconds int64) corev1.Volume {
 	}}}}
 }
 
-// TestPodsTrustCA lists the pods that run and mount kube-root-ca.crt, through kube-api-access or
-// a volume of the ConfigMap, and started before the Kubernetes CA that issues was made.
+// TestPodsTrustCA checks that the list has the running pods that started before the issuing
+// Kubernetes CA was made and mount kube-root-ca.crt, through kube-api-access or a ConfigMap volume.
 func TestPodsTrustCA(t *testing.T) {
 	s, _, _ := memberNode(t)
 	share, err := s.k.state.ReadSecrets()
@@ -85,9 +85,8 @@ func TestPodsTrustCA(t *testing.T) {
 	}
 }
 
-// TestTokens finds the pods that started before the switch whose kubelets renew their projected
-// tokens after now, when the last of them is renewed, and the token Secrets created before the
-// switch.
+// TestTokens checks which pods from before the switch still wait for new projected tokens, when the
+// last of these is renewed, and which token Secrets were created before the switch.
 func TestTokens(t *testing.T) {
 	s, _, _ := memberNode(t)
 	switched := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
@@ -96,8 +95,8 @@ func TestTokens(t *testing.T) {
 		return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "a", Name: name, CreationTimestamp: metav1.Time{Time: created}}, Type: corev1.SecretTypeServiceAccountToken}
 	}
 	withAPI(s,
-		// Renewed within 48 minutes of the switch, 80% of an hour; within 24 hours for a day-long
-		// token rather than 80% of two days.
+		// An hour-long token is renewed within 48 minutes of the switch, which is 80% of an hour. A
+		// two-day token is renewed within 24 hours, not 80% of two days.
 		startedPod("a", "hourly", &before, corev1.PodRunning, kubeAPIAccess(3600)),
 		startedPod("a", "daily", &before, corev1.PodRunning, kubeAPIAccess(2*24*3600)),
 		startedPod("a", "tokenless", &before, corev1.PodRunning),

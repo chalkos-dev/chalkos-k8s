@@ -15,29 +15,39 @@
 //	chalkos-k8s agent
 //	chalkos-k8s vip
 //
-// render cluster renders the output k8s-cluster from the documents on standard input into the
-// directory $OUT: the cluster they give on the image whose flavor facts are IMAGEFACTS, and the
-// node's Kubernetes settings. check cluster checks what it rendered into DIR. render registry
-// renders the output k8s-registry the same way: on a node that serves the cluster registry, the
-// port of k8s-registry.service and the firewall table that marks it with MARK. render frr renders
-// the output k8s-frr, FRR's config of the node's BGPSpeaker and BGPPeers, and render bfd the
-// output k8s-bfd, the firewall table that marks the peers' BFD packets with MARK. prepare picks the
-// node's addresses and writes the kubelet's files and, on a control plane, the control plane's
-// certificates and static pods, from the cluster, the node's settings and the materials in
-// $CREDENTIALS_DIRECTORY; with --vxlan-rule it then fills the firewall's VXLAN table from them.
-// vxlan-rule fills that table from FILE, as prepare writes it, or empties it without FILE.
-// controlplane makes etcd's directory on a control plane and, with --firewall-mark, loads the
-// table that marks TCP to 6443, 2379 and 2380 with MARK there, and deletes it on a worker.
-// containerd-config writes the pod sandbox's image of the Cluster document to FILE, which
-// containerd imports. registry-mirrors writes containerd's hosts.toml of each registry the Mirror,
-// Registry and ClusterRegistry documents name, and the node's certificate and key from
-// $CREDENTIALS_DIRECTORY, which containerd presents to the cluster registry.
-// registry-credentials writes the kubelet's credential provider files from the Registry documents and the passwords in
-// $CREDENTIALS_DIRECTORY, and credential-provider is the provider the kubelet runs: it reads a
-// CredentialProviderRequest on standard input and writes the response on standard output. agent
-// runs the node's agent, which on a control plane runs the control plane's loop and its
-// certificates' renewal or joins the node to the cluster; SIGHUP reloads the control plane's loop.
-// vip runs the VIP election of a control plane.
+// The render commands read the node's documents on standard input and write an output into the
+// directory $OUT:
+//   - render cluster writes the output k8s-cluster: the cluster and the node's Kubernetes settings.
+//     IMAGEFACTS are the flavor facts of the image.
+//   - render registry writes k8s-registry: the port of the cluster registry on a node that serves
+//     it, and the firewall table that marks the port with MARK.
+//   - render frr writes k8s-frr: FRR's config for the node's BGPSpeaker and BGPPeers.
+//   - render bfd writes k8s-bfd: the firewall table that marks the peers' BFD packets with MARK.
+//
+// check cluster checks what render cluster wrote into DIR.
+//
+// The other commands run in the node's units. Those that need secrets read them from
+// $CREDENTIALS_DIRECTORY:
+//   - prepare picks the node's addresses and writes the kubelet's files. On a control plane it also
+//     writes the certificates and static pods. With --vxlan-rule it then fills the firewall's VXLAN
+//     table.
+//   - vxlan-rule fills that table from FILE, which prepare writes. Without FILE it empties
+//     the table.
+//   - controlplane creates etcd's directory on a control plane. With --firewall-mark it also loads
+//     the table that marks TCP to ports 6443, 2379 and 2380 with MARK. On a worker it deletes the
+//     table.
+//   - containerd-config writes the Cluster document's pod sandbox image to FILE, which containerd
+//     imports.
+//   - registry-mirrors writes containerd's hosts.toml for each registry in the Mirror, Registry and
+//     ClusterRegistry documents. It also writes the node's certificate and key, which containerd
+//     presents to the cluster registry.
+//   - registry-credentials writes the files of the kubelet's credential provider from the Registry
+//     documents and their passwords.
+//   - credential-provider is that provider, run by the kubelet. It reads a
+//     CredentialProviderRequest on standard input and writes the response on standard output.
+//   - agent runs the node's agent. On a control plane it runs the control plane's loop and renews
+//     its certificates, or joins the node to the cluster. SIGHUP reloads the control plane's loop.
+//   - vip runs a control plane's VIP election.
 package main
 
 import (
@@ -81,9 +91,9 @@ func main() {
 	}
 }
 
-// printRefusal prints a renderer's refusal on standard output in the format of refusals, so chalkd
-// reports what the renderer refuses rather than that it failed. The message quotes values of the
-// documents, which hold no secret's value.
+// printRefusal prints a renderer's refusal on standard output in the format of package refusals, so
+// that chalkd can report the reason and not only a failure. The message may quote values of the
+// documents. Those never contain a secret's value.
 func printRefusal(err error) {
 	r, ok := errors.AsType[*refusals.Error](err)
 	if !ok {
@@ -99,7 +109,7 @@ func printRefusal(err error) {
 	}
 }
 
-// renderOutput renders an output from the renderer's input on standard input into $OUT.
+// renderOutput reads the renderer's input on standard input and runs r, which writes into $OUT.
 func renderOutput(r func(render.Input, string) error) error {
 	out := os.Getenv("OUT")
 	if out == "" {

@@ -1,5 +1,5 @@
-# unnumbered.yaml whose fabric ports one Network document matches by a glob, which names no
-# interface for the peer.
+# unnumbered.yaml, but one Network document matches the fabric ports with a glob. A glob does not
+# count as naming the peer's interfaces.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

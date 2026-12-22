@@ -1,9 +1,10 @@
-# What every Kubernetes image gives the workloads that integrate with the host: /lib/modules, as
-# DaemonSets mount it by hostPath, and links below /usr for the programs operators run in the
-# host's mount namespace through nsenter. /lib/modules leads to the image's module tree, whose
-# files are its own, so a pod that mounts it reads the modules without the store. The links are
-# chalkos.usr.links of the base, which the flavor's features and an image's chalkos.k8s.hostTools
-# fill.
+# Host paths that workloads on every Kubernetes image can rely on:
+#
+# - /lib/modules, which DaemonSets mount by hostPath. It links to the image's module tree. That tree
+#   contains its own files, so a pod can read the modules without mounting the store.
+# - Links below /usr for programs that operators run in the host's mount namespace through nsenter.
+#   They go through the base's option chalkos.usr.links. Features and an image's
+#   chalkos.k8s.hostTools add the programs.
 {
   config,
   lib,
@@ -27,8 +28,8 @@
       message = "chalkos.k8s.hostTools names ${n}, which is no file name";
     }) (lib.attrNames config.chalkos.k8s.hostTools);
 
-    # The root is a tmpfs, so the link is made at each boot. A container's root is the image's,
-    # read-only, and the modules are its host kernel's.
+    # The root is a tmpfs, so create the link at each boot. This does not apply to containers: their
+    # root is the image's, read-only, and the modules belong to the host's kernel.
     systemd.tmpfiles.settings.k8s-lib-modules = lib.mkIf (config.chalkos.platform.name != "container") {
       "/lib".d.mode = "0755";
       "/lib/modules"."L+".argument = "${config.system.build.chalkosKernelModules}/lib/modules";

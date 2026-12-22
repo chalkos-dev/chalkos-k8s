@@ -1,5 +1,5 @@
-# The kinds of BGP on k8s images: the node's BGPSpeaker, which names the interfaces whose addresses
-# FRR announces, and its BGPPeers, the neighbours FRR runs sessions with.
+# The kinds that configure BGP on k8s images. BGPSpeaker is the node's own side and lists the
+# interfaces whose addresses FRR announces. BGPPeer is a neighbour FRR runs sessions with.
 {
   chalkosLib,
   group,
@@ -11,15 +11,15 @@ let
   inherit (chalkosLib.types) address secretRef;
   # The documents of a k8s kind in the delivered config, by name.
   delivered = kind: cel.documents "config" "${group.group}/${group.version}" kind;
-  # An interface's name as frr.conf writes it, unquoted: the characters of a Linux interface name,
-  # 15 at most, without globs.
+  # A Linux interface name of at most 15 characters, without globs, because frr.conf contains it
+  # unquoted.
   interfaceName = types.strMatching "[A-Za-z0-9_.-]{1,15}";
-  # An octet of an IPv4 address in decimal, without leading zeros.
+  # A decimal octet of an IPv4 address, without leading zeros.
   octet = "25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]";
   asn = types.ints.between 1 4294967295;
-  # The rule that each interface of a list, null for none when nullable, is named by a Network
-  # document's [Match] Name=: FRR runs sessions on, and announces the addresses of, interfaces the
-  # node configures. A glob names no interface here.
+  # A rule for a list of interfaces: each must appear in the [Match] Name= of a Network document,
+  # because FRR only uses interfaces the node configures. A glob does not count. nullable also
+  # allows null for the list.
   configured =
     { what, nullable }:
     let
@@ -30,9 +30,9 @@ let
       rule = ''${orNull}cel.bind(names, ${cel.matchNames "config"}, self.all(i, names.contains(" " + i + " ")))'';
       messageExpression = ''cel.bind(names, ${cel.matchNames "config"}, self.filter(i, !names.contains(" " + i + " "))[0] + " has no Network document whose [Match] Name= names it; ${what}")'';
     };
-  # The CEL expr with links bound to the interfaces of the delivered BGPPeers' unnumbered sessions,
-  # each as <name>, so that an interface two peers list occurs twice: one string costs no loop
-  # within the loop over a peer's interfaces.
+  # Evaluates the CEL expression expr with links bound to one string of all interfaces with
+  # unnumbered sessions, each written as <name>. An interface used by two BGPPeers appears twice. A
+  # single string avoids a nested loop, which would raise CEL's cost.
   sharedUnnumbered =
     expr:
     ''cel.bind(peers, ${delivered "BGPPeer"}, cel.bind(links, peers.map(n, peers[n].spec.address == null && peers[n].spec.interfaces != null ? peers[n].spec.interfaces.map(i, "<" + i + ">").join("") : "").join(""), ${expr}))'';

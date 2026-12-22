@@ -1,4 +1,4 @@
-# The control plane of spelled.yaml, whose registry lets the certificates of another cluster's CA read.
+# The control plane of spelled.yaml, with a registry that accepts reads from another cluster's CA.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}

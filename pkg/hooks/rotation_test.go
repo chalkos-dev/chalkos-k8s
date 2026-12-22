@@ -10,9 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// The rotations' hooks answer from the agent: the kubelet's serving certificate, the add-ons'
-// restart, the Secrets of service-account tokens, and the rewrite and count of the encrypted
-// objects.
+// TestRotationHooks proves that the rotations' hooks pass on the agent's answers: the kubelet's
+// serving certificate, the restart of the add-ons, the Secrets of service-account tokens, and the
+// rewrite and count of the encrypted objects.
 func TestRotationHooks(t *testing.T) {
 	socket := serveAgent(t, map[string]any{
 		"POST /renew-kubelet-serving": struct{}{},
@@ -47,10 +47,9 @@ func TestRotationHooks(t *testing.T) {
 	}
 }
 
-// The finish guards ask the agent: pods-trust-ca denies while pods started before the rotation,
-// naming ten of them; tokens-current denies while a token Secret
-// of the old key is left, retries while kubelets have yet to renew pods' tokens, and passes once
-// neither holds.
+// TestFinishGuards proves the answers of the finish guards. pods-trust-ca denies while pods from
+// before the rotation run, and names ten of them. tokens-current denies while a Secret has a token
+// of the old key, retries while kubelets still have to renew pods' tokens, and passes afterwards.
 func TestFinishGuards(t *testing.T) {
 	args := map[string]any{"switched": "2026-12-09T10:14:02.5Z"}
 	pods := []string{"a/p0", "a/p1", "a/p2", "a/p3", "a/p4", "a/p5", "a/p6", "a/p7", "a/p8", "a/p9", "a/p10"}

@@ -1,4 +1,4 @@
-// Package etcdtest runs etcd members inside a test, with mutual TLS from a test CA as on a
+// Package etcdtest runs etcd members inside a test. They use mutual TLS from a test CA, as on a
 // control-plane node.
 package etcdtest
 
@@ -39,7 +39,7 @@ func NewCA(t testing.TB) pki.CertKey {
 	return ca
 }
 
-// ClientTLS is the TLS configuration of a client with a certificate from ca.
+// ClientTLS returns the TLS configuration of a client with a certificate from ca.
 func ClientTLS(t testing.TB, ca pki.CertKey) *tls.Config {
 	t.Helper()
 	ck, err := pki.IssueLeaf(ca, pki.Leaf{CommonName: "client", Client: true}, time.Now())
@@ -55,8 +55,8 @@ func ClientTLS(t testing.TB, ca pki.CertKey) *tls.Config {
 	return &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: roots, MinVersion: tls.VersionTLS12}
 }
 
-// PeerURL returns a peer URL on a free port, to add a member with before it starts. The port stays
-// taken until a member starts on it or the test ends, so no other test takes it meanwhile.
+// PeerURL returns a peer URL on a free port, for adding a member before it starts. The port stays
+// reserved until a member starts on it or the test ends, so no other test can take it.
 func PeerURL(t testing.TB) string {
 	t.Helper()
 	return "https://" + reserve(t)
@@ -77,31 +77,32 @@ func StartNew(t testing.TB, ca pki.CertKey, name string) *Member {
 	return start(t, ca, name, "", "", "", embed.ClusterStateFlagNew)
 }
 
-// StartAdvertising starts the only member of a new cluster that tells its peers to reach it at
-// peerURL, such as a node's address, while it listens on a free local port.
+// StartAdvertising starts the only member of a new cluster. It advertises peerURL, such as a node's
+// address, to its peers but listens on a free local port.
 func StartAdvertising(t testing.TB, ca pki.CertKey, name, peerURL string) *Member {
 	t.Helper()
 	return start(t, ca, name, "", peerURL, "", embed.ClusterStateFlagNew)
 }
 
-// StartExisting starts a member that was added to a cluster at peerURL, as etcd's
-// --initial-cluster-state=existing does with the initial cluster.
+// StartExisting starts a member that was already added to a cluster at peerURL, with the initial
+// cluster and etcd's --initial-cluster-state=existing.
 func StartExisting(t testing.TB, ca pki.CertKey, name, peerURL, initialCluster string) *Member {
 	t.Helper()
 	knownToPeers(t, ca, peerURL, initialCluster)
 	return start(t, ca, name, peerURL, peerURL, initialCluster, embed.ClusterStateFlagExisting)
 }
 
-// peerMember is what a member's peer listener tells of a member at /members.
+// peerMember is a member as listed by a peer listener at /members.
 type peerMember struct {
 	PeerURLs []string `json:"peerURLs"`
 }
 
-// knownToPeers waits until the other members of initialCluster that answer list the member at
-// peerURL, and one of them answers. The leader adds a member before the followers apply the
-// addition, and a member that starts reads the cluster from the first peer that answers: from a
-// follower that lags, the cluster has a member less than initialCluster, and etcd refuses to
-// start ("member count is unequal").
+// knownToPeers waits until at least one other member of initialCluster answers and all that answer
+// list the member at peerURL.
+//
+// The leader adds a member before the followers apply the addition. A starting member reads the
+// cluster from the first peer that answers. If that is a follower that lags behind, the cluster has
+// one member fewer than initialCluster, and etcd refuses to start ("member count is unequal").
 func knownToPeers(t testing.TB, ca pki.CertKey, peerURL, initialCluster string) {
 	t.Helper()
 	transport := &http.Transport{TLSClientConfig: ClientTLS(t, ca)}
@@ -137,14 +138,14 @@ func knownToPeers(t testing.TB, ca pki.CertKey, peerURL, initialCluster string) 
 	})
 }
 
-// startAttempts is how often start tries a member when etcd finds a port taken: between the
-// port's release and etcd listening on it, a connection of another test may take it. Each attempt
-// takes new free ports, but for a peer URL the caller gave.
+// startAttempts is how often start tries to start a member when etcd finds a port taken. Between
+// the release of the port and etcd listening on it, a connection of another test may take it. Each
+// attempt uses new free ports, except for a peer URL given by the caller.
 const startAttempts = 5
 
-// start starts the member of the name and waits until it is ready. An empty listenPeerURL listens
-// on a free port, an empty peerURL advertises the URL it listens on, and an empty initialCluster
-// is the member alone.
+// start starts the member with the name and waits until it is ready. An empty listenPeerURL means a
+// free port. An empty peerURL advertises the URL it listens on. An empty initialCluster means only
+// this member.
 func start(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, initialCluster, state string) *Member {
 	t.Helper()
 	var e *embed.Etcd
@@ -174,13 +175,13 @@ func start(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, initialCl
 	case <-time.After(time.Minute):
 		t.Fatalf("etcd member %s did not become ready", name)
 	}
-	// A member that joins refuses a cluster whose version is not decided yet, which a ready member
-	// may not have done on a busy machine.
+	// A joining member refuses a cluster whose version is not decided yet. On a busy machine, a
+	// member may be ready before that.
 	testwait.Eventually(t, "the cluster version of etcd member "+name, func() bool { return e.Server.ClusterVersion() != nil })
 	return m
 }
 
-// startEtcd starts etcd on the ports of the URLs, which it releases first.
+// startEtcd releases the ports of the URLs and starts etcd on them.
 func startEtcd(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, clientURL, initialCluster, state string) (*embed.Etcd, error) {
 	t.Helper()
 	dir := memDir(t)
@@ -198,10 +199,10 @@ func startEtcd(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, clien
 	cfg.ClientTLSInfo = tlsInfo
 	cfg.PeerTLSInfo = tlsInfo
 	cfg.ZapLoggerBuilder = embed.NewZapLoggerBuilder(zap.NewNop())
-	// Short ticks keep elections and the leader hand-over on stop quick.
+	// Short ticks speed up elections and the leader hand-over on stop.
 	cfg.TickMs, cfg.ElectionMs = 10, 100
-	// The data is thrown away after the test; syncing it would stall the members, and with them
-	// elections and member changes, whenever the disk is busy.
+	// The data is thrown away after the test. Syncing it would stall the members whenever the disk
+	// is busy, and delay elections and member changes.
 	cfg.UnsafeNoFsync = true
 	release(listenPeerURL)
 	release(clientURL)
@@ -209,14 +210,14 @@ func startEtcd(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, clien
 }
 
 func init() {
-	// A member preallocates two WAL segments, of 64 MB each by default, in memory with memDir; the
-	// tests write a fraction of a segment.
+	// A member preallocates two WAL segments, by default 64 MB each, and memDir puts them in
+	// memory. The tests write only a fraction of a segment.
 	wal.SegmentSizeBytes = 1 << 20
 }
 
-// memDir returns a directory for a member's data in memory where the system has one, and a
-// temporary directory otherwise. Unsynced writes still go through the page cache, and stall the
-// member for seconds while a busy disk holds back writeback.
+// memDir returns a directory for a member's data. It is in memory if the system has such a file
+// system, and an ordinary temporary directory otherwise. Even unsynced writes go through the page
+// cache, and a busy disk that holds back writeback would stall the member for seconds.
 func memDir(t testing.TB) string {
 	t.Helper()
 	dir, err := os.MkdirTemp("/dev/shm", "etcdtest")
@@ -227,11 +228,11 @@ func memDir(t testing.TB) string {
 	return dir
 }
 
-// Stop stops the member; its data stays.
+// Stop stops the member and keeps its data.
 func (m *Member) Stop() { m.stop.Do(m.etcd.Close) }
 
-// serverTLS writes a certificate for the member's client connections on 127.0.0.1 and its peer
-// connections on peerIP to dir.
+// serverTLS writes the member's certificate to dir. It is valid for client connections on 127.0.0.1
+// and peer connections on peerIP.
 func serverTLS(t testing.TB, ca pki.CertKey, name string, peerIP net.IP, dir string) transport.TLSInfo {
 	t.Helper()
 	ips := []net.IP{net.IPv4(127, 0, 0, 1), peerIP}
@@ -253,12 +254,12 @@ func serverTLS(t testing.TB, ca pki.CertKey, name string, peerIP net.IP, dir str
 	}
 }
 
-// reserved holds the listeners that keep the ports reserve returned taken, by address.
+// reserved has the listeners that keep the ports from reserve taken, by address.
 var reserved sync.Map
 
 // reserve takes a free port on 127.0.0.1 and returns its address. The port stays taken until
-// release frees it for a member to listen on, or the test ends. A port probed and closed at once
-// would be free for any other test, or an outgoing connection, to take until the member listens.
+// release frees it for a member or the test ends. If the port were only probed and closed, another
+// test or an outgoing connection could take it before the member listens.
 func reserve(t testing.TB) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -271,7 +272,7 @@ func reserve(t testing.TB) string {
 	return addr
 }
 
-// release frees the port of the URL that reserve took; a port not reserved stays as it is.
+// release frees the port of the URL if reserve took it, and otherwise does nothing.
 func release(rawURL string) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
@@ -291,8 +292,8 @@ func parse(t testing.TB, s string) url.URL {
 	return *u
 }
 
-// Silent returns a client URL whose listener accepts connections and never answers, as a
-// partitioned member's does.
+// Silent returns a client URL whose listener accepts connections but never answers, like that of a
+// partitioned member.
 func Silent(t testing.TB) string {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -323,11 +324,11 @@ func Silent(t testing.TB) string {
 	return "https://" + l.Addr().String()
 }
 
-// Proxy forwards connections to a member's client URL, delaying what the member sends by Delay,
-// as a slow network does. Once paused it forwards nothing more but keeps the connections open, as
-// a network partition does.
+// Proxy forwards connections to a member's client URL. It delays what the member sends, like a slow
+// network. Once paused, it forwards nothing but keeps the connections open, like a network
+// partition.
 type Proxy struct {
-	// URL is the client URL to dial instead of the member's.
+	// URL is the client URL to use instead of the member's.
 	URL    string
 	delay  time.Duration
 	paused chan struct{}

@@ -1,4 +1,4 @@
-# A worker whose static addresses no endpoint names.
+# A worker whose static addresses are not among the endpoints.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}

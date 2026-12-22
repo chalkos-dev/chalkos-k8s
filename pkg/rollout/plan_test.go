@@ -17,14 +17,13 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 )
 
-// runs is a node of a test cluster: its Kubernetes kind ("" for a node without a Node document)
-// and the API server and kubelet it runs.
+// runs is a node of a test cluster: its Kubernetes type ("" without a Node document) and the API
+// server and kubelet it runs.
 type runs struct {
 	name, kind, api, kubelet string
 }
 
-// threeAndOne is a cluster of three control planes and a worker, each on the API server and the
-// kubelet given.
+// threeAndOne returns three control planes and a worker, all with the given API server and kubelet.
 func threeAndOne(api, kubelet string) []runs {
 	return []runs{
 		{"cp1", ControlPlane, api, kubelet},
@@ -36,18 +35,18 @@ func threeAndOne(api, kubelet string) []runs {
 
 func apiServerRef(tag string) string { return "registry.k8s.io/kube-apiserver:" + tag }
 
-// clusterDoc is a Cluster document naming the API server's image.
+// clusterDoc returns a Cluster document with ref as the API server's image.
 func clusterDoc(ref string) Document {
 	return Document{APIVersion: translate.API, Kind: "Cluster", Name: "default", Spec: map[string]any{"images": map[string]any{"apiServer": ref}}}
 }
 
-// imageOf is an image's facts with a kubelet of the version.
+// imageOf returns the facts of an image with the given kubelet.
 func imageOf(kubelet string) ImageFacts {
 	return ImageFacts{Kubernetes: kubelet, CNI: "flannel"}
 }
 
-// planOf is the plan's arguments of the nodes, those named given the API server of tag and those
-// in images an image of that kubelet.
+// planOf returns the plan's arguments for nodes. The nodes in named get the API server tag, and the
+// nodes in images get an image with the given kubelet.
 func planOf(nodes []runs, named []string, tag string, images map[string]string) PlanArgs {
 	a := PlanArgs{Nodes: map[string]PlanNode{}}
 	for _, n := range nodes {
@@ -65,7 +64,7 @@ func planOf(nodes []runs, named []string, tag string, images map[string]string) 
 	return a
 }
 
-// answer is a hook result as its RunResponse.
+// answer converts a hook result to its RunResponse.
 func answer[F any](t *testing.T, r hook.Result[F]) *hookv1.RunResponse {
 	t.Helper()
 	h := hook.Read("test", func(_ context.Context, _ hook.Call, _ hook.None) hook.Result[F] { return r },
@@ -77,7 +76,7 @@ func answer[F any](t *testing.T, r hook.Result[F]) *hookv1.RunResponse {
 	return resp
 }
 
-// stagesOfAnswer are the names of the stages of an OK answer of the plan hook.
+// stagesOfAnswer returns the names of the stages in an OK answer of the plan hook.
 func stagesOfAnswer(resp *hookv1.RunResponse) []string {
 	var names []string
 	for _, s := range resp.GetFacts().GetFields()["stages"].GetListValue().GetValues() {
@@ -86,8 +85,8 @@ func stagesOfAnswer(resp *hookv1.RunResponse) []string {
 	return names
 }
 
-// Kubernetes's version skew policy for a change's API server, each rule at its boundary; a change
-// that passes is the control planes' stage, then the other nodes'.
+// TestPlan proves each rule of Kubernetes's version skew policy at its boundary. An allowed change
+// has a stage for the control planes and then one for the other nodes.
 func TestPlan(t *testing.T) {
 	with := func(nodes []runs, change func(n *runs)) []runs {
 		nodes = slices.Clone(nodes)
@@ -118,9 +117,11 @@ func TestPlan(t *testing.T) {
 		"one minor newer":  {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "v1.38.0", stages: twoStages},
 		"two minors newer": {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "v1.39.0", reason: MinorSkipped, want: "images.apiServer: v1.39.0 is 2 minors newer than the API server 1.37 that cp1 runs; a cluster's API servers may be at most one minor apart, so upgrade one minor at a time"},
 		"one minor older":  {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", reason: DowngradeUnsupported, want: "images.apiServer: v1.37.5 is older than the API server 1.38 that cp1 runs, a minor downgrade, which etcd and the API server's storage versions do not support; pass --set k8s.allowDowngrade=true only to undo an upgrade that some control planes have not reached"},
-		// allowDowngrade finishes a rollback that some control planes have not reached alone.
+		// allowDowngrade only helps to finish a rollback while some control planes still run the
+		// older minor.
 		"one older, allowed, none behind": {nodes: threeAndOne("1.38.0", "1.37.1"), named: all, tag: "v1.37.5", downgrade: true, reason: DowngradeUnsupported, want: "and no control plane runs 1.37"},
-		// Control planes on either side of the target, none at its minor: nothing to undo.
+		// The control planes run minors above and below the target but not the target's, so there
+		// is no upgrade to undo.
 		"one older, allowed, none at the target": {nodes: with(threeAndOne("1.38.0", "1.37.1"), func(n *runs) {
 			if n.name == "cp3" {
 				n.api = "1.36.4"
@@ -143,8 +144,8 @@ func TestPlan(t *testing.T) {
 		"kubelet three older": {nodes: with(threeAndOne("1.39.0", "1.38.0"), onKubelet("w1", "1.37.0")), named: all, tag: "v1.40.0", stages: twoStages},
 		"kubelet four older":  {nodes: with(threeAndOne("1.40.0", "1.38.0"), onKubelet("w1", "1.37.0")), named: all, tag: "v1.41.0", reason: KubeletTooOld, want: "images.apiServer: v1.41.0 is 4 minors newer than the kubelet 1.37 that w1 runs; a kubelet may be at most three minors older than the API server, so upgrade the nodes' images first"},
 		"another major":       {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "v2.0.0", reason: MajorDiffers, want: "images.apiServer: v2.0.0 is of Kubernetes 2, and cp1 runs the API server 1.37.1 and the kubelet 1.37.1"},
-		// A worker given the API server before a control plane: the control planes' stage, of
-		// none of the run's nodes, and the nodes' stage, which requires them at it.
+		// The run gives only a worker the new API server. The control planes' stage then has no
+		// node of the run, and the nodes' stage requires them to run it already.
 		"a worker first": {nodes: []runs{
 			{"cp1", ControlPlane, "1.37.2", "1.37.1"},
 			{"cp2", ControlPlane, "1.37.1", "1.37.1"},
@@ -156,8 +157,8 @@ func TestPlan(t *testing.T) {
 		"a node without Kubernetes": {nodes: append(threeAndOne("1.37.1", "1.37.1"), runs{"n1", "", "", ""}),
 			named: all, tag: "v1.37.2", stages: twoStages},
 		"no version tag": {nodes: threeAndOne("1.37.1", "1.37.1"), named: all, tag: "latest", reason: VersionUnknown, want: "cp1: its config: images.apiServer: "},
-		// An upgrade's kubelet: no newer than the oldest API server the control planes run, unless
-		// the config takes them to its minor first.
+		// An upgrade's kubelet must not be newer than the oldest API server of the control planes,
+		// unless the config moves them to its minor first.
 		"a kubelet a minor newer": {nodes: threeAndOne("1.37.2", "1.37.1"), named: all, tag: "v1.37.2", images: map[string]string{"w1": "1.38.0"}, reason: KubeletNewer,
 			want: "w1: the image's kubelet 1.38.0 would be newer than the API server 1.37.2 that cp1 runs, the oldest of the cluster; upgrade the control plane first: name the new release's images in the Cluster document and deliver it with chalkctl config apply"},
 		"a kubelet a patch newer": {nodes: threeAndOne("1.37.2", "1.37.1"), named: all, tag: "v1.37.2", images: map[string]string{"w1": "1.37.5"}},
@@ -170,8 +171,8 @@ func TestPlan(t *testing.T) {
 		}, images: map[string]string{"cp1": "1.38.0"}, reason: KubeletNewer, want: "cp1: the image's kubelet 1.38.0 would be newer than the API server 1.37.2 that cp2 runs"},
 		"no control plane":         {nodes: []runs{{"w1", k8s.KindWorker, "1.37.1", "1.37.1"}}, images: map[string]string{"w1": "1.38.0"}},
 		"a node without a kubelet": {nodes: append(threeAndOne("1.37.1", "1.37.1"), runs{"n1", "", "", ""}), images: map[string]string{"n1": "1.38.0"}},
-		// The minor upgrade of control planes and kubelets in one run: the control planes' config on
-		// the images they run, then every node's image.
+		// A minor upgrade of control planes and kubelets in one run: first the control planes'
+		// config on their current images, then every node's image.
 		"a minor upgrade with its kubelets": {nodes: threeAndOne("1.37.3", "1.37.3"), named: all, tag: "v1.38.1",
 			images: map[string]string{"cp1": "1.38.1", "cp2": "1.38.1", "cp3": "1.38.1", "w1": "1.38.1"}, stages: []string{"control-plane", "kubelets"}},
 		"a minor upgrade, kubelets after": {nodes: threeAndOne("1.37.3", "1.37.3"), named: all, tag: "v1.38.1",
@@ -193,7 +194,7 @@ func TestPlan(t *testing.T) {
 			}
 		})
 	}
-	// The nodes of a change get one API server.
+	// All nodes of a change must get the same API server.
 	a := planOf(threeAndOne("1.37.1", "1.37.1"), nil, "", nil)
 	for name, tag := range map[string]string{"cp1": "v1.37.2", "cp2": "v1.37.3"} {
 		n := a.Nodes[name]
@@ -206,8 +207,8 @@ func TestPlan(t *testing.T) {
 	}
 }
 
-// The stages of a change that takes the cluster to a new API server: what they select, the image
-// and config they give, and what requires and done read.
+// TestPlanStages proves the content of the stages for a new API server: the nodes they select, the
+// image and config they give, and the versions that requires and done read.
 func TestPlanStages(t *testing.T) {
 	a := planOf(threeAndOne("1.37.3", "1.37.3"), []string{"cp1", "cp2", "cp3", "w1"}, "v1.38.1", map[string]string{"cp1": "1.38.1", "w1": "1.38.1"})
 	resp := answer(t, Plan(a))

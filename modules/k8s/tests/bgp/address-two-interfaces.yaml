@@ -1,4 +1,4 @@
-# A peer at an address on two interfaces, which FRR cannot bind one session to.
+# A peer with an address and two interfaces. FRR can bind a session to only one.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

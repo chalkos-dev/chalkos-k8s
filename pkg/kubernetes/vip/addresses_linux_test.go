@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// The VIPs go on the interface the cluster names, or else on the one with the node's address of
-// their family.
+// The VIPs use the interface set in the cluster, or else the one with the node's address of their
+// family.
 func TestNodeAddresses(t *testing.T) {
 	s := knode.State{Paths: knode.Paths{RunDir: t.TempDir()}}
 	if err := os.WriteFile(s.NodeIP(), []byte("127.0.0.1\n"), 0o644); err != nil {
@@ -41,8 +41,8 @@ func TestNodeAddresses(t *testing.T) {
 	}
 }
 
-// An l2 VIP is announced three times; a routed VIP goes on the interface the node names and is
-// announced none, and a routed VIP without an interface is refused.
+// An l2 VIP is announced three times. A routed VIP uses the interface set for the node and is not
+// announced. Without an interface it is refused.
 func TestNodeAddressesModes(t *testing.T) {
 	s := knode.State{Paths: knode.Paths{RunDir: t.TempDir()}}
 	vips := []netip.Addr{netip.MustParseAddr("10.0.0.10"), netip.MustParseAddr("fd00::10")}
@@ -69,7 +69,7 @@ func TestNodeAddressesModes(t *testing.T) {
 	}
 }
 
-// A routed VIP's holder adds and removes every address and announces none.
+// For a routed VIP every address is added and removed, but none is announced.
 func TestRoutedAnnouncesNothing(t *testing.T) {
 	addrs := []Address{
 		{IP: netip.MustParseAddr("10.0.0.10"), Interface: "node0"},
@@ -93,9 +93,9 @@ func TestRoutedAnnouncesNothing(t *testing.T) {
 	}
 }
 
-// A release removes every address, also when the removal of another one fails, and fails while
-// one may still be on the node: when its removal failed, when it is there after its removal, or
-// when the node's addresses cannot be read.
+// A release removes every address, even if removing another one fails. It fails if an address may
+// still be on the node: its removal failed, it is still there afterwards, or the node's addresses
+// cannot be read.
 func TestReleaseChecksTheRemoval(t *testing.T) {
 	v4 := Address{IP: netip.MustParseAddr("10.0.0.10"), Interface: "eth0"}
 	v6 := Address{IP: netip.MustParseAddr("fd00::10"), Interface: "eth0"}
@@ -135,8 +135,7 @@ func TestReleaseChecksTheRemoval(t *testing.T) {
 	}
 }
 
-// The holder announces only the addresses it added, a few times, and stops once it released
-// them.
+// Only the addresses that were added are announced, a few times. A release stops the announcements.
 func TestAnnouncesAddedAddressesOnly(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		present := Address{IP: netip.MustParseAddr("10.0.0.10"), Interface: "eth0"}
@@ -161,12 +160,12 @@ func TestAnnouncesAddedAddressesOnly(t *testing.T) {
 		if err := a.Acquire(); err != nil {
 			t.Fatal(err)
 		}
-		// The announcements end within their spacing times their number.
+		// All announcements are done after their number times the spacing.
 		time.Sleep(3 * announceSpacing)
 		if count(present) != 0 || count(missing) != 3 {
 			t.Errorf("announced the present address %d times and the added one %d times, want 0 and 3", count(present), count(missing))
 		}
-		// Both stay on the node: acquiring them again announces nothing.
+		// Both addresses are still on the node, so acquiring them again announces nothing.
 		a.add = func(Address) (bool, error) { return false, nil }
 		if err := a.Acquire(); err != nil {
 			t.Fatal(err)
@@ -174,7 +173,7 @@ func TestAnnouncesAddedAddressesOnly(t *testing.T) {
 		if count(missing) != 3 {
 			t.Errorf("announced %d times after acquiring present addresses, want 3", count(missing))
 		}
-		// Released at once after being added again, it is announced no more.
+		// If the address is added again and released immediately, the announcements stop.
 		a.add = func(addr Address) (bool, error) { return addr == missing, nil }
 		if err := a.Acquire(); err != nil {
 			t.Fatal(err)

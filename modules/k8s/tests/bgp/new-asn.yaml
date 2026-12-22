@@ -1,4 +1,4 @@
-# unnumbered.yaml with another AS number of the speaker.
+# unnumbered.yaml with a different AS number for the speaker.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

@@ -17,7 +17,7 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// kubelet stands for the kubelet's health endpoint, healthy or not.
+// kubelet stands in for the kubelet's health endpoint, healthy or not.
 func kubelet(t *testing.T, healthy *bool) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -29,8 +29,8 @@ func kubelet(t *testing.T, healthy *bool) string {
 	return srv.URL + "/healthz"
 }
 
-// checkHealth wants the agent's health to decide as decided, healthy when want is empty, else
-// with an error that holds want.
+// checkHealth checks the agent's health. decided is whether the agent should decide at all. An
+// empty want means healthy, otherwise the error must contain want.
 func checkHealth(t *testing.T, n *testNode, decided bool, want string) {
 	t.Helper()
 	got, err := (&Agent{k: n.k}).Health(context.Background())
@@ -56,7 +56,7 @@ func TestHealthOfAWorker(t *testing.T) {
 		{"healthy", true, true, nil, true, ""},
 		{"kubelet not healthy", true, false, nil, true, "the kubelet is not healthy"},
 		{"Node not registered", true, true, errors.New("nodes \"n1\" not found"), true, "the Node is not registered"},
-		// A worker not given a share yet belongs to no cluster.
+		// A worker without a share belongs to no cluster yet.
 		{"no share", false, false, errors.New("no kubeconfig"), false, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

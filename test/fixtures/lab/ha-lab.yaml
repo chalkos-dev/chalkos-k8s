@@ -1,6 +1,6 @@
-# The lab of TestKubernetesHA: three control planes on the lab's switch, with the MAC addresses
-# their Network documents match and the least memory a control plane runs in; the host reaches
-# each one's API server at a forwarded port.
+# The lab of TestKubernetesHA: three control planes on the lab's switch. The MAC addresses match
+# their Network documents, and the memory is the least a control plane runs in. The host reaches
+# each API server at a forwarded port.
 apiVersion: chalklab.chalkos.dev/v1alpha1
 kind: Lab
 metadata: {name: k8s-ha}

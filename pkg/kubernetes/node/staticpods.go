@@ -14,14 +14,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// RenderStaticPods writes the static pods from the certificates Prepare wrote, unless etcd's
-// data is missing.
+// RenderStaticPods writes the static pods from the certificates that Prepare wrote. It refuses if
+// etcd's data is missing.
 func (s State) RenderStaticPods() error {
 	return s.render("")
 }
 
-// RenderEtcd writes etcd's static pod alone, for a node whose etcd joins as a learner: its API
-// server would not start before etcd is a voter.
+// RenderEtcd writes only etcd's static pod. It is for a node whose etcd joins as a learner, because
+// the API server would not start before etcd is a voter.
 func (s State) RenderEtcd() error {
 	return s.render("etcd.json")
 }
@@ -31,9 +31,10 @@ func (s State) RemoveStaticPods() error {
 	return emptyDir(s.Manifests())
 }
 
-// RefreshStaticPods renders the static pods again when they run on other certificates than the
-// current ones, as chalkd's control-plane loop does when it starts. Manifests that would not
-// change are not written, so no pod starts again. A preparation that runs renders them itself.
+// RefreshStaticPods renders the static pods again if they do not use the current certificates.
+// chalkd's control-plane loop calls it when it starts. Manifests that would not change are not
+// written, so no pod restarts needlessly. While a preparation runs it does nothing, because that
+// renders the pods itself.
 func (s State) RefreshStaticPods() error {
 	unlock, err := s.lockPKI(false)
 	if errors.Is(err, errPKIBusy) {
@@ -57,9 +58,9 @@ func (s State) RefreshStaticPods() error {
 	return err
 }
 
-// refreshFrom writes the static pods from in and the certificates in PKI when one written names
-// other certificates, by their hash, than it would; wrote reports whether it did. It refuses to
-// write them while etcd's data is missing.
+// refreshFrom writes the static pods from in and the certificates in PKI if a written pod has a
+// different certificates hash than it should. wrote reports whether it did. It refuses to write
+// them while etcd's data is missing.
 func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	pods, err := s.pods(in)
 	if err != nil {
@@ -74,8 +75,8 @@ func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	return true, s.writePods(pods, "")
 }
 
-// StaticPodsStale reports whether a static pod of a node that renders them names other
-// certificates, by their hash, than the control plane's current ones.
+// StaticPodsStale reports whether a static pod has a different certificates hash than the control
+// plane's current certificates. It is always false on a node that renders no static pods.
 func (s State) StaticPodsStale() (bool, error) {
 	if renders, err := s.rendersStaticPods(); err != nil || !renders {
 		return false, err
@@ -91,8 +92,8 @@ func (s State) StaticPodsStale() (bool, error) {
 	return s.stale(pods)
 }
 
-// stale reports whether a static pod written names other certificates, by their hash, than its
-// manifest in pods.
+// stale reports whether a written static pod has a different certificates hash than its manifest in
+// pods.
 func (s State) stale(pods map[string][]byte) (bool, error) {
 	for name, data := range pods {
 		rendered, err := os.ReadFile(filepath.Join(s.Manifests(), name))
@@ -117,14 +118,14 @@ func (s State) stale(pods map[string][]byte) (bool, error) {
 	return false, nil
 }
 
-// rendersStaticPods reports whether the node runs the control plane's static pods: once
-// bootstrapped, until it left etcd.
+// rendersStaticPods reports whether the node runs the control plane's static pods. It does so from
+// its bootstrap until it leaves etcd.
 func (s State) rendersStaticPods() (bool, error) {
 	m, _, err := s.ReadMembership()
 	return m == MembershipBootstrapped, err
 }
 
-// certificatesHash returns the hash of the certificates a static pod's manifest names.
+// certificatesHash returns the certificates hash in a static pod's manifest.
 func certificatesHash(manifest []byte) (string, error) {
 	var pod corev1.Pod
 	if err := json.Unmarshal(manifest, &pod); err != nil {
@@ -133,8 +134,8 @@ func certificatesHash(manifest []byte) (string, error) {
 	return pod.Annotations[manifests.CertificatesAnnotation], nil
 }
 
-// render writes the static pods from the files Prepare wrote, or only the one in the file only
-// names.
+// render writes the static pods from the files that Prepare wrote. If only is not empty, it writes
+// just the pod with that file name.
 func (s State) render(only string) error {
 	if err := s.CheckEtcdData(); err != nil {
 		return err
@@ -146,8 +147,8 @@ func (s State) render(only string) error {
 	return s.renderFrom(in, only)
 }
 
-// renderFrom writes the static pods from in and the certificates in PKI, or only the one in the
-// file only names. The caller checks etcd's data first.
+// renderFrom writes the static pods from in and the certificates in PKI. If only is not empty, it
+// writes just the pod with that file name. The caller must check etcd's data first.
 func (s State) renderFrom(in inputs, only string) error {
 	pods, err := s.pods(in)
 	if err != nil {
@@ -156,7 +157,8 @@ func (s State) renderFrom(in inputs, only string) error {
 	return s.writePods(pods, only)
 }
 
-// writePods writes the static pods, or only the one in the file only names.
+// writePods writes the static pods. If only is not empty, it writes just the pod with that file
+// name.
 func (s State) writePods(pods map[string][]byte, only string) error {
 	if err := os.MkdirAll(s.Manifests(), 0o755); err != nil {
 		return err
@@ -172,8 +174,8 @@ func (s State) writePods(pods map[string][]byte, only string) error {
 	return nil
 }
 
-// podInputs reads the cluster file and the node's identity with the addresses Prepare picked,
-// which the static pods are rendered from besides the certificates.
+// podInputs reads what the static pods are rendered from apart from the certificates: the cluster
+// file, and the node's identity with the addresses that Prepare picked.
 func (s State) podInputs() (inputs, error) {
 	in, err := s.readClusterNode()
 	if err != nil {
@@ -219,9 +221,9 @@ func readDir(dir string) (map[string][]byte, error) {
 	return files, err
 }
 
-// StaticPodCertificates are the hashes each static pod written names of the files in PKI it
-// mounts, by the component it runs, as the kubelet copies them to its mirror pod; none before the
-// pods are written. A manifest that names no component is an error.
+// StaticPodCertificates returns, by component, the hash of the mounted PKI files in each written
+// static pod. The kubelet copies this hash to the mirror pod. Before the pods are written there are
+// none. A manifest without a component is an error.
 func (s State) StaticPodCertificates() (map[string]string, error) {
 	entries, err := os.ReadDir(s.Manifests())
 	if errors.Is(err, fs.ErrNotExist) {

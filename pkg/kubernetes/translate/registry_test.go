@@ -6,13 +6,14 @@ import (
 	"testing"
 )
 
-// registryDoc is a ClusterRegistry document called cluster with the spec given as YAML.
+// registryDoc returns a ClusterRegistry document called cluster with the spec, given as YAML.
 func registryDoc(spec string) string {
 	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: ClusterRegistry\nmetadata: {name: cluster}\nspec: " + spec + "\n"
 }
 
-// TestClusterRegistry reads the ClusterRegistry with the schema's default port, none without one,
-// and refuses one whose mirrors name a host twice under two spellings.
+// TestClusterRegistry checks that the ClusterRegistry is read with the schema's default port, and
+// that there is none without the document. A ClusterRegistry whose mirrors have the same host in
+// two spellings is refused.
 func TestClusterRegistry(t *testing.T) {
 	r, ok, err := ClusterRegistry(parseDocs(t, plainHost+registryDoc(`{mirrors: [docker.io], endpoints: ["fd00::11"]}`)))
 	if err != nil || !ok {

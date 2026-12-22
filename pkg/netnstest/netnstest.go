@@ -1,5 +1,5 @@
-// Package netnstest runs a test in a user and network namespace of its own, where it may add
-// interfaces, addresses and routes, and send raw frames, without touching the host's.
+// Package netnstest runs a test in its own user and network namespace. There the test can add
+// interfaces, addresses and routes and send raw frames without changing the host's.
 package netnstest
 
 import (
@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// InNamespace reports whether the test runs in its own user and network namespace. Called
-// outside one, it runs the test again in a new one, as root of it, and returns false.
+// InNamespace reports whether the test runs in its own user and network namespace. If not, it runs
+// the test again as root of a new one and returns false.
 func InNamespace(t *testing.T) bool {
 	t.Helper()
 	if os.Getenv("CHALKOS_K8S_TEST_NETNS") == "1" {
@@ -31,7 +31,7 @@ func InNamespace(t *testing.T) bool {
 	return false
 }
 
-// IP runs ip with the arguments, failing the test when it fails.
+// IP runs ip with args and fails the test if the command fails.
 func IP(t *testing.T, args ...string) {
 	t.Helper()
 	if out, err := exec.Command("ip", args...).CombinedOutput(); err != nil {

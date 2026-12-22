@@ -23,12 +23,12 @@ const (
 	KindWorker       = "worker"
 )
 
-// RotationTargetCAs is the group of the Kubernetes CAs, as the Kubernetes images declare it and
-// chalkctl rotate <cluster>/cas rotates them together.
+// RotationTargetCAs is the group of the Kubernetes CAs. The Kubernetes images declare it, and
+// chalkctl rotate <cluster>/cas rotates the CAs in it together.
 const RotationTargetCAs = "cas"
 
-// CAsTarget is the rotate argument of the Kubernetes CAs of the cluster: <cluster>/cas, or cas
-// alone while the cluster is not known.
+// CAsTarget returns the argument of chalkctl rotate for the cluster's Kubernetes CAs:
+// <cluster>/cas, or only cas while the cluster is not known.
 func CAsTarget(cluster string) string {
 	if cluster == "" {
 		return RotationTargetCAs
@@ -36,60 +36,62 @@ func CAsTarget(cluster string) string {
 	return cluster + "/" + RotationTargetCAs
 }
 
-// Cluster is the node's Kubernetes cluster. translate.Cluster builds it from the node's
-// config and the image's Kubernetes facts (image.json), and nodeconfig writes it to ClusterFile.
+// Cluster is the node's Kubernetes cluster. translate.Cluster builds it from the node's config and
+// the image's Kubernetes facts (image.json). nodeconfig writes it to ClusterFile.
 type Cluster struct {
 	// Kind is the node's kind: KindControlPlane or KindWorker.
 	Kind string `json:"kind"`
-	// Endpoint is the API server's URL, such as https://10.0.0.10:6443: the host of the Endpoint
-	// the Cluster document references, else its first address. Kubeconfigs name it.
+	// Endpoint is the API server's URL, such as https://10.0.0.10:6443. Its host is that of the
+	// Endpoint referenced in the Cluster document, or else that Endpoint's first address.
+	// Kubeconfigs use this URL.
 	Endpoint string `json:"endpoint"`
-	// EndpointAddresses are the addresses of that Endpoint, the first one first. Every dial of
-	// the API server's endpoint that must not depend on DNS, such as certificate renewal, uses
-	// them, and the API server's certificate holds them.
+	// EndpointAddresses are the addresses of that Endpoint, in its order. They are used wherever a
+	// connection to the API server's endpoint must not depend on DNS, such as certificate renewal.
+	// The API server's certificate includes them.
 	EndpointAddresses []netip.Addr `json:"endpointAddresses"`
-	// EndpointChalkdPort is the port of that Endpoint named chalkd, through which workers renew
-	// their node certificates, such as a balancer's forwarded port; 0 when it declares none.
+	// EndpointChalkdPort is the port named chalkd of that Endpoint, such as a forwarded port of a
+	// load balancer. Workers renew their node certificates through it. It is 0 if the Endpoint
+	// declares none.
 	EndpointChalkdPort uint16 `json:"endpointChalkdPort,omitempty"`
 	// Version is the release of the image's kubelet, such as 1.37.1.
 	Version string `json:"version"`
-	// APIServerVersion is the Kubernetes version of the API server images.apiServer names, from
-	// its tag without the leading v, such as 1.37.2.
+	// APIServerVersion is the Kubernetes version of the API server, such as 1.37.2. It comes from
+	// the tag of images.apiServer, without the leading v.
 	APIServerVersion               string `json:"apiServerVersion"`
 	Domain                         string `json:"domain"`
 	AllowSchedulingOnControlPlanes bool   `json:"allowSchedulingOnControlPlanes"`
-	// IPFamilies are the address families nodes have an address of, the primary one first.
+	// IPFamilies are the address families in which nodes have an address, the primary one first.
 	// Empty means ipv4.
 	IPFamilies []nodeip.Family `json:"ipFamilies"`
-	// PodCIDRs and ServiceCIDRs are the pod and service ranges of each family, DNSIPs the cluster
-	// DNS's service address and NodeCIDRMaskSizes the prefix length of each node's part of the
-	// pod range. Only the entries of IPFamilies count.
+	// PodCIDRs and ServiceCIDRs are the pod and service ranges of each family. DNSIPs are the
+	// service addresses of the cluster DNS. NodeCIDRMaskSizes are the prefix lengths of each node's
+	// part of the pod range. Only the entries of IPFamilies count.
 	PodCIDRs          ByFamily[netip.Prefix] `json:"podCIDRs"`
 	ServiceCIDRs      ByFamily[netip.Prefix] `json:"serviceCIDRs"`
 	DNSIPs            ByFamily[netip.Addr]   `json:"dnsIPs"`
 	NodeCIDRMaskSizes ByFamily[int]          `json:"nodeCIDRMaskSizes"`
-	// NodeIP is how nodes without a fixed address pick theirs.
+	// NodeIP is how nodes without a fixed address choose theirs.
 	NodeIP NodeIP `json:"nodeIP"`
-	// Flannel is flannel's configuration when it is the pod network; nil otherwise.
+	// Flannel is flannel's configuration if it is the pod network, and nil otherwise.
 	Flannel *Flannel `json:"flannel"`
-	// VIP is the virtual IP one healthy control-plane node holds at a time.
+	// VIP is the virtual IP that one healthy control-plane node holds at a time.
 	VIP VIP `json:"vip"`
 	// ServiceAccount holds the settings of the cluster's service-account tokens.
 	ServiceAccount ServiceAccount `json:"serviceAccount"`
-	// ExtraArgs are flags of the components by component name, such as kube-apiserver or
-	// kubelet: the kubelet's from the node's Node document, the others' from the Cluster document.
-	// Their names are letters, digits, _, . and -, starting with a letter or digit, without the
-	// leading dashes; the protected flags are refused.
+	// ExtraArgs are extra flags by component name, such as kube-apiserver or kubelet. The kubelet's
+	// come from the node's Node document, the others from the Cluster document. A flag name has no
+	// leading dashes, starts with a letter or digit, and consists of letters, digits, _, . and -.
+	// Protected flags are refused.
 	ExtraArgs map[string]map[string]string `json:"extraArgs"`
 	Images    Images                       `json:"images"`
-	// Container is whether the node runs on chalkos's container platform, as its image records:
-	// the kubelet and, on a control plane's cluster, kube-proxy leave the host's kernel-wide
-	// settings and disk alone. kube-proxy's DaemonSet follows the control plane that renders the
-	// add-ons, so a cluster's nodes are all on the container platform or none.
+	// Container is whether the node runs on chalkos's container platform, as recorded in its image.
+	// The kubelet and kube-proxy then do not touch the host's kernel-wide settings and disk.
+	// kube-proxy's DaemonSet follows the control plane that renders the add-ons, so either all
+	// nodes of a cluster are on the container platform or none.
 	Container bool `json:"container,omitempty"`
 }
 
-// ByFamily holds a value of each address family.
+// ByFamily holds one value per address family.
 type ByFamily[T any] struct {
 	IPv4 T `json:"ipv4"`
 	IPv6 T `json:"ipv6"`
@@ -103,10 +105,10 @@ func (b ByFamily[T]) Of(f nodeip.Family) T {
 	return b.IPv4
 }
 
-// NodeIP is how a node picks its address.
+// NodeIP is how a node chooses its address.
 type NodeIP struct {
-	// ValidSubnets are subnets in CIDR notation to pick the address from; a leading "!" excludes
-	// one. Empty picks any address.
+	// ValidSubnets are the subnets, in CIDR notation, to choose the address from. A leading "!"
+	// excludes a subnet. Empty allows any address.
 	ValidSubnets []string `json:"validSubnets"`
 	// Timeout is how many seconds a node waits for its address.
 	Timeout int `json:"timeout"`
@@ -114,24 +116,25 @@ type NodeIP struct {
 
 // Flannel is how flannel connects the nodes' pods.
 type Flannel struct {
-	// MTU is the MTU flannel's VXLAN assumes for the network between the nodes; its VXLAN
-	// devices and the pods get 50 less. Zero takes the MTU of the interface holding the node's
+	// MTU is the MTU that flannel's VXLAN assumes for the network between the nodes. Its VXLAN
+	// devices and the pods get 50 less. Zero means the MTU of the interface with the node's
 	// address.
 	MTU int `json:"mtu"`
-	// VXLANSourceSubnets are the ranges flannel's VXLAN must come from, at least one of each family
-	// and none overlapping the pod or service ranges; empty takes it from any source.
+	// VXLANSourceSubnets are the ranges flannel's VXLAN must come from. There must be at least one
+	// per family, and none may overlap the pod or service ranges. Empty accepts VXLAN from any
+	// source.
 	VXLANSourceSubnets []netip.Prefix `json:"vxlanSourceSubnets"`
 }
 
 // ServiceAccount holds the settings of the cluster's service-account tokens.
 type ServiceAccount struct {
-	// MaxTokenExpirationSeconds is the longest lifetime of a token the API server issues, from
-	// MinMaxTokenExpiration to MaxMaxTokenExpiration.
+	// MaxTokenExpirationSeconds is the longest lifetime of a token the API server issues. It must
+	// be between MinMaxTokenExpiration and MaxMaxTokenExpiration.
 	MaxTokenExpirationSeconds int64 `json:"maxTokenExpirationSeconds"`
 }
 
-// The bounds of ServiceAccount.MaxTokenExpirationSeconds, which the API server's
-// --service-account-max-token-expiration takes, and its default, which is the Cluster kind's.
+// Limits and default of ServiceAccount.MaxTokenExpirationSeconds. The limits are those of the API
+// server's --service-account-max-token-expiration, and the default is the one of the Cluster kind.
 const (
 	MinMaxTokenExpiration     = time.Hour
 	MaxMaxTokenExpiration     = (1 << 32) * time.Second
@@ -145,12 +148,13 @@ func (s ServiceAccount) MaxTokenExpiration() time.Duration {
 
 // VIP is the cluster's virtual IP.
 type VIP struct {
-	// Addresses are the virtual addresses, at most one per family; none means no virtual IP.
+	// Addresses are the virtual addresses, at most one per family. Empty means no virtual IP.
 	Addresses []netip.Addr `json:"addresses"`
-	// Mode is how the holder makes them reachable, VIPModeL2 or VIPModeRouted.
+	// Mode is how the holder makes the addresses reachable: VIPModeL2 or VIPModeRouted.
 	Mode string `json:"mode"`
-	// Interface is the interface that carries them on this node, from its Node document; empty
-	// means the one with the node's address of their family, which a routed VIP does not allow.
+	// Interface is the interface for the addresses on this node, from its Node document. Empty
+	// means the interface with the node's address of the same family; a routed VIP does not allow
+	// this.
 	Interface string `json:"interface"`
 }
 
@@ -159,8 +163,8 @@ const (
 	// VIPModeL2 adds the VIPs to an interface and announces them with gratuitous ARP and
 	// unsolicited neighbour advertisements.
 	VIPModeL2 = "l2"
-	// VIPModeRouted adds the VIPs to an interface as host addresses and announces nothing on the
-	// link; a routing daemon on the node announces them.
+	// VIPModeRouted adds the VIPs to an interface as host addresses and does not announce them on
+	// the link. A routing daemon on the node has to announce them.
 	VIPModeRouted = "routed"
 )
 
@@ -169,7 +173,7 @@ func ReadCluster(path string) (Cluster, error) {
 	return readFile(path, parseCluster)
 }
 
-// readFile reads the file at path with parse, naming path in parse's errors.
+// readFile reads the file at path with parse. Errors of parse include the path.
 func readFile[T any](path string, parse func([]byte) (T, error)) (T, error) {
 	var zero T
 	data, err := os.ReadFile(path)
@@ -214,8 +218,8 @@ func (c Cluster) Validate() error {
 	if c.Kind != KindControlPlane && c.Kind != KindWorker {
 		return fmt.Errorf("unknown kind %q", c.Kind)
 	}
-	// CoreDNS's Corefile, the service account issuer and the API server's certificate take the
-	// domain as written.
+	// CoreDNS's Corefile, the service account issuer and the API server's certificate use the
+	// domain exactly as written.
 	if !dns.IsName(c.Domain) || strings.Contains(c.Domain, "_") {
 		return fmt.Errorf("the cluster domain %q is not a lower-case DNS name without a trailing dot", c.Domain)
 	}
@@ -225,8 +229,8 @@ func (c Cluster) Validate() error {
 	if c.NodeIP.Timeout < 0 {
 		return fmt.Errorf("nodeIP: the timeout %d is negative", c.NodeIP.Timeout)
 	}
-	// The API server refuses to start with a cap outside these bounds. The seconds are compared
-	// before they become a Duration, which a large value would overflow.
+	// The API server refuses to start with a limit outside these bounds. Compare the seconds before
+	// converting them, because a large value would overflow a Duration.
 	if s := c.ServiceAccount.MaxTokenExpirationSeconds; s < int64(MinMaxTokenExpiration/time.Second) || s > int64(MaxMaxTokenExpiration/time.Second) {
 		return fmt.Errorf("serviceAccount: the maximum token expiration of %d seconds is not between %d and %d, as the API server requires",
 			c.ServiceAccount.MaxTokenExpirationSeconds, int64(MinMaxTokenExpiration/time.Second), int64(MaxMaxTokenExpiration/time.Second))
@@ -252,7 +256,7 @@ func (c Cluster) Validate() error {
 	return c.validateImages()
 }
 
-// validateFamilies refuses unknown families and families listed twice.
+// validateFamilies refuses unknown and duplicate families.
 func (c Cluster) validateFamilies() error {
 	for i, f := range c.IPFamilies {
 		if _, err := nodeip.ParseFamily(string(f)); err != nil {
@@ -265,8 +269,8 @@ func (c Cluster) validateFamilies() error {
 	return nil
 }
 
-// validateFlannel checks flannel's MTU: pods get 50 less, which must leave them their family's
-// minimum MTU, IPv6's 1280 when IPv6 is in use and IPv4's 576 otherwise.
+// validateFlannel checks flannel's MTU. Pods get 50 less, which must still be the minimum MTU: 1280
+// when IPv6 is in use, 576 otherwise.
 func (c Cluster) validateFlannel(families []nodeip.Family) error {
 	if c.Flannel == nil || c.Flannel.MTU == 0 {
 		return nil
@@ -281,8 +285,8 @@ func (c Cluster) validateFlannel(families []nodeip.Family) error {
 	return nil
 }
 
-// validateVIP checks the virtual addresses: at most one of each of the cluster's families, a
-// known mode, and the endpoint's first address among them.
+// validateVIP checks the virtual addresses. There may be at most one for each of the cluster's
+// families, the mode must be known, and the endpoint's first address must be one of them.
 func (c Cluster) validateVIP(families []nodeip.Family) error {
 	for _, ip := range c.VIP.Addresses {
 		if !ip.IsValid() {
@@ -316,14 +320,14 @@ func (c Cluster) Families() []nodeip.Family {
 	return slices.Clone(c.IPFamilies)
 }
 
-// Primary returns the primary address family, the first of IPFamilies. Every value that exists
-// for one family only, such as the kubernetes service's address, follows it.
+// Primary returns the primary address family, the first of IPFamilies. Values that exist for only
+// one family, such as the kubernetes service's address, use this family.
 func (c Cluster) Primary() nodeip.Family {
 	return c.Families()[0]
 }
 
-// Loopback returns the primary family's loopback address. The control plane's own connections on
-// a node use it:
+// Loopback returns the primary family's loopback address. The control plane uses it for its own
+// connections on a node:
 //   - etcd's local listeners and the API server's connection to etcd;
 //   - the connections of the controller-manager, the scheduler and chalkd to the API server.
 func (c Cluster) Loopback() netip.Addr {
@@ -333,17 +337,19 @@ func (c Cluster) Loopback() netip.Addr {
 	return netip.AddrFrom4([4]byte{127, 0, 0, 1})
 }
 
-// LocalAPIServer is where components on a control-plane node reach their own API server.
+// LocalAPIServer returns the URL at which components on a control-plane node reach their own API
+// server.
 func (c Cluster) LocalAPIServer() string {
 	return httpsURL(c.Loopback(), APIServerPort)
 }
 
-// LocalEtcd is where the API server and chalkd on a control-plane node reach its etcd member.
+// LocalEtcd returns the URL at which the API server and chalkd on a control-plane node reach its
+// etcd member.
 func (c Cluster) LocalEtcd() string {
 	return EtcdClientURL(c.Loopback())
 }
 
-// VIPAddresses returns the virtual addresses, IPv4-mapped ones in their IPv4 form.
+// VIPAddresses returns the virtual addresses, with IPv4-mapped ones converted to IPv4.
 func (c Cluster) VIPAddresses() []netip.Addr {
 	var vips []netip.Addr
 	for _, ip := range c.VIP.Addresses {
@@ -361,8 +367,8 @@ func parseEndpoint(endpoint string) (*url.URL, error) {
 	return u, nil
 }
 
-// EndpointHost returns the host of the endpoint's URL, its DNS name or its first address. It is
-// empty for an endpoint Validate refuses.
+// EndpointHost returns the host of the endpoint's URL, which is its DNS name or its first address.
+// It is empty for an endpoint that Validate refuses.
 func (c Cluster) EndpointHost() string {
 	u, err := parseEndpoint(c.Endpoint)
 	if err != nil {
@@ -371,13 +377,13 @@ func (c Cluster) EndpointHost() string {
 	return u.Hostname()
 }
 
-// APIServerServiceIP returns the first address of the primary family's service range, which
-// the kubernetes service gets: the API server creates it in that family alone.
+// APIServerServiceIP returns the first address of the primary family's service range. It is the
+// address of the kubernetes service, which the API server creates only in that family.
 func (c Cluster) APIServerServiceIP() netip.Addr {
 	return c.ServiceCIDRs.Of(c.Primary()).Masked().Addr().Next()
 }
 
-// EndpointAddressList returns the endpoint's addresses, IPv4-mapped ones in their IPv4 form.
+// EndpointAddressList returns the endpoint's addresses, with IPv4-mapped ones converted to IPv4.
 func (c Cluster) EndpointAddressList() []netip.Addr {
 	out := make([]netip.Addr, len(c.EndpointAddresses))
 	for i, ip := range c.EndpointAddresses {
@@ -386,7 +392,7 @@ func (c Cluster) EndpointAddressList() []netip.Addr {
 	return out
 }
 
-// EndpointName returns the endpoint's DNS name, empty when its URL names an address.
+// EndpointName returns the endpoint's DNS name, or "" when its URL has an address.
 func (c Cluster) EndpointName() string {
 	host := c.EndpointHost()
 	if _, err := netip.ParseAddr(host); err == nil {
@@ -395,9 +401,9 @@ func (c Cluster) EndpointName() string {
 	return host
 }
 
-// EndpointDialURL is the endpoint's URL with its first address in place of its host: where
-// chalkd dials the API server at the endpoint, so the join needs no DNS. The API server's
-// certificate holds every address of the endpoint. It is the URL itself without addresses.
+// EndpointDialURL returns the endpoint's URL with the host replaced by its first address, so that
+// chalkd can join without DNS. The API server's certificate includes every address of the endpoint.
+// Without addresses it returns the URL unchanged.
 func (c Cluster) EndpointDialURL() string {
 	u, err := parseEndpoint(c.Endpoint)
 	if err != nil || len(c.EndpointAddresses) == 0 {

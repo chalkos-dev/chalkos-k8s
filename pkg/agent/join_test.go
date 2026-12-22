@@ -28,12 +28,12 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// joinPeerURL is where the joining node's etcd listens for its peers: the node's address in
-// joiningNode, on etcd's peer port.
+// joinPeerURL is the peer URL of the joining node's etcd: the node's address in joiningNode and
+// etcd's peer port.
 const joinPeerURL = "https://127.0.0.2:2380"
 
-// joiningNode is a control-plane node at 127.0.0.2 that is not bootstrapped, and the running
-// member cp0 of the cluster it finds at its endpoint.
+// joiningNode returns a control-plane node at 127.0.0.2 that is not bootstrapped, and the running
+// member cp0 of the cluster at its endpoint.
 func joiningNode(t *testing.T) (*testNode, *etcdtest.Member, *etcd.Client) {
 	t.Helper()
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -70,9 +70,9 @@ func members(t *testing.T, cli *etcd.Client) []etcd.Member {
 	return list
 }
 
-// A control plane that is not bootstrapped joins the cluster at its endpoint as a learner,
-// starts etcd alone, and once promoted the rest of its control plane and its control plane's
-// loop.
+// A control plane that is not bootstrapped joins the cluster at its endpoint as a learner. At first
+// it starts only etcd. Once promoted, it starts the rest of its control plane and the control
+// plane's loop.
 func TestJoin(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -95,7 +95,8 @@ func TestJoin(t *testing.T) {
 	if err != nil || len(pin) != 1 || pin[0].String() != "127.0.0.2" {
 		t.Fatalf("pin = %v, %v", pin, err)
 	}
-	// The peers know the learner, which has not started and so sorts first, by the pinned address.
+	// The peers know the learner by the pinned address. It has not started, so it has no name and
+	// sorts first.
 	if list := members(t, cli); len(list) != 2 || !slices.Equal(list[0].PeerURLs, []string{k8s.EtcdPeerURL(pin[0])}) {
 		t.Errorf("members %+v, want the learner at the pinned address %s", list, pin[0])
 	}
@@ -103,7 +104,7 @@ func TestJoin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// What the kubelet does with etcd's static pod: etcd runs and writes its data.
+	// Do what the kubelet does with etcd's static pod: run etcd, which writes its data.
 	etcdtest.StartExisting(t, *share.EtcdCA, "n1", joinPeerURL, strings.TrimSpace(string(initial)))
 	write(t, filepath.Join(p.EtcdData, "member", "snap", "db"), "")
 
@@ -128,15 +129,15 @@ func TestJoin(t *testing.T) {
 	if got := s.Status(t).State; got != "bootstrapped" {
 		t.Errorf("state %q after the join", got)
 	}
-	// The node is a member now; it is never bootstrapped.
+	// The node is a member now, so a bootstrap must be refused.
 	_, err = s.Bootstrap(context.Background())
 	if !errors.Is(err, ErrBootstrappedAlready) {
 		t.Errorf("bootstrap after the join: %v, want ErrBootstrappedAlready", err)
 	}
 }
 
-// A member at the node's address that the node does not remember adding is stale: the join
-// stops and names it until an operator removes it.
+// A member at the node's address that the node does not remember adding is stale. The join stops
+// and reports it until an operator removes it.
 func TestJoinStopsAtStaleMember(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -160,7 +161,7 @@ func TestJoinStopsAtStaleMember(t *testing.T) {
 	}
 }
 
-// A node that pinned itself and added its learner continues with that learner.
+// A node that already pinned itself and added its learner continues with that learner.
 func TestJoinResumes(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -188,7 +189,7 @@ func TestJoinResumes(t *testing.T) {
 	}
 }
 
-// Without a cluster at the endpoint the node waits, for a bootstrap or the cluster.
+// Without a cluster at the endpoint, the node waits for a bootstrap or for the cluster to appear.
 func TestJoinWaitsForCluster(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -266,8 +267,8 @@ func TestBootstrapRefusedWhileJoining(t *testing.T) {
 	}
 }
 
-// stallJoin starts a join that cannot add its learner, as etcd takes one learner at a time and
-// the cluster has another, and waits until it tried.
+// stallJoin starts a join that cannot add its learner and waits until it tried. etcd takes one
+// learner at a time, and the cluster already has another.
 func stallJoin(t *testing.T, s *testNode, cli *etcd.Client) etcd.Member {
 	t.Helper()
 	k := s.k
@@ -292,8 +293,8 @@ func stopJoin(t *testing.T, k *side) {
 	})
 }
 
-// A node whose learner may have been added, as when the reply to the addition was lost, never
-// bootstraps a cluster of its own.
+// A node whose learner may have been added, even though the reply was lost, never bootstraps its
+// own cluster.
 func TestBootstrapRefusedAfterJoinStarted(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -321,7 +322,8 @@ func TestBootstrapRefusedAfterJoinStarted(t *testing.T) {
 	}
 }
 
-// Once the join started, the status names it and why it stalls, never a wait for the cluster.
+// Once the join has started, the status shows the join and why it stalls, and never that it waits
+// for the cluster.
 func TestJoinStatusAfterStall(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -343,7 +345,7 @@ func TestJoinStatusAfterStall(t *testing.T) {
 	})
 	unreachable.Store(true)
 	testwait.Eventually(t, "the unreachable cluster's state", func() bool { return s.Status(t).State == prefix+"connection refused" })
-	// chalkd started again remembers the join.
+	// A restarted chalkd remembers the join.
 	fresh := newSide(Options{Paths: k.state.Paths})
 	st, err := fresh.status(context.Background())
 	if err != nil {
@@ -359,8 +361,8 @@ func exists(path string) bool {
 	return err == nil
 }
 
-// Requests to etcd end after the timeout, so a cluster that does not answer never holds up the
-// join, which tries again.
+// Requests to etcd end after the timeout, so a cluster that does not answer cannot block the join,
+// which tries again.
 func TestJoinBoundsEtcdRequests(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -386,8 +388,8 @@ func TestJoinBoundsEtcdRequests(t *testing.T) {
 	k.membership.Unlock()
 }
 
-// Endpoints of two etcd clusters, as after two separate bootstraps, are refused before the node
-// adds itself.
+// Endpoints that belong to two etcd clusters, as after two separate bootstraps, are refused before
+// the node adds itself.
 func TestJoinRefusesSplitClusters(t *testing.T) {
 	s, cp0, cli := joiningNode(t)
 	k := s.k
@@ -420,8 +422,8 @@ func TestJoinRefusesSplitClusters(t *testing.T) {
 	}
 }
 
-// A bootstrapped control plane whose etcd belongs to another cluster than the other control
-// planes' reports the split and changes nothing.
+// A bootstrapped control plane reports a split when its etcd belongs to a different cluster than
+// the other control planes'. It changes nothing.
 func TestControlPlaneReportsSplit(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -454,8 +456,8 @@ func TestControlPlaneReportsSplit(t *testing.T) {
 	}
 }
 
-// A node that finds no member of its own and holds etcd data from an earlier membership refuses
-// to join, and deletes nothing.
+// A node without a member of its own that has etcd data from an earlier membership refuses to join
+// and deletes nothing.
 func TestJoinRefusesEarlierEtcdData(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -476,7 +478,7 @@ func TestJoinRefusesEarlierEtcdData(t *testing.T) {
 	}
 }
 
-// A learner removed while the node joins stops the join, which keeps what it wrote.
+// The join stops when its learner is removed, and keeps the files it wrote.
 func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 	s, _, cli := joiningNode(t)
 	k := s.k
@@ -507,7 +509,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 		}
 	}
 
-	// A join resumed later stops again rather than adding another learner.
+	// A join resumed later stops again and does not add another learner.
 	k.setJoinStep("")
 	k.startLoops()
 	testwait.Eventually(t, "the resumed join to stop", func() bool {
@@ -521,7 +523,7 @@ func TestJoinStopsWhenLearnerRemoved(t *testing.T) {
 	}
 }
 
-// The join reports that its learner did not catch up in time, and tries again.
+// The join reports when its learner did not catch up in time, and tries again.
 func TestJoinReportsPromoteTimeout(t *testing.T) {
 	s, _, _ := joiningNode(t)
 	k := s.k
@@ -532,8 +534,8 @@ func TestJoinReportsPromoteTimeout(t *testing.T) {
 	})
 }
 
-// clusterAnswers tells an API server of the share's CA from one of another CA, which refuses a
-// bootstrap, and from no answer, which the first bootstrap behind a VIP no node holds needs.
+// clusterAnswers tells three cases apart: an API server of the share's CA, one of another CA, which
+// refuses a bootstrap, and no answer, which the first bootstrap behind a VIP needs.
 func TestClusterAnswers(t *testing.T) {
 	srv := httptest.NewTLSServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -553,8 +555,8 @@ func TestClusterAnswers(t *testing.T) {
 	if answers, err := clusterAnswers(ctx, k8s.Cluster{Endpoint: closedURL}, other); answers || err != nil {
 		t.Errorf("no API server: %v, %v; want false", answers, err)
 	}
-	// An endpoint with a host dials its address and verifies the certificate for the host, which
-	// the test server's certificate holds: example.com is never resolved.
+	// For an endpoint with a host name, the address is dialled and the certificate is verified for
+	// the host. The test server's certificate includes example.com, which is never resolved.
 	port := srv.Listener.Addr().(*net.TCPAddr).Port
 	named := k8s.Cluster{Endpoint: "https://example.com:" + strconv.Itoa(port), EndpointAddresses: []netip.Addr{netip.MustParseAddr("127.0.0.1")}}
 	if answers, err := clusterAnswers(ctx, named, own); !answers || err != nil {

@@ -1,5 +1,5 @@
 # The nodes pull every image through the test's registry, a container at 192.168.100.100 on their
-# network, which serves plain HTTP.
+# network that serves plain HTTP.
 apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
 metadata: {name: e2e}

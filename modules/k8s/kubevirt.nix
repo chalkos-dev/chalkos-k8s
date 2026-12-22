@@ -1,6 +1,6 @@
-# KubeVirt: the kubevirt module group, loaded on demand. kubevirt.iommu turns the IOMMU on for
-# devices passed through to virtual machines and loads vfio_pci, which binds them: no pod can load
-# it, as containers hold no CAP_SYS_MODULE.
+# KubeVirt's kernel modules, loaded on demand. kubevirt.iommu turns on the IOMMU for devices passed
+# through to virtual machines and loads vfio_pci, which binds them. It has to load at boot, because
+# containers have no CAP_SYS_MODULE and so no pod can load it.
 {
   config,
   lib,

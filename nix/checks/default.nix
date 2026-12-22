@@ -1,6 +1,6 @@
-# The repository's checks beside the image's tests: the Go tests and vet, the schemas the Go tests
-# read against the image's, the format of the Go and Nix code, and that go.mod and flake.lock pin
-# the same chalkos and chalkos-router once go.mod requires them.
+# The repository's checks, in addition to the image's tests: the Go tests and vet, the copied
+# schemas, the format of the Go and Nix code, the CI matrix, and that go.mod and flake.lock pin the
+# same chalkos and chalkos-router.
 {
   pkgs,
   chalkos-k8s,
@@ -10,7 +10,8 @@
   schemas,
 }:
 {
-  # Test the workflow selector against the real flake exports without booting VMs.
+  # Tests which checks CI selects by label, against the flake's real exports and without booting
+  # VMs.
   ci-matrix =
     let
       exports = import ../ci-checks.nix vmPackages;
@@ -43,7 +44,7 @@
         test "$(selectChecks pull_request '["e2e","vm","e2e:ha","vm:bgp"]')" = "$expected"
         test "$(selectChecks pull_request '["e2e"]')" = '["e2e.bgp","e2e.cluster","e2e.reboot"]'
         test "$(selectChecks pull_request '["vm:bgp","e2e:bgp"]')" = '["e2e.bgp","vmChecks.bgp"]'
-        # A nightly run should fail visibly if either export disappears.
+        # The nightly run must fail visibly if one of the exports disappears.
         for group in vmChecks e2e; do
           if exports=$(jq --arg group "$group" '.[$group] = []' <<<"$exports") selectChecks schedule null; then
             echo "accepted an empty $group" >&2
@@ -62,7 +63,7 @@
 
   go-test = chalkos-k8s.overrideAttrs (old: {
     pname = "chalkos-k8s-go-test";
-    # The node address picker's tests add links and addresses with ip in a network namespace.
+    # The tests of the node address picker use ip in a network namespace.
     nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.iproute2 ];
     buildPhase = ''
       runHook preBuild
@@ -74,7 +75,8 @@
     doCheck = false;
   });
 
-  # The Go tests read the image's schemas from test/fixtures/schemas; copy them there again with
+  # The Go tests read a copy of the image's schemas from test/fixtures/schemas. This check fails
+  # when the copy is outdated. Build the new one with
   # nix build .#nixosConfigurations.k8s-<minor>-kvm.config.system.build.chalkosSchemas.
   schemas-fixture =
     pkgs.runCommand "chalkos-k8s-schemas-fixture" { nativeBuildInputs = [ pkgs.diffutils ]; }
@@ -107,8 +109,8 @@
             exit 1
           fi
         fi
-        # go.mod requires the chalkos and the chalkos-router that flake.lock pins: the commit of a
-        # pseudo-version, or the tag the flake's input names.
+        # go.mod must require the versions that flake.lock pins: the same commit for a
+        # pseudo-version, otherwise the tag in the flake's input.
         for input in chalkos chalkos-router; do
           want=$(grep -oP "github.com/chalkos-dev/$input \Kv\S+" go.mod || true)
           [ -n "$want" ] || continue

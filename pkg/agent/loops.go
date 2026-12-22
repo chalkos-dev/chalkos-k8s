@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// loopGroup runs loops that end together: each runs in the group's context until Stop ends it.
+// loopGroup runs loops that end together. Each runs in the group's context until Stop ends it.
 type loopGroup struct {
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -16,7 +16,7 @@ type loopGroup struct {
 	loops []loop
 }
 
-// loop is a loop of a group, named for the log, and the channel closed once it ended.
+// loop is a loop of a group. name is for the log. The channel is closed once the loop ended.
 type loop struct {
 	name string
 	done chan struct{}
@@ -27,8 +27,8 @@ func newLoopGroup() *loopGroup {
 	return &loopGroup{ctx: ctx, cancel: cancel}
 }
 
-// Go runs f in the group's context, as the loop name. Go after Stop runs f in the ended context,
-// and Stop does not wait for it.
+// Go runs f as the loop name in the group's context. After Stop that context has ended, and Stop
+// does not wait for f.
 func (g *loopGroup) Go(name string, f func(ctx context.Context)) {
 	done := make(chan struct{})
 	g.mu.Lock()
@@ -40,8 +40,8 @@ func (g *loopGroup) Go(name string, f func(ctx context.Context)) {
 	}()
 }
 
-// Stop ends the group's context and waits for its loops, up to timeout for all of them together
-// or until ctx ends. It logs the loops that did not end in time.
+// Stop ends the group's context and waits until all its loops ended, the timeout passed or ctx
+// ended. The timeout covers all loops together. It logs the loops that did not end in time.
 func (g *loopGroup) Stop(ctx context.Context, timeout time.Duration) {
 	g.cancel()
 	g.mu.Lock()

@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
 
-// joinAsLearner adds the node as a learner unless one of the members is its own, as a control
-// plane joining does.
+// joinAsLearner adds the node as a learner unless one of the members is already its own, like a
+// joining control plane.
 func joinAsLearner(ctx context.Context, cli *Client, name, peerURL string, resume bool) (Member, string, error) {
 	list, err := cli.Members(ctx)
 	if err != nil {
@@ -42,7 +42,7 @@ func dial(t *testing.T, ca pki.CertKey, members ...*etcdtest.Member) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// etcd refuses to change its members for seconds after one joined; Remove asks again soon.
+	// etcd refuses to change its members for some seconds after one joined. Retry soon.
 	cli.RetryInterval = 50 * time.Millisecond
 	t.Cleanup(func() { cli.Close() })
 	return cli
@@ -59,8 +59,8 @@ func members(t *testing.T, cli *Client) []Member {
 	return list
 }
 
-// A write over a connection that stays open but no longer answers fails once the client's
-// unanswered ping dropped the connection, also without a deadline of its own.
+// A write over a connection that stays open but no longer answers fails once the client dropped the
+// connection after an unanswered ping. This also works for a write without a deadline.
 func TestDialDropsStalledConnection(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -95,8 +95,8 @@ func TestDialDropsStalledConnection(t *testing.T) {
 	}
 }
 
-// A node joins as a learner, starts its member with the initial cluster Join returns, and is
-// promoted once it caught up.
+// A node joins as a learner, starts its member with the initial cluster it was given, and is
+// promoted once it has caught up.
 func TestJoinAndPromote(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m1 := etcdtest.StartNew(t, ca, "m1")
@@ -124,7 +124,7 @@ func TestJoinAndPromote(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The leader commits the promotion before m2 applies it, and a learner refuses to list the
-	// members, so ask m2 until it answers as a voter.
+	// members. Ask m2 until it answers as a voter.
 	m2cli := dial(t, ca, m2)
 	var list []Member
 	testwait.Eventually(t, "m2 to apply its promotion", func() bool {
@@ -151,8 +151,8 @@ func TestJoinAndPromote(t *testing.T) {
 	}
 }
 
-// A node that remembers adding itself continues with its member; one that does not finds a
-// stale member and stops.
+// A node that remembers adding itself continues with its member. A node that does not finds a stale
+// member and stops.
 func TestJoinResumesOrFindsStaleMember(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m1 := etcdtest.StartNew(t, ca, "m1")
@@ -165,7 +165,7 @@ func TestJoinResumesOrFindsStaleMember(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Not started yet: the member has no name, only the peer URL.
+	// The member has not started yet, so it has only the peer URL and no name.
 	again, againInitial, err := joinAsLearner(ctx, cli, "m2", peerURL, true)
 	if err != nil || again.ID != added.ID || againInitial != initial {
 		t.Errorf("resume before the start: %+v, %q, %v", again, againInitial, err)
@@ -179,23 +179,23 @@ func TestJoinResumesOrFindsStaleMember(t *testing.T) {
 	}
 
 	etcdtest.StartExisting(t, ca, "m2", peerURL, initial)
-	// Started: the member has the node's name.
+	// The member has started and has the node's name.
 	if again, _, err := joinAsLearner(ctx, cli, "m2", peerURL, true); err != nil || again.ID != added.ID {
 		t.Errorf("resume after the start: %+v, %v", again, err)
 	}
 	if err := cli.Promote(ctx, added.ID, 100*time.Millisecond, 10*time.Second); err != nil {
 		t.Fatal(err)
 	}
-	// A reinstalled node, which remembers nothing, finds its old member.
+	// A reinstalled node remembers nothing and finds its old member.
 	_, _, err = joinAsLearner(ctx, cli, "m2", peerURL, false)
 	if !errors.As(err, &stale) || stale.Member.Name != "m2" || err.Error() != "etcd has a member m2 already" {
 		t.Errorf("reinstalled node: %v, want the stale member m2", err)
 	}
-	// A member of the name at another address is never the node's own.
+	// A member with the same name at another address is never the node's own.
 	if _, _, err := joinAsLearner(ctx, cli, "m2", etcdtest.PeerURL(t), true); !errors.As(err, &stale) {
 		t.Errorf("same name, other peer URL: %v, want the stale member", err)
 	}
-	// Nor is a member of another name at the node's address.
+	// A member with another name at the node's address is not its own either.
 	if _, _, err := joinAsLearner(ctx, cli, "m3", peerURL, true); !errors.As(err, &stale) {
 		t.Errorf("other name, same peer URL: %v, want the stale member", err)
 	}
@@ -267,13 +267,13 @@ func TestCheckQuorum(t *testing.T) {
 	}
 }
 
-// join adds a voter of the name to the cluster cli reaches.
+// join adds a voter with the name to the cluster that cli is connected to.
 func join(t *testing.T, ctx context.Context, cli *Client, ca pki.CertKey, name string) *etcdtest.Member {
 	t.Helper()
 	peerURL := etcdtest.PeerURL(t)
 	var added Member
 	var initial string
-	// etcd adds no member while one it just promoted is not yet in touch with the others.
+	// etcd adds no member while the one it just promoted is still out of touch with the others.
 	err := poll.UntilDone(ctx, "the learner", 100*time.Millisecond, func(ctx context.Context) (err error) {
 		added, initial, err = joinAsLearner(ctx, cli, name, peerURL, false)
 		return err
@@ -293,7 +293,8 @@ func TestRemove(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m1 := etcdtest.StartNew(t, ca, "m1")
 	cli := dial(t, ca, m1)
-	// Three joins and four removals, each of which may wait for etcd to count on its members again.
+	// There are three joins and four removals, and each may have to wait until etcd counts on its
+	// members again.
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 	join(t, ctx, cli, ca, "m2")
@@ -303,7 +304,7 @@ func TestRemove(t *testing.T) {
 	list := members(t, cli)
 	m2, _ := Find(list, "m2")
 	down, _ := Find(list, "m3")
-	// Without m2, m1 and the stopped m3 would be left: one healthy voter of two.
+	// Without m2, only m1 and the stopped m3 would remain: one healthy voter of two.
 	var quorum *QuorumError
 	if err := cli.Remove(ctx, m2.ID, false, ""); !errors.As(err, &quorum) {
 		t.Errorf("remove m2 while m3 is down: %v, want a quorum error", err)
@@ -319,7 +320,7 @@ func TestRemove(t *testing.T) {
 		t.Errorf("members %+v, want m1 and m2", list)
 	}
 
-	// A member that just joined goes too, once etcd counts on the others.
+	// A member that just joined can be removed too, once etcd counts on the others.
 	m4 := join(t, ctx, cli, ca, "m4")
 	list = members(t, cli)
 	fresh, err := Find(list, m4.Name)
@@ -330,7 +331,7 @@ func TestRemove(t *testing.T) {
 		t.Errorf("remove the member that just joined: %v", err)
 	}
 
-	// A learner that never started goes at any time.
+	// A learner that never started can be removed at any time.
 	learner, _, err := joinAsLearner(ctx, cli, "m5", etcdtest.PeerURL(t), false)
 	if err != nil {
 		t.Fatal(err)
@@ -340,8 +341,8 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-// Find takes a member's name, or its ID in hex with or without leading zeros, as etcdctl's
-// %016x prints it and %x does.
+// Find accepts a member's name, or its ID in hex. The ID may have leading zeros, as etcdctl prints
+// it with %016x, or none, as with %x.
 func TestFind(t *testing.T) {
 	list := []Member{{ID: 0xabc, Name: "cp1"}, {ID: 0xdef}, {ID: 0x0bcdef0123456789, Name: "cp2"}}
 	for query, want := range map[string]uint64{
@@ -357,8 +358,8 @@ func TestFind(t *testing.T) {
 	}
 }
 
-// Endpoints of one cluster agree; endpoints of two clusters, as after two separate bootstraps,
-// are refused; endpoints that do not answer are left out.
+// Endpoints of one cluster are accepted. Endpoints of two clusters, as after two separate
+// bootstraps, are refused. Endpoints that do not answer are left out.
 func TestOneCluster(t *testing.T) {
 	t.Parallel()
 	ca := etcdtest.NewCA(t)
@@ -370,8 +371,8 @@ func TestOneCluster(t *testing.T) {
 	other := etcdtest.StartNew(t, ca, "other")
 	silent := etcdtest.Silent(t)
 
-	// The members answer well within the deadline also on a busy machine. The silent endpoint
-	// holds each call until its deadline, so the two calls run at once.
+	// The deadline is long enough for the members even on a busy machine. The silent endpoint holds
+	// up each call until its deadline, so the two calls run at the same time.
 	var answered []string
 	var err, splitErr error
 	var wg sync.WaitGroup
@@ -412,7 +413,7 @@ func TestOneCluster(t *testing.T) {
 	}
 }
 
-// Promoting a learner that was removed fails at once.
+// Promoting a removed learner fails at once.
 func TestPromoteRemovedLearner(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m1 := etcdtest.StartNew(t, ca, "m1")
@@ -431,7 +432,7 @@ func TestPromoteRemovedLearner(t *testing.T) {
 	}
 }
 
-// Local finds the member that answers at an endpoint.
+// Local returns the member that answers at an endpoint.
 func TestLocal(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m1 := etcdtest.StartAdvertising(t, ca, "m1", "https://192.0.2.1:2380")
@@ -452,8 +453,8 @@ func TestLocal(t *testing.T) {
 	}
 }
 
-// Self finds the member of the node's name, or a learner that never started at its peer URL, and
-// takes no other member for the node's.
+// Self finds the member with the node's name, or a learner at its peer URL that never started. It
+// never returns another member.
 func TestSelf(t *testing.T) {
 	members := []Member{
 		{ID: 1, Name: "cp1", PeerURLs: []string{"https://10.0.0.1:2380"}},
@@ -477,8 +478,8 @@ func TestSelf(t *testing.T) {
 	}
 }
 
-// waitLeader waits until etcd, as cli asks it, is led by the member with the ID, or by any member
-// when the ID is 0, and returns the leader it saw last.
+// waitLeader waits until the member with the ID leads etcd, or any member if the ID is 0. It
+// returns the last leader it saw.
 func waitLeader(t *testing.T, ctx context.Context, cli *Client, id uint64) Member {
 	t.Helper()
 	var leader Member
@@ -495,8 +496,8 @@ func waitLeader(t *testing.T, ctx context.Context, cli *Client, id uint64) Membe
 	return leader
 }
 
-// threeMembers starts the members m1, m2 and m3 and returns a client of all three, so that it
-// still answers once one of them is removed.
+// threeMembers starts the members m1, m2 and m3. The returned client connects to all three, so it
+// still works after one of them is removed.
 func threeMembers(t *testing.T, ctx context.Context) *Client {
 	t.Helper()
 	ca := etcdtest.NewCA(t)
@@ -507,9 +508,9 @@ func threeMembers(t *testing.T, ctx context.Context) *Client {
 	return dial(t, ca, m1, m2, m3)
 }
 
-// The leader hands its leadership to the member named, when that is a healthy voter, else to the
-// first healthy voter by name; a member that does not lead, or a leader without another healthy
-// voter, hands nothing off.
+// The leader hands its leadership to the given member if that is a healthy voter, and otherwise to
+// the first healthy voter by name. Nothing is handed off if the member does not lead or there is no
+// other healthy voter.
 func TestHandOff(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -540,7 +541,8 @@ func TestHandOff(t *testing.T) {
 	}
 	waitLeader(t, ctx, cli, to.ID)
 
-	// The leader is now others[1]; a name that is no member falls back to the first healthy voter.
+	// The leader is now others[1]. For a name that is not a member, the first healthy voter takes
+	// over.
 	list = members(t, cli)
 	rest := slices.DeleteFunc(slices.Clone(list), func(m Member) bool { return m.ID == to.ID })
 	next, err := cli.HandOff(ctx, list, nil, to.ID, "nope")
@@ -553,8 +555,8 @@ func TestHandOff(t *testing.T) {
 	waitLeader(t, ctx, cli, next.ID)
 }
 
-// Remove hands the leadership of the member it removes off first, and removes it also when that
-// fails; Logf tells which.
+// Remove first hands off the leadership of the member it removes. If that fails, it removes the
+// member anyway. Logf reports which happened.
 func TestRemoveHandsOffTheLeadership(t *testing.T) {
 	t.Parallel()
 	for name, tc := range map[string]struct {
@@ -573,8 +575,8 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 			var logged []string
 			cli.Logf = func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
 			leader := waitLeader(t, ctx, cli, 0)
-			// The other members remove it, as chalkd's leave does: a member that is removed stops,
-			// failing a request it serves itself with "server stopped".
+			// Remove it through the other members, as chalkd's leave does. A removed member stops,
+			// and a request that it serves itself fails with "server stopped".
 			var others []string
 			for _, m := range members(t, cli) {
 				if m.ID != leader.ID {
@@ -595,9 +597,9 @@ func TestRemoveHandsOffTheLeadership(t *testing.T) {
 	}
 }
 
-// A reservation is its holder's until it expires or is released: another holder gets the
-// holder's name, its holder renews it, a shorter one never cuts it short, Release deletes it for
-// its holder alone, and Unreserve the holder it names alone.
+// A reservation belongs to its holder until it expires or is released. Another caller gets the
+// holder's name. The holder can renew it, but a shorter renewal does not shorten it. Release and
+// Unreserve delete it only for the holder they are given.
 func TestReservation(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")
@@ -644,8 +646,8 @@ func TestReservation(t *testing.T) {
 	}
 }
 
-// Unreserve with a lease deletes the reservation only while it is on that lease, and the mark
-// only while its holder is the one named.
+// Unreserve with a lease deletes the reservation only if it is on that lease, and the mark only if
+// it has the given holder.
 func TestUnreserveLease(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")
@@ -675,8 +677,8 @@ func TestUnreserveLease(t *testing.T) {
 	}
 }
 
-// racingKV takes a turn before the first transaction it passes on, as another client that writes
-// between a read and the transaction that depends on it.
+// racingKV runs a function before the first transaction it passes on. This simulates another client
+// that writes between a read and the transaction that depends on it.
 type racingKV struct {
 	clientv3.KV
 	turn func()
@@ -690,8 +692,8 @@ func (r *racingKV) Txn(ctx context.Context) clientv3.Txn {
 	return r.KV.Txn(ctx)
 }
 
-// A reservation the same holder took for longer between ReserveLease's read and its write keeps
-// its lease: ReserveLease reads it again rather than cutting it short.
+// If the same holder reserves for longer between ReserveLease's read and its write, that lease is
+// kept. ReserveLease reads the reservation again and does not shorten it.
 func TestReserveLeaseKeepsConcurrentLongerLease(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")
@@ -713,15 +715,15 @@ func TestReserveLeaseKeepsConcurrentLongerLease(t *testing.T) {
 	if err != nil || r.Holder != "a" || r.Granted != 30*time.Minute || r.Lease == lease {
 		t.Errorf("Reservation() = %+v, %v; want a's of 30m", r, err)
 	}
-	// The mark is on the lease ReserveLease granted.
+	// The mark is on the lease that ReserveLease granted.
 	resp, err := cli.Get(ctx, mark)
 	if err != nil || len(resp.Kvs) != 1 || string(resp.Kvs[0].Value) != "a" || resp.Kvs[0].Lease != lease {
 		t.Errorf("mark = %v, %v; want a's on lease %x", resp, err, lease)
 	}
 }
 
-// Release with a mark leaves the reservation while the mark is there; ReleaseLease deletes the
-// mark while it is on its lease, also when the reservation moved to another one.
+// Release keeps the reservation while the mark exists. ReleaseLease deletes the mark if it is on
+// the given lease, even if the reservation has moved to another one.
 func TestReleaseWithMark(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")
@@ -754,8 +756,8 @@ func TestReleaseWithMark(t *testing.T) {
 	}
 }
 
-// ReleaseLease deletes a reservation only while it is on the lease ReserveLease granted: one its
-// holder moved to a longer lease since stays.
+// ReleaseLease deletes a reservation only if it is still on the lease that ReserveLease granted. If
+// its holder has moved it to a longer lease, it stays.
 func TestReleaseLease(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")

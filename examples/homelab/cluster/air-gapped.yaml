@@ -1,12 +1,16 @@
-# What the nodes of the air-gapped lab get beside the lab's other files, when chalkos.yaml lists
-# this file at the line marked AIR GAP: the cluster registry, from which they pull every container
-# image, and the router as their time server. chalkos.yaml lists cluster/cluster.yaml and
-# cluster/endpoints.yaml by name, so this file reaches the nodes only through that line.
+# The extra config of the air-gapped lab's nodes: they pull every container image from the cluster
+# registry and take their time from the router. To use it, uncomment its line in chalkos.yaml,
+# marked AIR GAP.
 #
-# The control planes serve the cluster registry at their node addresses, and containerd on every
-# node looks there first for the images of the mirrored hosts: registry.k8s.io for the control
-# plane, CoreDNS and the pod sandbox, ghcr.io for flannel, and docker.io for the workloads. chalkbuild
-# copy pushes the images there from the workstation, through the tunnel, with an admin client file.
+# The control planes serve the cluster registry at their node addresses. containerd on every node
+# asks it first for images of the mirrored hosts:
+#
+# - registry.k8s.io, for the control plane, CoreDNS and the pod sandbox,
+# - ghcr.io, for flannel,
+# - docker.io, for the workloads.
+#
+# chalkbuild copy pushes the images there from the workstation, through the tunnel, with an admin
+# client file.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: ClusterRegistry
 metadata: {name: cluster}
@@ -14,10 +18,12 @@ spec:
   mirrors: [docker.io, ghcr.io, registry.k8s.io]
   endpoints: ["fdc8:a1b2:c3d4:ff::11", "fdc8:a1b2:c3d4:ff::12", "fdc8:a1b2:c3d4:ff::13"]
 ---
-# The nodes' default time servers lie on the internet. The router keeps its own clock over wan and
-# answers NTP from the fabric, as the TimeServer of router/router.yaml sets it up. Plain NTP,
-# as the router's chrony serves no NTS. A router without an uplink answers as unsynchronised,
-# which the nodes refuse, unless it has a reference clock or the TimeServer sets localStratum.
+# The nodes' default time servers are on the internet. The router sets its own clock over wan and
+# answers NTP from the fabric; see the TimeServer in router/router.yaml. This is plain NTP because
+# the router's chrony does not serve NTS.
+#
+# A router without an uplink answers as unsynchronised, and the nodes refuse that. It then needs a
+# reference clock or localStratum in the TimeServer.
 apiVersion: time.chalkos.dev/v1alpha1
 kind: TimeSync
 metadata: {name: default}

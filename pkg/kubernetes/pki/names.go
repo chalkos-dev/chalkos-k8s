@@ -1,7 +1,7 @@
 package pki
 
-// The names chalkd's status gives the Kubernetes certificates and trusted values, in
-// CertificateStatus.name and TrustStatus.name, beside the OS's in pkg/client.
+// Names of the Kubernetes certificates and trusted values in chalkd's status, in
+// CertificateStatus.name and TrustStatus.name. The names of the OS's are in pkg/client.
 const (
 	// NameKubernetesCA is the cluster's CA.
 	NameKubernetesCA = "Kubernetes CA"
@@ -11,7 +11,8 @@ const (
 	NameEtcdCA = "etcd CA"
 	// NameKubeletServingCA is the CA of the kubelets' serving certificates.
 	NameKubeletServingCA = "kubelet serving CA"
-	// NameControlPlane is the control plane's leaf certificates, by the one that expires first.
+	// NameControlPlane stands for all leaf certificates of the control plane. The status shows the
+	// one that expires first.
 	NameControlPlane = "Kubernetes control plane"
 	// NameKubeletClient is the kubelet's client certificate.
 	NameKubeletClient = "kubelet client"
@@ -19,8 +20,8 @@ const (
 	NameKubeletServing = "kubelet serving"
 	// NameKubernetesMaterials stands for the certificates of materials the node cannot read.
 	NameKubernetesMaterials = "Kubernetes materials"
-	// NameServiceAccountKeys is the keys service-account tokens are signed with.
+	// NameServiceAccountKeys is the keys that sign service-account tokens.
 	NameServiceAccountKeys = "service-account keys"
-	// NameEncryptionKeys is the keys the API server encrypts secrets with.
+	// NameEncryptionKeys is the keys with which the API server encrypts secrets.
 	NameEncryptionKeys = "encryption keys"
 )

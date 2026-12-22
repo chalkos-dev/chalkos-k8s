@@ -9,15 +9,15 @@ import (
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
 
-// The messages the kubelet gives a Node's Ready condition of False: its container network not
-// ready, as on a cluster without a CNI, and its container runtime not ready.
+// Messages the kubelet gives when a Node is not Ready: for the container network, as in a cluster
+// without a CNI, and for the container runtime.
 const (
 	networkNotReady = "container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized"
 	runtimeNotReady = "container runtime not ready: RuntimeReady=false reason:RuntimeNotReady message:the runtime does not answer"
 )
 
-// A Node held back by its container network alone passes; any other cause, alone or besides the
-// network, does not.
+// TestNetworkOnly proves that a Node passes if only its container network is not ready. Any other
+// cause fails, also in addition to the network.
 func TestNetworkOnly(t *testing.T) {
 	for name, tc := range map[string]struct {
 		reason, message string

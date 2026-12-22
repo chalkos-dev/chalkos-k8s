@@ -1,6 +1,6 @@
-# The chalkos-k8s documentation site, built with Zensical: nix build .#docs builds it, and nix flake
-# check builds it strictly as the check docs. It is published at k8s.chalkos.dev; the theme is
-# chalkos.lib.docs.theme, whose header links the other chalkos sites.
+# The chalkos-k8s documentation site, k8s.chalkos.dev, built with Zensical. nix build .#docs builds
+# it, and the check docs of nix flake check builds it in strict mode. The theme is
+# chalkos.lib.docs.theme, whose header links to the other chalkos sites.
 [project]
 site_name = "chalkos-k8s"
 site_description = "The Kubernetes flavor of chalkos: Kubernetes nodes built from NixOS modules, configured through chalkd's API"
@@ -55,12 +55,13 @@ nav = [
   ] },
 ]
 
-# The theme of the chalkos sites, chalkos.lib.docs.theme, which sets the logo, the palette, the
-# features and the header's switcher between the sites; chalkos.lib.docs.mkSite places it here.
+# chalkos.lib.docs.mkSite puts chalkos.lib.docs.theme here, the theme of all chalkos sites. It sets
+# the logo, the palette, the features and the header's switcher between the sites.
 [project.theme]
 custom_dir = "chalkos-theme"
 
-# Zensical's default Markdown extensions, which setting any replaces.
+# Zensical's default Markdown extensions. They are listed here because setting any extension
+# replaces the defaults.
 [project.markdown_extensions]
 abbr = {}
 admonition = {}

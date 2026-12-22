@@ -1,7 +1,7 @@
-// Package vip holds the cluster's virtual IPs on one control plane: the node that leads an etcd
-// election adds them to an interface, so traffic for them reaches it, and removes them when it
-// stops leading. In l2 mode it announces them to its neighbours on the link; in routed mode a
-// routing daemon on the node announces them.
+// Package vip keeps the cluster's virtual IPs on one control plane. The node that leads an etcd
+// election adds them to an interface, so that it gets their traffic, and removes them when it stops
+// leading. In l2 mode it announces them to its neighbours on the link. In routed mode a routing
+// daemon on the node announces them.
 package vip
 
 import (
@@ -15,78 +15,81 @@ import (
 	"go.etcd.io/etcd/client/v3/concurrency"
 )
 
-// electionPrefix is the etcd key prefix of the election whose leader holds the VIPs.
+// electionPrefix is the etcd key prefix of the election. The leader has the VIPs.
 const electionPrefix = "/chalkos/vip"
 
-// cleanupTimeout bounds resigning from the election and revoking its lease, which run also while
-// the election stops.
+// cleanupTimeout limits how long resigning from the election and revoking its lease may each take.
+// Both also run while the election stops.
 const cleanupTimeout = 3 * time.Second
 
-// The defaults chalkd gives an Election's TTL and Interval.
+// The defaults that chalkd uses for an Election's TTL and Interval.
 const (
 	DefaultTTL      = 10
 	DefaultInterval = 2 * time.Second
 )
 
-// releaseMargin is how long before etcd may let the lease expire the node releases the VIPs, at
-// most a quarter of the lease's lifetime.
+// releaseMargin is how long before etcd may let the lease expire the node releases the VIPs. For
+// short leases it is a quarter of the lease's lifetime, if that is less.
 const releaseMargin = 2 * time.Second
 
-// failures is how many health checks in a row fail before the node resigns.
+// failures is how many health checks in a row must fail before the node resigns.
 const failures = 3
 
 // releaseRetry is the time between two attempts to remove the VIPs while the node still leads.
 const releaseRetry = 250 * time.Millisecond
 
-// ErrEtcdStalled means etcd did not answer the resignation from a cancelled campaign in time, and
-// the election's client was closed.
+// ErrEtcdStalled means that etcd did not answer in time when a cancelled campaign resigned, and
+// that the election's client was closed.
 var ErrEtcdStalled = errors.New("etcd did not answer the resignation from the VIP election")
 
-// Holder holds the node's virtual IPs.
+// Holder adds the virtual IPs to the node and removes them.
 type Holder interface {
-	// Acquire adds the addresses to the node and, in l2 mode, announces them; again, it adds
-	// what went missing and announces only that.
+	// Acquire adds the addresses to the node and, in l2 mode, announces them. If it is called
+	// again, it adds only the missing ones and announces only those.
 	Acquire() error
-	// Release removes the addresses from the node and looks whether they are gone; an error
-	// means the node may still have some of them.
+	// Release removes the addresses from the node and checks that they are gone. After an error the
+	// node may still have some of them.
 	Release() error
 }
 
-// Election holds the VIPs on this node while it leads the etcd election, which it campaigns in
-// only while its API server is healthy.
+// Election keeps the VIPs on this node while it leads the etcd election. The node takes part only
+// while its API server is healthy.
 type Election struct {
-	// Client reaches etcd. The election owns it: Close closes it, and so does a campaign that
+	// Client connects to etcd. The election owns it: it is closed by Close, or when a campaign
 	// stalled.
 	Client *clientv3.Client
-	// Name is the node's name, the leader's value in the election.
+	// Name is the node's name, and the leader's value in the election.
 	Name string
 	// Healthy reports whether the node's API server is ready.
 	Healthy   func(ctx context.Context) bool
 	Addresses Holder
-	// TTL is the lease's lifetime in seconds: how long the VIPs stay unheld after their holder
-	// failed.
+	// TTL is the lease's lifetime in seconds. If the node with the VIPs fails, no node has them for
+	// about this long.
 	TTL int
-	// Interval is the time between two health checks, and between two announcements.
+	// Interval is the time between two health checks, and between two checks for missing VIPs.
 	Interval time.Duration
-	// Holding tells whether the node holds the VIPs.
+	// Holding records whether the node has the VIPs.
 	Holding *Ownership
-	// StandDown keeps the node out of the election while it is set; nil never does.
+	// StandDown keeps the node out of the election while it is set. If it is nil, the node always
+	// takes part.
 	StandDown *StandDown
-	// keepAlive renews the lease once; nil means the client's KeepAliveOnce.
+	// keepAlive renews the lease once. If it is nil, the client's KeepAliveOnce is used.
 	keepAlive func(context.Context, clientv3.LeaseID) (*clientv3.LeaseKeepAliveResponse, error)
-	// closed closes the client once, when its campaign stalled or the election ended.
+	// closed makes sure that the client is closed only once, after its campaign stalled or the
+	// election ended.
 	closed sync.Once
 }
 
-// Close closes the client; again, it does nothing.
+// Close closes the client. Further calls do nothing.
 func (e *Election) Close() {
 	e.closed.Do(func() { e.Client.Close() })
 }
 
-// Run takes part in the election until ctx ends or its client was closed, and leaves the VIPs
-// released. It campaigns only once the node has none of them: a chalkd that stopped without
-// releasing them leaves them behind, and a removal that failed while the node led leaves them
-// after it resigned.
+// Run takes part in the election until ctx ends or its client is closed. It releases the VIPs
+// before it returns.
+//
+// It campaigns only once the node has none of the VIPs. The node may still have some if an earlier
+// chalkd stopped without releasing them, or if their removal failed before the node resigned.
 func (e *Election) Run(ctx context.Context) error {
 	for ctx.Err() == nil {
 		if e.withdraw(ctx, e.Interval, nil) != nil || !e.StandDown.wait(ctx) || !e.waitHealthy(ctx) {
@@ -94,7 +97,7 @@ func (e *Election) Run(ctx context.Context) error {
 		}
 		err := e.lead(ctx)
 		if ctx.Err() == nil && e.Client.Ctx().Err() != nil {
-			// The election starts again with a new connection.
+			// The caller starts the election again with a new connection.
 			return ErrEtcdStalled
 		}
 		if err != nil && ctx.Err() == nil {
@@ -108,7 +111,7 @@ func (e *Election) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// waitHealthy waits until the API server is ready; false when ctx ended first.
+// waitHealthy waits until the API server is ready. It returns false if ctx ends first.
 func (e *Election) waitHealthy(ctx context.Context) bool {
 	for !e.Healthy(ctx) {
 		select {
@@ -120,17 +123,20 @@ func (e *Election) waitHealthy(ctx context.Context) bool {
 	return true
 }
 
-// errLeaseLost means etcd no longer kept the lease that made the node the VIPs' holder.
+// errLeaseLost means that etcd no longer has the lease with which the node led the election.
 var errLeaseLost = errors.New("lost the lease of the VIPs")
 
-// errLeaseUnrenewed means the node could not renew the lease in time: etcd may let it expire
-// and another node take the VIPs.
+// errLeaseUnrenewed means that the node could not renew the lease in time. etcd may let it expire,
+// and another node may then take the VIPs.
 var errLeaseUnrenewed = errors.New("could not renew the lease of the VIPs in time")
 
-// lead campaigns with a new lease and holds the VIPs while the node leads. It stops when the API
-// server turned unhealthy, the lease was lost or could not be renewed in time, or ctx ended, and
-// releases the VIPs before it resigns: while their removal fails, it tries again until etcd may
-// let the lease expire, at most the lease's lifetime, and resigns then, leaving Run to try on.
+// lead campaigns with a new lease and keeps the VIPs on the node while it leads. It stops when the
+// API server becomes unhealthy, the node stands down, the lease is lost or cannot be renewed in
+// time, or ctx ends.
+//
+// It releases the VIPs before it resigns. If their removal fails, it tries again until etcd may let
+// the lease expire, but not for longer than the lease's lifetime. Then it resigns anyway, and Run
+// continues to remove them.
 func (e *Election) lead(ctx context.Context) error {
 	sent := time.Now()
 	gctx, cancel := context.WithTimeout(ctx, time.Duration(e.TTL)*time.Second)
@@ -144,8 +150,8 @@ func (e *Election) lead(ctx context.Context) error {
 	rctx, stopRenewing := context.WithCancel(ctx)
 	defer stopRenewing()
 	go e.renew(rctx, grant.ID, ttl, renewed)
-	// The session outlives ctx, so a stopping node still resigns and revokes its lease, and the
-	// next candidate need not wait for the lease to expire.
+	// The session does not end with ctx, so that a stopping node can still resign and revoke its
+	// lease. The next candidate then does not have to wait for the lease to expire.
 	sctx, endSession := context.WithCancel(context.Background())
 	defer endSession()
 	session, err := concurrency.NewSession(e.Client, concurrency.WithLease(grant.ID), concurrency.WithTTL(int(grant.TTL)), concurrency.WithContext(sctx))
@@ -154,7 +160,8 @@ func (e *Election) lead(ctx context.Context) error {
 	}
 	defer func() {
 		session.Orphan()
-		// A closed client would retry the revocation until it timed out; the lease expires.
+		// With a closed client the revocation would be retried until it timed out. Let the lease
+		// expire instead.
 		if e.Client.Ctx().Err() != nil {
 			return
 		}
@@ -179,9 +186,9 @@ func (e *Election) lead(ctx context.Context) error {
 			log.Printf("kubernetes: resign from the VIP election: %v", err)
 		}
 	}
-	// etcd keeps the lease at least ttl after it received the last renewal, so at least ttl after
-	// its request was sent: the node releases the VIPs before then unless a newer renewal
-	// succeeded, so no other node takes them while it still holds them.
+	// etcd keeps the lease for at least ttl after it received the last renewal, and so for at least
+	// ttl after the node sent it. Unless a newer renewal succeeds, the node releases the VIPs
+	// before then. No other node can take them while this one still has them.
 	margin := min(releaseMargin, ttl/4)
 	if !time.Now().Before(renewed.deadline(ttl, margin)) {
 		resign()
@@ -189,8 +196,8 @@ func (e *Election) lead(ctx context.Context) error {
 	}
 	fence := time.NewTimer(time.Until(renewed.deadline(ttl, margin)))
 	defer fence.Stop()
-	// handOff releases the VIPs while the lease still makes the node their only holder, then
-	// resigns.
+	// handOff releases the VIPs while the lease still prevents other nodes from taking them, and
+	// then resigns.
 	handOff := func() {
 		limit := time.Now().Add(ttl)
 		_ = e.withdraw(context.Background(), releaseRetry, func() time.Time {
@@ -212,11 +219,11 @@ func (e *Election) lead(ctx context.Context) error {
 	for {
 		select {
 		case <-session.Done():
-			// The lease is gone: another node may lead already.
+			// The lease is gone, so another node may already lead.
 			_ = e.withdraw(context.Background(), releaseRetry, time.Now)
 			return errLeaseLost
 		case <-campaign.Done():
-			// The API server turned unhealthy, the node stands down, or chalkd stops.
+			// The API server became unhealthy, the node stands down, or chalkd stops.
 			handOff()
 			return nil
 		case <-renewed.notify:
@@ -236,10 +243,12 @@ func (e *Election) lead(ctx context.Context) error {
 	}
 }
 
-// campaign campaigns until the node leads or ctx ends. Campaign cancelled while it waits resigns
-// with the client's own context, which ends only when the client is closed: a connection that
-// stays open but no longer answers would block it forever. The client is closed when that
-// resignation takes longer than cleanupTimeout, and the lease is left to expire.
+// campaign campaigns until the node leads or ctx ends.
+//
+// If Campaign is cancelled while it waits, it resigns with the client's own context, which ends
+// only when the client is closed. A connection that stays open but no longer answers would block it
+// forever. If the resignation takes longer than cleanupTimeout, campaign therefore closes the
+// client and lets the lease expire.
 func (e *Election) campaign(ctx context.Context, election *concurrency.Election) error {
 	returned := make(chan struct{})
 	defer close(returned)
@@ -255,11 +264,11 @@ func (e *Election) campaign(ctx context.Context, election *concurrency.Election)
 	return election.Campaign(ctx, e.Name)
 }
 
-// renewals holds when the request of the newest successful renewal of the lease was sent.
+// renewals records when the last successful renewal of the lease was sent.
 type renewals struct {
 	mu   sync.Mutex
 	last time.Time
-	// notify receives a value after each successful renewal.
+	// notify gets a value after each successful renewal.
 	notify chan struct{}
 }
 
@@ -273,16 +282,16 @@ func (r *renewals) renewed(sent time.Time) {
 	}
 }
 
-// deadline is when the node must have released the VIPs without another renewal.
+// deadline returns when the node must have released the VIPs if no other renewal succeeds.
 func (r *renewals) deadline(ttl, margin time.Duration) time.Time {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.last.Add(ttl - margin)
 }
 
-// renew renews the lease a third of its lifetime after the last renewal was sent until ctx
-// ends. Each attempt gets a sixth of the lifetime; a failed one is retried shortly after, so a
-// single stalled renewal does not let the deadline pass.
+// renew renews the lease until ctx ends, each time a third of its lifetime after the last
+// successful renewal was sent. An attempt may take a sixth of the lifetime. A failed one is retried
+// shortly after, so that a single stalled renewal does not make the node miss the deadline.
 func (e *Election) renew(ctx context.Context, id clientv3.LeaseID, ttl time.Duration, r *renewals) {
 	next := r.deadline(ttl/3, 0)
 	for {
@@ -304,7 +313,7 @@ func (e *Election) renew(ctx context.Context, id clientv3.LeaseID, ttl time.Dura
 	}
 }
 
-// watchHealth calls unhealthy once enough health checks in a row failed, or ctx ended.
+// watchHealth calls unhealthy after enough health checks in a row failed, or when ctx ends.
 func (e *Election) watchHealth(ctx context.Context, unhealthy func()) {
 	defer unhealthy()
 	failed := 0
@@ -323,8 +332,8 @@ func (e *Election) watchHealth(ctx context.Context, unhealthy func()) {
 	log.Print("kubernetes: the API server is not ready; leaving the VIP election")
 }
 
-// withdraw releases the VIPs, trying again every retry while their removal fails, until ctx
-// ends or deadline, if not nil, passed; it returns the last failure.
+// withdraw releases the VIPs. If their removal fails, it tries again every retry until ctx ends or
+// deadline, if not nil, has passed. It returns the last error.
 func (e *Election) withdraw(ctx context.Context, retry time.Duration, deadline func() time.Time) error {
 	last := ""
 	for {
@@ -354,24 +363,24 @@ func (e *Election) withdraw(ctx context.Context, retry time.Duration, deadline f
 	}
 }
 
-// Ownership tells whether the node holds the VIPs. The zero value holds none.
+// Ownership records whether the node has the VIPs. The zero value means that it does not.
 type Ownership struct {
 	mu   sync.Mutex
 	held bool
-	// failed is why the last removal of the VIPs failed: the node may still have some of them.
+	// failed is why the last removal of the VIPs failed. The node may then still have some of them.
 	failed error
 }
 
-// Holds reports whether the node holds the VIPs, or may still have some of them because their
-// removal failed.
+// Holds reports whether the node has the VIPs, or may still have some of them because their removal
+// failed.
 func (o *Ownership) Holds() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	return o.held || o.failed != nil
 }
 
-// RemovalFailed is why the last removal of the VIPs failed, after which the node may still have
-// some of them; nil once they were removed, or while the node holds them.
+// RemovalFailed returns why the last removal of the VIPs failed. The node may then still have some
+// of them. It returns nil after they were removed and while the node leads with them.
 func (o *Ownership) RemovalFailed() error {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -385,8 +394,8 @@ func (o *Ownership) Acquired() {
 	o.held, o.failed = true, nil
 }
 
-// Released records a removal of the VIPs that failed with err, or succeeded; it reports whether
-// the node held them before.
+// Released records that the VIPs were removed, or that their removal failed with err. It reports
+// whether the node had them before.
 func (o *Ownership) Released(err error) bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -402,13 +411,13 @@ func (e *Election) keepAliveOnce(ctx context.Context, id clientv3.LeaseID) (*cli
 	return e.Client.KeepAliveOnce(ctx, id)
 }
 
-// StandDown keeps a node out of the VIP election for a while, as before its reboot: a node that
-// holds the VIPs releases them and resigns, so another takes them over while its API server still
-// answers, and the node campaigns again once the time passed. The zero value stands down never.
+// StandDown keeps a node out of the VIP election for a while, for example before its reboot. A node
+// with the VIPs releases them and resigns, so that another node takes over while this one's API
+// server still answers. After that time the node campaigns again. The zero value never stands down.
 type StandDown struct {
 	mu    sync.Mutex
 	until time.Time
-	// changed is closed when until changes, and replaced.
+	// changed is closed and replaced when until changes.
 	changed chan struct{}
 }
 
@@ -423,7 +432,8 @@ func (s *StandDown) For(d time.Duration) {
 	s.changed = make(chan struct{})
 }
 
-// state returns how much longer the node stands down and a channel closed when that changes.
+// state returns how much longer the node stands down, and a channel that is closed when that
+// changes.
 func (s *StandDown) state() (time.Duration, <-chan struct{}) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -433,9 +443,8 @@ func (s *StandDown) state() (time.Duration, <-chan struct{}) {
 	return time.Until(s.until), s.changed
 }
 
-// wait waits until the node no longer stands down, as when its time passed or For shortened it;
-// false when ctx ended first. A nil StandDown
-// returns at once.
+// wait waits until the node no longer stands down, because the time has passed or For shortened it.
+// It returns false if ctx ends first. With a nil StandDown it returns at once.
 func (s *StandDown) wait(ctx context.Context) bool {
 	if s == nil {
 		return ctx.Err() == nil
@@ -455,8 +464,8 @@ func (s *StandDown) wait(ctx context.Context) bool {
 	}
 }
 
-// watch calls stand once the node stands down and returns, or returns when ctx ends. A nil
-// StandDown returns at once.
+// watch waits until the node stands down, then calls stand and returns. It also returns when ctx
+// ends. With a nil StandDown it returns at once.
 func (s *StandDown) watch(ctx context.Context, stand func()) {
 	if s == nil {
 		return

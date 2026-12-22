@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// kubernetesInput is the input of the output k8s-frr for the node k1 with the documents by kind,
-// each of k8s.chalkos.dev.
+// kubernetesInput returns the input of the output k8s-frr for the node k1. docs are its documents
+// by kind, all of k8s.chalkos.dev.
 func kubernetesInput(t *testing.T, docs map[string]any) Input {
 	t.Helper()
 	in := Input{Node: "k1"}
@@ -25,13 +25,14 @@ func kubernetesInput(t *testing.T, docs map[string]any) Input {
 	return in
 }
 
-// doc is a document of the kind's spec, with its schema's defaults as chalkd fills them in.
+// doc returns a document with the spec, which must include the schema defaults that chalkd would
+// fill in.
 func doc(name string, spec map[string]any) map[string]any {
 	return map[string]any{"metadata": map[string]any{"name": name}, "spec": spec}
 }
 
-// renderInto runs the renderer of args, frr or bfd with its mark, into a new directory, which it
-// returns.
+// renderInto runs the renderer given by args, frr or bfd with its mark, and returns the new
+// directory it wrote to.
 func renderInto(t *testing.T, args []string, in Input) (string, error) {
 	t.Helper()
 	out := t.TempDir()
@@ -41,7 +42,7 @@ func renderInto(t *testing.T, args []string, in Input) (string, error) {
 	return out, BFD(in, args[1], out)
 }
 
-// renderedFiles are the files the renderer writes, each after a line # <name>, in name order.
+// renderedFiles returns the files the renderer writes in name order, each after a line "# <name>".
 func renderedFiles(t *testing.T, args []string, in Input) string {
 	t.Helper()
 	out, err := renderInto(t, args, in)
@@ -63,7 +64,7 @@ func renderedFiles(t *testing.T, args []string, in Input) string {
 	return b.String()
 }
 
-// renderedFile is the file of that name the renderer writes.
+// renderedFile returns the file with the name that the renderer writes.
 func renderedFile(t *testing.T, args []string, in Input, name string) string {
 	t.Helper()
 	out, err := renderInto(t, args, in)
@@ -77,7 +78,7 @@ func renderedFile(t *testing.T, args []string, in Input, name string) string {
 	return string(data)
 }
 
-// renderFRR is the error of rendering the output k8s-frr.
+// renderFRR returns the error of rendering the output k8s-frr.
 func renderFRR(t *testing.T, in Input) error {
 	t.Helper()
 	_, err := renderInto(t, []string{"frr"}, in)
@@ -86,9 +87,10 @@ func renderFRR(t *testing.T, in Input) error {
 
 func speaker(spec map[string]any) []any { return []any{doc("bgp", spec)} }
 
-// An unnumbered peer on two interfaces: a session on each, both families, BFD, the default
-// routes in, what the node originates out, the connected routes of the export interface, and
-// router advertisements on both interfaces that offer no default router.
+// An unnumbered peer on two interfaces gets a session on each, with both families and BFD. The
+// default routes are imported. Only routes that the node originates are announced, including the
+// connected routes of the export interface. Both interfaces send router advertisements, but these
+// do not offer a default router.
 func TestKubernetesFRRUnnumbered(t *testing.T) {
 	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
@@ -162,13 +164,16 @@ end
 	}
 }
 
-// An IPv4 peer carries IPv4 alone; an IPv6 peer bound to an interface carries both with extended
-// next hops, and without unnumbered sessions bgpd sends no router advertisements, which would
-// advertise the interface's prefixes on-link; an
-// IPv6 peer without an interface, a second switch on eth0's subnet, carries IPv6 alone, without
-// extended next hops; a password is a placeholder; a speaker without a router ID takes the Node's
-// first IPv4 address; the routes BGP installs take the Node's address of their family as their
-// source.
+// This config has several kinds of peers but no unnumbered session:
+//   - An IPv4 peer carries only IPv4.
+//   - An IPv6 peer bound to an interface carries both families, with extended next hops.
+//   - An IPv6 peer without an interface, a second switch on eth0's subnet, carries only IPv6 and
+//     has no extended next hops.
+//
+// Because there are no unnumbered sessions, bgpd sends no router advertisements, which would
+// advertise the interface's prefixes as on-link. A password is written as a placeholder. A speaker
+// without a router ID uses the Node's first IPv4 address. Routes installed by BGP use the Node's
+// address of their family as their source.
 func TestKubernetesFRRAddresses(t *testing.T) {
 	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"Node":       []any{doc("default", map[string]any{"nodeIP": map[string]any{"addresses": []string{"2001:db8::11", "192.0.2.11"}}})},
@@ -209,8 +214,8 @@ func TestKubernetesFRRAddresses(t *testing.T) {
 	}
 }
 
-// An interface that sessions of several peers run on takes one interface block; with an
-// unnumbered session, bgpd sends router advertisements, on the bound sessions' links too.
+// An interface with sessions of several peers gets one interface block. With an unnumbered session,
+// bgpd sends router advertisements on the links of the bound sessions too.
 func TestKubernetesFRRInterfacesOnce(t *testing.T) {
 	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
@@ -225,7 +230,7 @@ func TestKubernetesFRRInterfacesOnce(t *testing.T) {
 	}
 }
 
-// Without a BGPSpeaker the node runs no BGP; BGPPeers without one are an internal error.
+// Without a BGPSpeaker the node runs no BGP. BGPPeers without a BGPSpeaker are an internal error.
 func TestKubernetesFRRWithoutSpeaker(t *testing.T) {
 	got := renderedFile(t, []string{"frr"}, kubernetesInput(t, map[string]any{}), "frr.conf")
 	if !strings.HasSuffix(got, "service integrated-vtysh-config\n!\nend\n") || strings.Contains(got, "router bgp") {
@@ -239,9 +244,10 @@ func TestKubernetesFRRWithoutSpeaker(t *testing.T) {
 	}
 }
 
-// The renderer guards what frr.conf writes unquoted, which the schemas and rules refuse first.
+// The renderer checks everything that is written to frr.conf without quotes. The schemas and rules
+// normally refuse such input earlier.
 func TestKubernetesFRRGuards(t *testing.T) {
-	// peer is an unnumbered peer on eth0 with the fields given in place of its own.
+	// peer returns an unnumbered peer on eth0, with the given fields replaced.
 	peer := func(fields map[string]any) map[string]any {
 		m := map[string]any{"asn": 65000, "address": nil, "interfaces": []string{"eth0"}, "password": nil, "bfd": true, "import": "default"}
 		for k, v := range fields {
@@ -278,7 +284,7 @@ func TestKubernetesFRRGuards(t *testing.T) {
 	}
 }
 
-// A speaker leaves the marker FRR's units start on; a node without one gets none.
+// With a speaker the output has the marker that FRR's units need to start. Without one it does not.
 func TestKubernetesFRRSpeakerMarker(t *testing.T) {
 	with := renderedFiles(t, []string{"frr"}, kubernetesInput(t, map[string]any{
 		"BGPSpeaker": speaker(map[string]any{"asn": 65001, "routerID": "0.0.0.11", "export": map[string]any{"interfaces": []string{"node0"}}}),
@@ -291,8 +297,9 @@ func TestKubernetesFRRSpeakerMarker(t *testing.T) {
 	}
 }
 
-// The BFD table marks UDP 3784 from each peer with bfd alone, in the order of their names: by
-// address, on its interface, or on its interfaces for unnumbered sessions. Without a speaker the output holds no table.
+// The BFD table marks UDP port 3784 only from peers with bfd, in the order of their names. A rule
+// matches the peer's address, also with its interface, or only the interfaces of an unnumbered
+// session. Without a speaker the output has no table.
 func TestKubernetesBFD(t *testing.T) {
 	args := []string{"bfd", "0x08000000"}
 	got := renderedFiles(t, args, kubernetesInput(t, map[string]any{

@@ -1,6 +1,5 @@
-# The cluster files of the cluster: the cluster of the Kubernetes flavor, the image its nodes run
-# and its secrets file, whose nodes all get cluster/, and its three nodes, the address chalkctl
-# reaches each at and each node's own file in nodes/. Replace the addresses with free ones of your
+# The cluster and its three nodes. Every node gets the files in cluster/ and its own file in nodes/.
+# chalkctl reaches a node at its address below. Replace the addresses with free ones of your
 # network, here and in the nodes' files.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster

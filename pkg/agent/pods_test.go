@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 )
 
-// mirrorPod is the mirror pod of a component's static pod on the node, running the image.
+// mirrorPod returns the mirror pod of a component's static pod on the node, running the image.
 func mirrorPod(component, node, image string, ready bool) *corev1.Pod {
 	status := corev1.ConditionFalse
 	if ready {
@@ -33,8 +33,8 @@ func mirrorPod(component, node, image string, ready bool) *corev1.Pod {
 	}
 }
 
-// The control plane's pods are current once each of its three components' mirror pods on the
-// node names the cluster's image and is Ready; another node's pods do not count.
+// The control plane's pods are current once the mirror pods of all three components on the node
+// have the cluster's image and are Ready. Another node's pods do not count.
 func TestControlPlanePods(t *testing.T) {
 	c := k8s.Cluster{Images: k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",
@@ -88,8 +88,8 @@ func TestControlPlanePodsFromTheWatchCache(t *testing.T) {
 	}
 }
 
-// Each component's pod, etcd's included, is reported with its image, its readiness and what is
-// not so of it; one without a mirror pod has no image. etcd does not count towards the summary.
+// Each component's pod, including etcd's, is reported with its image, its readiness and what is
+// wrong with it. Without a mirror pod the image is empty. etcd does not count towards the summary.
 func TestControlPlanePodsOneByOne(t *testing.T) {
 	c := k8s.Cluster{Images: k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",
@@ -140,16 +140,16 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 	}
 }
 
-// The static pods run on the node's files once each one written has a Ready mirror pod on the node
-// that carries the certificates hash of its manifest; one on the files before is named, as is one
-// without a mirror pod, also when another pod carries its labels.
+// Every written static pod needs a Ready mirror pod on the node with the certificates hash of its
+// manifest. A pod that still runs on the previous files is reported, and so is one without a mirror
+// pod, even when another pod has its labels.
 func TestStaticPodsOnFiles(t *testing.T) {
 	onFiles := func(component, node, hash string, ready bool) *corev1.Pod {
 		p := mirrorPod(component, node, "image", ready)
 		p.Annotations[manifests.CertificatesAnnotation] = hash
 		return p
 	}
-	// notMirror is the pod as a pod the kubelet did not create from a static pod.
+	// notMirror turns the pod into one that the kubelet did not create from a static pod.
 	notMirror := func(p *corev1.Pod) *corev1.Pod {
 		delete(p.Annotations, corev1.MirrorPodAnnotationKey)
 		return p

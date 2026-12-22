@@ -10,8 +10,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// TestNew lower-cases the mirrored hosts, names Docker Hub docker.io, reads the endpoints as
-// addresses and takes port 5000 by default.
+// TestNew checks that the mirrored hosts are lower-cased, Docker Hub becomes docker.io, the
+// endpoints are parsed as addresses and the port defaults to 5000.
 func TestNew(t *testing.T) {
 	r, err := New(Spec{Mirrors: []string{"Docker.io", "index.docker.io.example", "ghcr.io"}, Endpoints: []string{"fd00::11", "192.0.2.12"}})
 	if err != nil {
@@ -30,8 +30,8 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// TestNewRefuses refuses what the kind's schema lets through but a repository path or an
-// address does not take, and what repeats under another spelling.
+// TestNewRefuses checks values that the kind's schema accepts but that are not valid in a
+// repository path or as an address, and duplicates in a different spelling.
 func TestNewRefuses(t *testing.T) {
 	for _, tc := range []struct {
 		spec Spec
@@ -54,8 +54,8 @@ func TestNewRefuses(t *testing.T) {
 	}
 }
 
-// TestMirrorURLs orders the endpoints with the node's own first, and names each host's copy below
-// the registry API's root, an IPv6 endpoint in brackets.
+// TestMirrorURLs checks that the node's own endpoint comes first, that the URLs are below the
+// registry API's root, and that an IPv6 endpoint is in brackets.
 func TestMirrorURLs(t *testing.T) {
 	r, err := New(Spec{Mirrors: []string{"docker.io", "ghcr.io"}, Endpoints: []string{"fd00::11", "192.0.2.12", "fd00::13"}})
 	if err != nil {
@@ -80,8 +80,8 @@ func TestMirrorURLs(t *testing.T) {
 	}
 }
 
-// TestUnitFiles writes the unit's port and a table that marks TCP to it alone, with the mark
-// cleared before and after the firewall's chain.
+// TestUnitFiles checks the unit's port and the firewall table. The table marks only TCP to that
+// port, and clears the mark before and after the firewall's chain.
 func TestUnitFiles(t *testing.T) {
 	if got := (Registry{Port: 5001}).Env(); got != "PORT=5001\n" {
 		t.Errorf("Env = %q", got)
@@ -105,8 +105,8 @@ table inet k8s-registry {
 	}
 }
 
-// TestNewReaderCAs joins the reader CAs into one bundle, and refuses an entry that is no PEM
-// certificate or holds a certificate that is no CA.
+// TestNewReaderCAs checks that the reader CAs are joined into one bundle. An entry that is not a
+// PEM certificate, or has a certificate that is not a CA, is refused.
 func TestNewReaderCAs(t *testing.T) {
 	now := time.Now()
 	edge, err := pki.NewClusterCA("edge", now)

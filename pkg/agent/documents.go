@@ -10,9 +10,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// GrantedDocuments reads the documents of kind from the credentials directory dir, where chalkd
-// grants a unit the documents of a withheld kind whole, each as document_<Kind>.<name>.json, in
-// the order of their names; none when dir is empty, as outside a unit.
+// GrantedDocuments reads the documents of kind from the credentials directory dir, in the order of
+// their names. chalkd grants a unit the documents of a withheld kind there, each as
+// document_<Kind>.<name>.json. It returns none when dir is empty, as outside a unit.
 func GrantedDocuments(dir, kind string) ([]config.Document, error) {
 	if dir == "" {
 		return nil, nil

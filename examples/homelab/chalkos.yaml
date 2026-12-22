@@ -1,23 +1,26 @@
-# The cluster files of the home lab: a router on the home network, the cluster edge, and three
-# Kubernetes nodes behind it, the cluster lab, each with its image and secrets file. chalkctl
-# reaches the router at its address on the home network, and the nodes at their node addresses
-# through the router's WireGuard tunnel, so bring edge up first. Every command names its cluster
-# with -c, short for --cluster. The router's port wan takes its address by DHCP. The address below
-# is the static lease of the lab's WAN network, which ./vm.sh reserves for wan's MAC address; on
-# real hardware reserve an address for that MAC on the home router and put it here. The router image
-# accepts no Kubernetes kinds, so each cluster names its own files.
+# The cluster files of the home lab. There are two clusters, each with its image and secrets file:
+# edge, the router on the home network, and lab, the three Kubernetes nodes behind it. Every command
+# selects one with -c, short for --cluster. Bring edge up first, because chalkctl reaches the nodes
+# through the router's WireGuard tunnel.
+#
+# The router's port wan gets its address by DHCP. The address below is the static lease that ./vm.sh
+# reserves for wan's MAC address. On real hardware, reserve an address for that MAC on the home
+# router and put it here.
+#
+# Each cluster lists its own files, because the router image accepts no Kubernetes kinds.
 #
 # Connected or air-gapped: the two lines marked AIR GAP below switch the lab between the two.
 #
 #   connected   router/nat64.yaml in, cluster/air-gapped.yaml commented out: the fabric reaches the
-#               IPv4 internet through the router's NAT64, and the nodes pull their container images
-#               from the internet and take their time from the internet's time servers.
-#   air-gapped  router/nat64.yaml commented out, cluster/air-gapped.yaml in: the router drops its
-#               NAT64, so the fabric reaches no internet, and the nodes pull their container images
-#               from the cluster registry on the control planes and take their time from the router.
+#               IPv4 internet through the router's NAT64. The nodes pull their container images from
+#               the internet and take their time from its time servers.
+#   air-gapped  router/nat64.yaml commented out, cluster/air-gapped.yaml in: the router has no
+#               NAT64, so the fabric cannot reach the internet. The nodes pull their container
+#               images from the cluster registry on the control planes and take their time from the
+#               router.
 #
-# After a switch, deliver the config with chalkctl config apply, as the guide's "Run the lab without
-# internet access" describes, which also gives the order.
+# After a switch, deliver the config with chalkctl config apply. The guide's section "Run the lab
+# without internet access" gives the order.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: edge}
@@ -26,13 +29,14 @@ spec:
   images:
     # nix build .#router-metal -o images/router-metal puts the image here.
     router-metal: {source: {directory: images/router-metal}}
-  # chalkctl gen secrets -c edge --plaintext writes edge.json, which .gitignore keeps out of git. A
-  # real deployment encrypts it: https://chalkos.dev/operate/secrets/
+  # Created with chalkctl gen secrets -c edge --plaintext and kept out of git by .gitignore. Encrypt
+  # it in a real deployment: https://chalkos.dev/operate/secrets/
   secrets: {file: {path: edge.json}}
   files:
     - router/router.yaml
     - router/secrets.yaml
-    # AIR GAP: the NAT64 to the IPv4 internet; in when connected, commented out when air-gapped.
+    # AIR GAP: the NAT64 to the IPv4 internet. Keep it when connected, comment it out when
+    # air-gapped.
     - router/nat64.yaml
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
@@ -52,17 +56,16 @@ spec:
   images:
     # nix build .#node-metal -o images/node-metal puts the image here.
     node-metal: {source: {directory: images/node-metal}}
-  # chalkctl gen secrets -c lab --plaintext writes lab.json, which .gitignore keeps out of git. A
-  # real deployment encrypts it: https://chalkos.dev/operate/secrets/
+  # Created with chalkctl gen secrets -c lab --plaintext and kept out of git by .gitignore. Encrypt
+  # it in a real deployment: https://chalkos.dev/operate/secrets/
   secrets: {file: {path: lab.json}}
   files:
-    # The cluster's files by name: a glob would take cluster/air-gapped.yaml in too.
+    # List these files by name: a glob would also include cluster/air-gapped.yaml.
     - cluster/cluster.yaml
     - cluster/endpoints.yaml
     - bgp/fabric.yaml
     - bgp/secrets.yaml
-    # AIR GAP: the cluster registry and the router's time; commented out when connected, in when
-    # air-gapped.
+    # AIR GAP: the cluster registry and the router's time. Uncomment the line when air-gapped.
     # - cluster/air-gapped.yaml
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1

@@ -8,8 +8,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
-// On the container platform kube-proxy leaves nf_conntrack_max, the host kernel's, alone and
-// mounts no /lib/modules, which a container node's read-only root lacks; elsewhere it does both.
+// On the container platform, kube-proxy does not change the host kernel's nf_conntrack_max. It also
+// does not mount /lib/modules, which a container node's read-only root lacks. On other platforms it
+// does both.
 func TestKubeProxyOnTheContainerPlatform(t *testing.T) {
 	c, err := kubernetes.ReadCluster("testdata/ipv4/cluster.json")
 	if err != nil {
@@ -41,7 +42,7 @@ func TestKubeProxyOnTheContainerPlatform(t *testing.T) {
 	}
 }
 
-// kubeProxyConfig is config.conf of the ConfigMap kube-proxy among the rendered objects.
+// kubeProxyConfig returns config.conf from the ConfigMap kube-proxy among the rendered objects.
 func kubeProxyConfig(t *testing.T, objects []byte) string {
 	t.Helper()
 	var list []struct {

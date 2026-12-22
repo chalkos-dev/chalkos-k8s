@@ -1,5 +1,5 @@
-// Package pki issues the certificates of a chalkos Kubernetes cluster from the materials its nodes
-// hold: the control plane's certificates and kubeconfigs, the kubelets' client certificates, and
+// Package pki issues the certificates of a chalkos Kubernetes cluster from the materials on its
+// nodes: the control plane's certificates and kubeconfigs, the kubelets' client certificates, and
 // admin kubeconfigs.
 package pki
 
@@ -22,14 +22,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Groups and name prefixes Kubernetes gives meaning to.
+// Groups and name prefixes that have a meaning in Kubernetes.
 const (
 	NodesGroup        = "system:nodes"
 	NodeUserPrefix    = "system:node:"
 	ClusterAdminGroup = "chalkos:cluster-admins"
 )
 
-// The Kubernetes images' materials, as modules/node/kubernetes/secrets.nix declares them.
+// The Kubernetes images' materials, as declared in modules/k8s/secrets.nix.
 const (
 	MaterialCA                = "ca"
 	MaterialFrontProxyCA      = "frontProxyCA"
@@ -40,37 +40,36 @@ const (
 	MaterialKubeletClient     = "kubeletClient"
 )
 
-// Secrets are the Kubernetes materials a node holds, as its role's shares give them: every CA
-// with its key, the keys and the node issuer on a control plane; the Kubernetes and kubelet serving
-// CAs' certificates and a kubelet client certificate on a worker.
+// Secrets are the Kubernetes materials on a node, as given by its role's shares. A control plane
+// has every CA with its key, the other keys and the node issuer. A worker has the certificates of
+// the Kubernetes and kubelet serving CAs, and a kubelet client certificate.
 type Secrets struct {
-	// CA is the Kubernetes CA: with its key on control-plane nodes, the certificate alone on
-	// workers.
+	// CA is the Kubernetes CA. Workers have only the certificate, control-plane nodes also the key.
 	CA pki.CertKey
-	// CACross is, while a rotation of the Kubernetes CAs runs, the new Kubernetes CA cross-signed
-	// by the old one, PEM; empty otherwise.
+	// CACross is the new Kubernetes CA, cross-signed by the old one, in PEM. It is set only while a
+	// rotation of the Kubernetes CAs runs.
 	CACross string
-	// KubeletServingCA is the kubelet serving CA: with its key on control-plane nodes, the
-	// certificate alone on workers, whose status names it as the issuer of their kubelets' serving
-	// certificates.
+	// KubeletServingCA is the kubelet serving CA. Control-plane nodes also have its key. Workers
+	// have only the certificate, and show it in their status as the issuer of their kubelet's
+	// serving certificate.
 	KubeletServingCA *pki.CertKey
 	// The rest of the control plane's secrets.
 	FrontProxyCA      *pki.CertKey
 	EtcdCA            *pki.CertKey
 	ServiceAccountKey string
 	EncryptionKey     []byte
-	// Kubelet is a worker's kubelet client certificate, which the kubelet renews itself.
+	// Kubelet is a worker's kubelet client certificate. The kubelet renews it itself.
 	Kubelet *pki.CertKey
-	// EncryptionKeyName is the name the encryption key encrypts under.
+	// EncryptionKeyName is the name of the encryption key in ciphertexts.
 	EncryptionKeyName string
-	// Accepted holds what the node still trusts besides the values above while one of them
-	// rotates: on a worker the Kubernetes CAs alone.
+	// Accepted holds what the node trusts in addition to the values above during a rotation. On a
+	// worker these are only Kubernetes and kubelet serving CAs.
 	Accepted *k8ssecrets.KubernetesAccepted
 }
 
-// ReadSecrets reads the node's Kubernetes materials through read, which returns an error wrapping
-// fs.ErrNotExist for a material the node does not hold, and validates them as the kind of node
-// their keys make it.
+// ReadSecrets reads the node's Kubernetes materials with read, and validates them for the node's
+// kind, which it derives from their keys. For a material that the node does not have, read must
+// return an error that wraps fs.ErrNotExist.
 func ReadSecrets(read func(name string) (materials.Files, error)) (Secrets, error) {
 	var s Secrets
 	var a k8ssecrets.KubernetesAccepted
@@ -146,7 +145,7 @@ func ReadSecrets(read func(name string) (materials.Files, error)) (Secrets, erro
 	return s, nil
 }
 
-// splitPEM splits PEM data into its blocks, each encoded alone.
+// splitPEM splits PEM data into its blocks and encodes each on its own.
 func splitPEM(name string, data []byte) ([]string, error) {
 	var out []string
 	for rest := data; ; {
@@ -162,8 +161,8 @@ func splitPEM(name string, data []byte) ([]string, error) {
 	}
 }
 
-// Kind is the kind of node the materials are materials of: a control plane's hold the Kubernetes
-// CA's key, a worker's do not.
+// Kind returns the kind of node the materials are for. Only a control plane's include the key of
+// the Kubernetes CA.
 func (s Secrets) Kind() string {
 	if s.CA.Key != "" {
 		return kubernetes.KindControlPlane
@@ -175,8 +174,8 @@ func isZero(a k8ssecrets.KubernetesAccepted) bool {
 	return len(a.CA)+len(a.FrontProxyCA)+len(a.EtcdCA)+len(a.KubeletServingCA)+len(a.ServiceAccountKeys)+len(a.EncryptionKeys) == 0
 }
 
-// secrets returns the materials as the Kubernetes secrets they hold, without the CAs and keys
-// they lack.
+// secrets converts the materials to KubernetesSecrets. CAs and keys that the node does not have
+// stay empty.
 func (s Secrets) secrets() k8ssecrets.KubernetesSecrets {
 	k := k8ssecrets.KubernetesSecrets{CA: s.CA, ServiceAccountKey: s.ServiceAccountKey, EncryptionKey: s.EncryptionKey, EncryptionKeyName: s.EncryptionKeyName}
 	if s.FrontProxyCA != nil {
@@ -194,9 +193,9 @@ func (s Secrets) secrets() k8ssecrets.KubernetesSecrets {
 	return k
 }
 
-// servingCross is the cross certificate the API server serves after its certificate: CACross
-// once the Kubernetes CA it certifies issues, from the rotation's switch to its finish, so that a
-// client that trusts the old Kubernetes CA alone verifies the API server; empty otherwise.
+// servingCross returns the cross certificate that the API server sends after its own, or "" if
+// there is none. It is CACross from the rotation's switch to its finish, while the CA it certifies
+// issues. A client that trusts only the old Kubernetes CA can then verify the API server.
 func (s Secrets) servingCross() (string, error) {
 	if s.CACross == "" {
 		return "", nil
@@ -215,9 +214,9 @@ func (s Secrets) servingCross() (string, error) {
 	return s.CACross, nil
 }
 
-// CABundle is the Kubernetes CAs the node trusts, the one that issues first; FrontProxyCABundle,
-// EtcdCABundle and KubeletServingCABundle are the front-proxy, etcd and kubelet serving CAs a
-// control plane trusts.
+// CABundle returns the Kubernetes CAs the node trusts, starting with the issuing one.
+// FrontProxyCABundle, EtcdCABundle and KubeletServingCABundle do the same for the front-proxy, etcd
+// and kubelet serving CAs of a control plane.
 func (s Secrets) CABundle() string { return s.secrets().CABundle() }
 
 func (s Secrets) FrontProxyCABundle() string { return s.secrets().FrontProxyCABundle() }
@@ -226,18 +225,18 @@ func (s Secrets) EtcdCABundle() string { return s.secrets().EtcdCABundle() }
 
 func (s Secrets) KubeletServingCABundle() string { return s.secrets().KubeletServingCABundle() }
 
-// ServiceAccountPublicKeys are the public keys the API server accepts tokens of, the signing
-// key's first.
+// ServiceAccountPublicKeys returns the public keys whose tokens the API server accepts, starting
+// with that of the signing key.
 func (s Secrets) ServiceAccountPublicKeys() ([]string, error) {
 	return s.secrets().ServiceAccountPublicKeys()
 }
 
-// EncryptionKeys are the keys the API server decrypts with, the one that encrypts first.
+// EncryptionKeys returns the keys the API server decrypts with. The first one also encrypts.
 func (s Secrets) EncryptionKeys() []k8ssecrets.EncryptionKey {
 	return s.secrets().EncryptionKeys()
 }
 
-// IssueKubeletClient issues the client certificate a node's kubelet authenticates with.
+// IssueKubeletClient issues the client certificate with which a node's kubelet authenticates.
 func IssueKubeletClient(ca pki.CertKey, node string, now time.Time) (pki.CertKey, error) {
 	if node == "" {
 		return pki.CertKey{}, errors.New("no node name")
@@ -245,9 +244,9 @@ func IssueKubeletClient(ca pki.CertKey, node string, now time.Time) (pki.CertKey
 	return pki.IssueLeaf(ca, pki.Leaf{CommonName: NodeUserPrefix + node, Organization: []string{NodesGroup}, Client: true}, now)
 }
 
-// Validate checks that the materials hold what a node of the kind needs, and nothing a worker must
-// not hold, and that a worker's kubelet certificate is for node, so a node never runs its kubelet
-// as another node.
+// Validate checks that the materials have what a node of the kind needs and nothing that a worker
+// must not have. A worker's kubelet certificate must be for node, so that a node never runs its
+// kubelet as another node.
 func (s Secrets) Validate(kind, node string) error {
 	switch kind {
 	case kubernetes.KindControlPlane:
@@ -306,14 +305,14 @@ func (s Secrets) Validate(kind, node string) error {
 	return nil
 }
 
-// VerifyKubeletClient checks that cert is a kubelet client certificate that roots issued and that
-// is valid at at, and returns the node it is for.
+// VerifyKubeletClient checks that cert is a kubelet client certificate issued by roots and valid at
+// the time at. It returns the node the certificate is for.
 func VerifyKubeletClient(cert *x509.Certificate, roots *x509.CertPool, at time.Time) (string, error) {
 	if _, err := cert.Verify(x509.VerifyOptions{Roots: roots, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}, CurrentTime: at}); err != nil {
 		return "", fmt.Errorf("the kubelet certificate does not verify against the CA: %w", err)
 	}
-	// Any other group, system:masters above all, would give the kubelet more than the node
-	// authorizer allows a node.
+	// Any other group would give the kubelet more rights than the node authorizer allows a node.
+	// The worst case is system:masters.
 	if !slices.Equal(cert.Subject.Organization, []string{NodesGroup}) {
 		return "", fmt.Errorf("the kubelet certificate's groups are %q, want only %q", cert.Subject.Organization, NodesGroup)
 	}
@@ -324,9 +323,9 @@ func VerifyKubeletClient(cert *x509.Certificate, roots *x509.CertPool, at time.T
 	return name, nil
 }
 
-// validateAccepted checks what the materials accept besides the values that issue, the name of the
-// key that encrypts, accepted or not, and that no CA they accept shares a key with one that issues
-// or with the node issuer.
+// validateAccepted checks what the materials accept in addition to the current values, and the name
+// of the encrypting key even if nothing else is accepted. No accepted CA may share a key with an
+// issuing one or with the node issuer.
 func (s Secrets) validateAccepted() error {
 	k := s.secrets()
 	if err := k.ValidateAccepted(); err != nil {
@@ -353,7 +352,8 @@ func (s Secrets) validateAccepted() error {
 	return nil
 }
 
-// Node returns the node name a worker's kubelet certificate is for; empty on a control plane.
+// Node returns the name of the node that a worker's kubelet certificate is for. It is empty on a
+// control plane.
 func (s Secrets) Node() string {
 	if s.Kubelet == nil {
 		return ""
@@ -365,7 +365,8 @@ func (s Secrets) Node() string {
 	return strings.TrimPrefix(cert.Subject.CommonName, NodeUserPrefix)
 }
 
-// String redacts the materials, so logging them or an error wrapping them never leaks a key.
+// String redacts the materials, so that logging them, or an error that wraps them, never leaks a
+// key.
 func (s Secrets) String() string {
 	return fmt.Sprintf("kubernetes.Secrets{kind: %s, redacted}", s.Kind())
 }

@@ -1,9 +1,10 @@
-// Command chalkos-k8s-registry serves pkg/registry, the cluster registry, on a port of every
-// address and its reads on a Unix socket, and is the catalog diagnostic of the unit that runs it.
+// Command chalkos-k8s-registry serves the cluster registry of pkg/registry over TLS on every
+// address of the node, and without client certificates on a Unix socket. Its catalog command
+// is the diagnostic that lists the stored images.
 //
-// It runs as a system user of its own. It reads the node's key and certificate once, from the
-// credentials chalkd grants its unit, which chalkd restarts when it renews them, and the node's
-// public trust at every request, from the files chalkd keeps current.
+// It runs as its own system user. The node's key and certificate come from the unit's credentials
+// and are read once, at the start; chalkd restarts the unit when it renews them. The node's public
+// trust is read from chalkd's files at every request.
 package main
 
 import (
@@ -54,7 +55,7 @@ func main() {
 	}
 }
 
-// errUsage is a command line chalkos-k8s-registry does not take; main prints the usage after it.
+// errUsage reports an unknown command line; main then prints the usage.
 var errUsage = errors.New("unknown command line")
 
 // command runs the command line args.
@@ -86,8 +87,8 @@ func command(ctx context.Context, args []string, stdout io.Writer) error {
 			c.ReaderCAs = string(data)
 		}
 		registry.QuietLogs()
-		// A failure to read the credentials ends the process with one line, which the unit's
-		// restart repeats no more often than its restart delay.
+		// Without readable credentials the process exits, and systemd restarts it after the unit's
+		// restart delay. The journal gets one line per attempt.
 		s, err := registry.New(ctx, c)
 		if err != nil {
 			return err
@@ -108,8 +109,8 @@ func command(ctx context.Context, args []string, stdout io.Writer) error {
 	return errUsage
 }
 
-// listenLocal listens on the Unix socket path, which its owner and group may connect to. A
-// socket a stopped registry left behind is removed first.
+// listenLocal listens on the Unix socket path, which only its owner and group may connect to. It
+// first removes the socket a stopped registry left behind.
 func listenLocal(path string) (net.Listener, error) {
 	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -125,12 +126,12 @@ func listenLocal(path string) (net.Listener, error) {
 	return l, nil
 }
 
-// run serves s on l, and its reads on local unless it is nil, until ctx ends. The journal gets
-// distribution's warnings and errors, and no line for a request that the client got wrong, such
-// as a pull of a missing image, nor for a failed TLS handshake.
+// run serves s on l, and its handler for the Unix socket on local unless that is nil, until ctx
+// ends. The journal gets the warnings and errors of the distribution library. Client mistakes, such
+// as a pull of a missing image, and failed TLS handshakes are not logged.
 func run(ctx context.Context, l, local net.Listener, s *registry.Server) error {
-	// The unit is Type=notify: systemctl start and restart return once the port is open, so the
-	// effects ordered after the registry's find it answering. Outside systemd it sends nothing.
+	// The unit is Type=notify, so systemctl start returns only once the port is open. Effects that
+	// run after the registry's rely on that. Outside systemd this does nothing.
 	if _, err := daemon.SdNotify(false, daemon.SdNotifyReady); err != nil {
 		l.Close()
 		if local != nil {
@@ -142,7 +143,7 @@ func run(ctx context.Context, l, local net.Listener, s *registry.Server) error {
 		Handler:           s,
 		TLSConfig:         s.TLSConfig(),
 		ReadHeaderTimeout: 30 * time.Second,
-		// A connection without a request closes after two minutes.
+		// Close idle connections after two minutes.
 		IdleTimeout: 2 * time.Minute,
 		ErrorLog:    registry.ErrorLog(os.Stderr),
 	}
@@ -159,7 +160,7 @@ func run(ctx context.Context, l, local net.Listener, s *registry.Server) error {
 		servers = append(servers, lsrv)
 		go func() { errs <- lsrv.Serve(local) }()
 	}
-	// Either server failing stops the other, as the end of ctx stops both.
+	// Stop both servers when ctx ends or when either of them fails.
 	running := len(servers)
 	var err error
 	select {
@@ -179,8 +180,9 @@ func run(ctx context.Context, l, local net.Listener, s *registry.Server) error {
 	return err
 }
 
-// get prints path of the registry whose socket is socket. The diagnostic that calls it sees neither
-// the node certificate nor the cluster CA, and reads over the socket as a member of its group.
+// get prints the response of the registry behind socket for path. It uses the socket because the
+// diagnostic that calls it has no access to the node certificate or the cluster CA. Its group
+// membership lets it connect.
 func get(ctx context.Context, w io.Writer, socket, path string) error {
 	var d net.Dialer
 	client := &http.Client{

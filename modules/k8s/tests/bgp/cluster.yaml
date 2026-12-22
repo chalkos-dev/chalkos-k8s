@@ -1,5 +1,5 @@
-# The documents of a config that holds a Node: the node's hostname, and its dual-stack cluster with
-# the Endpoint of its API server.
+# Added to every config with a Node: the node's hostname, and its dual-stack cluster with the
+# Endpoint of its API server.
 apiVersion: chalkos.dev/v1alpha1
 kind: Host
 metadata: {name: host}

@@ -1,19 +1,20 @@
-# The node's two ports and the router, which every node peers with over BGP: a session on each
-# port, to one of the router's two addresses on the fabric, on which BFD notices a failed port or
-# cable within about a second. FRR keys a session by its neighbour's address, so each port's
-# session goes to an address of its own, bound to the port. Every node gets this file, and each
-# node's own file gives its BGPSpeaker. The password is a key of the Secret in bgp/secrets.yaml.
+# The node's two ports and its BGP sessions with the router. Every node gets this file. Each node's
+# own file has its BGPSpeaker, and the password is a key of the Secret in bgp/secrets.yaml.
 #
-# The ports go by the names fabric-a and fabric-b, which the Link documents in each node's own file
-# give them by MAC address, so this file fits every node whatever the kernel calls its ports. A
-# node that peers differently leaves this file out and takes a file of its own.
+# Each port runs its own session, and BFD notices a failed port or cable within about a second. FRR
+# allows one session per neighbour address, so the two ports use the router's two different
+# addresses.
 #
-# Each port learns its IPv6 address, the routes to the fabric and the tunnel, the resolver and the
-# NAT64 prefix from the router's advertisements, but not their default gateway: the default route
-# comes over BGP from the router, one path per port, which BFD takes away within about a second of
-# a failure. FRR installs it with the node's address as its source, so the node reaches the other
-# nodes, the API's VIP and the internet from that address, which etcd's peers and the API server
-# expect. The BGP sessions advertise the node's and API's addresses to the router.
+# The Link documents in each node's own file name the ports fabric-a and fabric-b by MAC address.
+# This file therefore fits every node, whatever the kernel calls its ports. A node that peers
+# differently uses another file instead.
+#
+# From the router's advertisements a port learns its IPv6 address, the routes to the fabric and the
+# tunnel, the resolver and the NAT64 prefix. It ignores their default gateway: the default route
+# comes from the router over BGP, with one path per port, and BFD removes a failed path within about
+# a second. FRR installs that route with the node's address as its source. etcd's peers and the API
+# server expect connections from that address. In return the node announces its own address and the
+# API's VIP to the router.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 20-fabric-a}

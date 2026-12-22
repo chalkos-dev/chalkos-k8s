@@ -1,9 +1,10 @@
-# The vulnix matches that do not apply to chalkos-k8s's release images, which the nightly run's
-# vulnix job leaves out of its report, besides those of chalkos's .github/vulnix-whitelist.toml,
-# which the job reads from the chalkos release the flake pins. This file holds the matches of the
-# packages chalkos-k8s adds, such as Kubernetes and containerd. Each section names a package, as
-# <pname> or <pname>-<version>, with the CVEs that do not apply to it, the reason, and an issue
-# that tracks it where one exists:
+# The vulnix matches that do not apply to chalkos-k8s's release images. The nightly run's vulnix job
+# leaves them out of its report. This file is for the packages that chalkos-k8s adds, such as
+# Kubernetes and containerd. The job also reads chalkos's .github/vulnix-whitelist.toml, from the
+# chalkos release that the flake pins.
+#
+# Each section is for a package, <pname> or <pname>-<version>. It lists the CVEs that do not apply,
+# the reason, and an issue that tracks it if there is one:
 #
 #   ["containerd-2.2.1"]
 #   cve = ["CVE-2026-00000"]

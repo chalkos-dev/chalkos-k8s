@@ -11,12 +11,14 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 )
 
-// Registry writes the output k8s-registry into out when the node serves the cluster registry:
-// when one of the ClusterRegistry's endpoints is one of its static addresses. registry.env holds
-// the port of k8s-registry.service, registry.nft its firewall table, whose rule marks the port
-// with mark, and reader-cas.pem the reader CAs, empty without any, which the unit loads as a
-// credential. Without a ClusterRegistry, or on a node that serves none, it writes nothing, and the
-// unit does not start.
+// Registry writes the output k8s-registry into out if the node serves the cluster registry. It does
+// if one of its static addresses is an endpoint of the ClusterRegistry. The files are:
+//   - registry.env has the port for k8s-registry.service.
+//   - registry.nft is the firewall table that marks the port with mark.
+//   - reader-cas.pem has the reader CAs, which the unit loads as a credential. It is empty if
+//     there are none.
+//
+// On other nodes nothing is written, and the unit does not start.
 func Registry(in Input, mark, out string) error {
 	found := in.Documents.Of(translate.API, clusterregistry.Kind)
 	if len(found) == 0 {

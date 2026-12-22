@@ -19,9 +19,9 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// countEncrypted counts the objects of the encrypted resources the node's etcd member holds,
-// by the name of the key each is encrypted with, which the API server writes before the
-// ciphertext: k8s:enc:<provider>:v1:<name>:.
+// countEncrypted counts the objects of the encrypted resources in the node's etcd member by the
+// name of the key each is encrypted with. The API server writes that name before the ciphertext, as
+// k8s:enc:<provider>:v1:<name>:.
 func countEncrypted(ctx context.Context, cli clientv3.KV) (map[string]uint64, error) {
 	counts := map[string]uint64{}
 	for _, resource := range kpki.EncryptedResources {
@@ -36,20 +36,21 @@ func countEncrypted(ctx context.Context, cli clientv3.KV) (map[string]uint64, er
 	return counts, nil
 }
 
-// rewriteRestarts bounds how often the rewrite starts over when the list it pages through
-// expired, as one does once etcd compacted the revision the list began at.
+// rewriteRestarts bounds how often the rewrite starts over because its paged list expired. A list
+// expires once etcd compacts the revision it began at.
 const rewriteRestarts = 3
 
-// rewriteEncrypted updates every object of the resources the API server encrypts without
-// changing it. The API server writes an object it read with another key than its first, or
-// unencrypted, even when nothing changed, so it ends up encrypted with the first key.
+// rewriteEncrypted updates every object of the encrypted resources without changing it. If the API
+// server read an object that is unencrypted or not encrypted with its first key, it writes the
+// object even though nothing changed, and encrypts it with the first key.
 func rewriteEncrypted(ctx context.Context, client coreclient.SecretsGetter) (uint64, error) {
 	var rewritten uint64
 	for _, resource := range kpki.EncryptedResources {
 		if resource != "secrets" {
 			return rewritten, fmt.Errorf("the agent rewrites secrets alone, not %s", resource)
 		}
-		// done holds the Secrets rewritten or gone, which a list that starts over skips.
+		// done holds the Secrets that were rewritten or are gone. A list that starts over skips
+		// them.
 		done := map[string]bool{}
 		restarts := 0
 		opts := metav1.ListOptions{Limit: 250}
@@ -79,7 +80,7 @@ func rewriteEncrypted(ctx context.Context, client coreclient.SecretsGetter) (uin
 				}
 				switch {
 				case apierrors.IsNotFound(err):
-					// Deleted since it was listed: nothing of it is left to rewrite.
+					// It was deleted since it was listed, so there is nothing to rewrite.
 					done[id] = true
 				case err != nil:
 					return rewritten, fmt.Errorf("rewrite the secret %s: %s", id, whyNot(err))
@@ -98,8 +99,8 @@ func rewriteEncrypted(ctx context.Context, client coreclient.SecretsGetter) (uin
 	return rewritten, nil
 }
 
-// A conflict invalidates the listed version. Read the latest Secret on
-// each retry so an intervening change is never overwritten.
+// rewriteSecret updates the Secret without changing it. After a conflict the listed version is out
+// of date, so each retry reads the latest Secret and never overwrites a change made in between.
 func rewriteSecret(ctx context.Context, secrets coreclient.SecretInterface, secret *corev1.Secret) error {
 	retrying := false
 	return retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -119,9 +120,9 @@ func rewriteSecret(ctx context.Context, secrets coreclient.SecretInterface, secr
 	})
 }
 
-// whyNot says why the API server refused a request about a Secret: the reason of its status,
-// else its HTTP status, without its message, which may echo the Secret's data; or the error of a
-// request that never got an answer, which holds no data.
+// whyNot says why a request about a Secret failed. For an answer of the API server it returns the
+// status reason, or else the HTTP status. It leaves out the message, which may contain the Secret's
+// data. If no answer arrived, it returns the request's error, which contains no data.
 func whyNot(err error) string {
 	if reason := apierrors.ReasonForError(err); reason != metav1.StatusReasonUnknown {
 		return string(reason)

@@ -1,21 +1,23 @@
-# The validator bgp-peers: it reads the node's Peer, Speaker and Network documents, by kind.
-# bird binds each session of a Peer to one of the Peer's interfaces, and announces the addresses
-# of the Speaker's interfaces. Neither works on an interface that networkd leaves down, so the
-# validator refuses an interface that no Network document names. It compares the names as
-# written: a glob such as fabric* in a Network may or may not match an interface, so it names
-# none. It also refuses Peer documents without a Speaker, which gives bird its AS number and
-# router ID.
+# The validator bgp-peers. It reads the node's Peer, Speaker and Network documents, by kind.
+#
+# bird binds each session of a Peer to one of the Peer's interfaces, and announces the addresses of
+# the Speaker's interfaces. Neither works on an interface that networkd leaves down, so the
+# validator refuses an interface without a Network document. It compares the names as written. A
+# glob such as fabric* in a Network may or may not match an interface, so it does not count.
+#
+# The validator also refuses Peer documents without a Speaker, which has bird's AS number and router
+# ID.
 
-# A value as a list: a section or key of a networkd document is one value or a list of them.
+# Turns a value into a stream. A section or key of a networkd document is one value or a list.
 def each: if type == "array" then .[] else . end;
 
-# The names the [Match] sections of the Network documents give, where one string may hold
-# several, separated by spaces.
+# The names in the [Match] sections of the Network documents. One string may contain several,
+# separated by spaces.
 [ .documents.Network[] | .spec.match? // [] | each | .name? // [] | each
   | strings | splits(" +") | select(. != "") ] as $names
 
-# A refusal of each item of a list of interfaces that no Network names, as the field path names
-# the list.
+# Refuses each interface of a list that has no Network document. $path is the field path of the
+# list.
 | def unconfigured($document; $path; $why):
     to_entries[] | select(.value as $name | $names | index([$name]) | not)
     | { kind: $document.kind, name: $document.metadata.name, path: "\($path)[\(.key)]",

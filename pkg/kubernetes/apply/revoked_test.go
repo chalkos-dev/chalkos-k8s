@@ -15,7 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/revoked"
 )
 
-// policyList is the list of retired names the applied policy names.
+// policyList returns the list of retired names in the applied policy.
 func policyList(t *testing.T, cs *fake.Clientset) string {
 	t.Helper()
 	p, err := cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(context.Background(), revoked.Name, metav1.GetOptions{})
@@ -31,8 +31,8 @@ func policyList(t *testing.T, cs *fake.Clientset) string {
 	return ""
 }
 
-// TestEnforceRevoked applies the policy with the names listed now, and its binding without
-// parameters, as chalkd.
+// TestEnforceRevoked checks that the policy is applied with the names currently listed and its
+// binding without parameters, with chalkd as the field manager.
 func TestEnforceRevoked(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()
@@ -66,8 +66,8 @@ func TestEnforceRevoked(t *testing.T) {
 	}
 }
 
-// TestEnforceRevokedFollowsChanges applies the policy again when another control plane changed
-// the list while the policy was applied, so the last policy applied names the names listed last.
+// TestEnforceRevokedFollowsChanges checks that the policy is applied again when another control
+// plane changed the list during the apply. The last policy applied then has the latest names.
 func TestEnforceRevokedFollowsChanges(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()
@@ -97,7 +97,7 @@ func TestEnforceRevokedFollowsChanges(t *testing.T) {
 	}
 }
 
-// TestEnforceRevokedWithoutTheList applies nothing while the list cannot be read.
+// TestEnforceRevokedWithoutTheList checks that nothing is applied when the list cannot be read.
 func TestEnforceRevokedWithoutTheList(t *testing.T) {
 	cs := fake.NewClientset()
 	cs.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {

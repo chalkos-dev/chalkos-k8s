@@ -1,4 +1,4 @@
-# The Peer names fabric-c, which no Network document configures: the refusal the BGP guide shows.
+# The Peer lists fabric-c, which no Network document configures. The BGP guide shows this refusal.
 ---
 apiVersion: bgp.example.org/v1alpha1
 kind: Speaker

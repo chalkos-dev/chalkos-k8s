@@ -122,7 +122,7 @@ func TestClusterRanges(t *testing.T) {
 		}
 	}
 
-	// The checks of kubeadm, per family, naming the option and the value.
+	// The checks of kubeadm, per family. The error must have the option and the value.
 	for _, tc := range []struct {
 		family string
 		edit   func(c *Cluster)
@@ -180,7 +180,7 @@ func TestClusterValidate(t *testing.T) {
 		"kind":     func(c *Cluster) { c.Kind = "etcd" },
 		"endpoint": func(c *Cluster) { c.Endpoint = "http://10.0.0.10:6443" },
 		"domain":   func(c *Cluster) { c.Domain = "" },
-		// CoreDNS's Corefile, the issuer and the certificate take the domain as written.
+		// CoreDNS's Corefile, the issuer and the certificate use the domain exactly as written.
 		"upper-case domain":          func(c *Cluster) { c.Domain = "Cluster.local" },
 		"domain with the root's dot": func(c *Cluster) { c.Domain = "cluster.local." },
 		"domain with a space":        func(c *Cluster) { c.Domain = "a b" },
@@ -188,10 +188,10 @@ func TestClusterValidate(t *testing.T) {
 		"domain with an underscore":  func(c *Cluster) { c.Domain = "a_b.local" },
 		"validSubnets":               func(c *Cluster) { c.NodeIP.ValidSubnets = []string{"10.0.0.0"} },
 		"timeout":                    func(c *Cluster) { c.NodeIP.Timeout = -1 },
-		// The API server takes a cap from an hour to 2^32 seconds.
+		// The API server accepts a limit from an hour to 2^32 seconds.
 		"token cap below an hour": func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 3599 },
 		"token cap above 2^32 s":  func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 1<<32 + 1 },
-		// It wraps to about an hour as a Duration.
+		// As a Duration, this value wraps around to about an hour.
 		"token cap overflowing a Duration": func(c *Cluster) { c.ServiceAccount.MaxTokenExpirationSeconds = 18446747674 },
 		"extend-token-expiration": func(c *Cluster) {
 			c.ExtraArgs = map[string]map[string]string{"kube-apiserver": {"service-account-extend-token-expiration": "true"}}
@@ -200,14 +200,14 @@ func TestClusterValidate(t *testing.T) {
 			c.ExtraArgs = map[string]map[string]string{"kube-apiserver": {"service-account-max-token-expiration": "48h"}}
 		},
 		"flannel MTU": func(c *Cluster) { c.Flannel, c.Images.Flannel = &Flannel{MTU: -1}, flannelImage },
-		// Pods get 50 less than flannel's MTU, which must leave them IPv4's minimum of 576, or
-		// IPv6's of 1280 with IPv6 in use (clusterJSON lists no families, so IPv4 alone).
+		// Pods get 50 less than flannel's MTU. This must be at least IPv4's minimum of 576, or
+		// IPv6's of 1280 when IPv6 is in use. clusterJSON lists no families, so it is IPv4 only.
 		"flannel MTU below IPv4's minimum": func(c *Cluster) { c.Flannel, c.Images.Flannel = &Flannel{MTU: 625}, flannelImage },
 		"flannel MTU below IPv6's minimum": func(c *Cluster) {
 			c.IPFamilies = []nodeip.Family{"ipv4", "ipv6"}
 			c.Flannel, c.Images.Flannel = &Flannel{MTU: 1329}, flannelImage
 		},
-		// The kubelet's flags reach it through an environment variable that ExecStart splits at
+		// The kubelet gets its flags through an environment variable that ExecStart splits at
 		// whitespace.
 		"kubelet flag with a space": func(c *Cluster) {
 			c.ExtraArgs = map[string]map[string]string{"kubelet": {"eviction-hard": "a=b c=d"}}
@@ -219,7 +219,7 @@ func TestClusterValidate(t *testing.T) {
 		"kubelet flag with a backslash": func(c *Cluster) {
 			c.ExtraArgs = map[string]map[string]string{"kubelet": {"eviction-hard": `a=b\c`}}
 		},
-		// These flags decide who may do what; chalkos sets them.
+		// Chalkos sets these flags itself, because they decide who may do what.
 		"authorization-mode": func(c *Cluster) {
 			c.ExtraArgs = map[string]map[string]string{"kube-apiserver": {"authorization-mode": "AlwaysAllow"}}
 		},
@@ -241,21 +241,21 @@ func TestClusterValidate(t *testing.T) {
 	}
 }
 
-// The kubelet's extra flags come after chalkos's own, so they would override where it finds its
-// configuration, credentials and credential provider, the node's name, addresses, provider ID,
-// labels and taints, and who may use its API. The components take _ for - anywhere in a name, so
-// the names are refused in either spelling; one flag of each list stands for the others.
+// The kubelet's extra flags come after chalkos's own and would override them. Protected are the
+// paths of its configuration, credentials and credential provider, the node's name, addresses,
+// provider ID, labels and taints, and who may use its API. The components accept _ for - anywhere
+// in a name, so both spellings are refused. One flag of each list stands for the others.
 func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 	valid, err := ReadCluster(writeFile(t, clusterJSON))
 	if err != nil {
 		t.Fatal(err)
 	}
-	// withUnderscores adds the first flag again with _ for every -.
+	// withUnderscores returns the flags and, in addition, the first one with _ for every -.
 	withUnderscores := func(flags ...string) []string {
 		return append(slices.Clone(flags), strings.ReplaceAll(flags[0], "-", "_"))
 	}
-	// Written out rather than read from protectedKubeletFlags, so a flag dropped from it fails
-	// here.
+	// The list is written out instead of using protectedKubeletFlags, so the test fails if a flag
+	// is dropped there.
 	for _, name := range withUnderscores(
 		"anonymous-auth", "authentication-token-webhook", "authorization-mode", "bootstrap-kubeconfig",
 		"cert-dir", "client-ca-file", "config", "config-dir", "hostname-override",
@@ -282,7 +282,7 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 	if err := duration.Validate(); err != nil {
 		t.Errorf("cluster-signing-duration: %v", err)
 	}
-	// The API server's flags chalkos sets, and anonymous-auth, which it leaves out on purpose.
+	// The API server flags that chalkos sets, and anonymous-auth, which it leaves out on purpose.
 	for _, name := range []string{
 		"anonymous-auth", "authentication-config", "authorization-mode", "enable-bootstrap-token-auth", "enable_bootstrap-token_auth",
 		"client-ca-file", "client_ca_file", "requestheader-client-ca-file", "requestheader-allowed-names",
@@ -294,8 +294,8 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 			t.Errorf("kube-apiserver %s: err = %v", name, err)
 		}
 	}
-	// The kubelet's flags reach it through an environment variable that ExecStart splits at
-	// whitespace and then strips quotes from, from an environment file that drops backslashes.
+	// The kubelet gets its flags through a variable in an environment file. The file drops
+	// backslashes, and ExecStart splits the value at whitespace and then strips quotes.
 	for name, value := range map[string]string{
 		"space": "a=b c=d", "tab": "2\t", "newline": "2\nX=1", "carriage return": "2\r", "control character": "2\x1b",
 		"backslash": `a=b\c`, "single quote": `a='b'`, "double quote": `a="b"`,
@@ -315,8 +315,8 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "in the Node document's providerID") {
 		t.Errorf("provider-id: err = %v, want the provider ID's document named", err)
 	}
-	// Flags reach the components as --name=value: a name with its dashes, an = or whitespace would
-	// set another flag than it names, such as a protected one. The check is the same for every
+	// Flags reach the components as --name=value. With leading dashes, an = or whitespace, a name
+	// would set a different flag, possibly a protected one. The check is the same for every
 	// component.
 	for _, name := range []string{"--v", "-v", "", "register-with-taints=dedicated", "kubeconfig=/var/lib/x", "v 2", "v\t", ".v"} {
 		c := valid
@@ -325,8 +325,8 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 			t.Errorf("%q: err = %v", name, err)
 		}
 	}
-	// The API server refuses to start with flags that conflict with chalkos's own. Written out
-	// rather than read from the list of conflicting flags, so a flag dropped from it fails here.
+	// The API server refuses to start with flags that conflict with chalkos's own. They are written
+	// out here, so the test fails if one is dropped from the list of conflicting flags.
 	for want, flags := range map[string][]string{
 		"chalkos configures authentication through --authentication-config": {
 			"oidc-issuer-url", "oidc-client-id", "oidc-ca-file", "oidc-username-claim", "oidc-username-prefix",
@@ -350,7 +350,7 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "chalkos sets no other authenticator") || !strings.Contains(err.Error(), "RBAC") {
 		t.Errorf("oidc-issuer-url: err = %v, want the missing authenticator and RBAC named", err)
 	}
-	// NodeRestriction keeps kubelets to their own Node, and the retired names' policy needs
+	// NodeRestriction limits kubelets to their own Node, and the policy for retired names needs
 	// ValidatingAdmissionPolicy.
 	for _, list := range []string{"NodeRestriction", "PodSecurity, NodeRestriction", "ValidatingAdmissionPolicy"} {
 		for _, name := range []string{"disable-admission-plugins", "disable_admission_plugins"} {
@@ -361,8 +361,8 @@ func TestClusterValidateRefusesProtectedFlags(t *testing.T) {
 			}
 		}
 	}
-	// Other flags, the overridable ones, and the protected flags of other components, are the
-	// cluster's.
+	// The cluster may set all other flags, including overridable ones and flags that are protected
+	// only for other components.
 	c = valid
 	c.ExtraArgs = map[string]map[string]string{
 		"kubelet":        {"v": "2", "max-pods": "50", "max_open_files": "100"},
@@ -476,7 +476,7 @@ func TestNodeIPSelectorEndpointLast(t *testing.T) {
 		}
 		return picked[0].IP.String()
 	}
-	// The endpoint 10.0.0.10 is a virtual address that sorts before the node's own one.
+	// The endpoint 10.0.0.10 is a virtual address that sorts before the node's own address.
 	if got := pick(c, "10.0.0.10", "10.0.0.11"); got != "10.0.0.11" {
 		t.Errorf("node address and VIP: picked %s, want 10.0.0.11", got)
 	}
@@ -491,8 +491,7 @@ func TestNodeIPSelectorEndpointLast(t *testing.T) {
 	if got := pick(v6, "fd00::10", "fd00::11"); got != "fd00::11" {
 		t.Errorf("IPv6 endpoint: picked %s, want fd00::11", got)
 	}
-	// An endpoint named by a host name sorts its addresses last all the same; the name is never
-	// resolved.
+	// With a host name as endpoint, its addresses still sort last. The name is never resolved.
 	named := c
 	named.Endpoint = "https://api.example.com:6443"
 	if sel, err := named.NodeIPSelector(n); err != nil || fmt.Sprint(sel.Last) != "[10.0.0.10]" {
@@ -515,7 +514,7 @@ func TestReadNode(t *testing.T) {
 	if n.Name != "cp1" || n.Hostname != "cp1-host" || !slices.Equal(n.FixedIPs, mustAddrs("10.0.0.11")) || n.Labels["zone"] != "a" || len(n.Taints) != 1 {
 		t.Errorf("node = %+v", n)
 	}
-	// The certificates name the addresses the node picked and its static addresses.
+	// The certificates include the addresses the node picked and its static addresses.
 	n.IPs = mustAddrs("10.0.0.11", "fd00::11")
 	var ips []string
 	for _, ip := range n.CertificateIPs() {
@@ -555,7 +554,7 @@ func TestNodeIPSelector(t *testing.T) {
 		{Interface: "eth1", IP: netip.MustParseAddr("192.168.100.12")},
 		{Interface: "eth2", IP: netip.MustParseAddr("10.244.0.5")},
 	}
-	// The VIPs sort last like the endpoint's address.
+	// The VIPs sort last, like the endpoint's address.
 	withVIP := c
 	withVIP.VIP = VIP{Addresses: mustAddrs("10.0.0.10"), Mode: "l2"}
 	if sel, err := withVIP.NodeIPSelector(node(`{"nodeName": "n1"}`)); err != nil || len(sel.Last) != 2 {
@@ -578,8 +577,8 @@ func TestNodeIPSelector(t *testing.T) {
 	if got, err := sel.Select(append(addrs, nodeip.Address{Interface: "eth1", IP: netip.MustParseAddr("fd00::12")})); err != nil || len(got) != 2 || got[1].IP != netip.MustParseAddr("fd00::12") {
 		t.Errorf("dual stack: Select() = %v, %v", got, err)
 	}
-	// With flannel a dual-stack node's addresses are on one interface: eth1 holds both, though
-	// eth0's address sorts first.
+	// With flannel, a dual-stack node's addresses must be on one interface. Only eth1 has both,
+	// although eth0's address sorts first.
 	flannel := dual
 	flannel.Flannel = &Flannel{}
 	sel, err = flannel.NodeIPSelector(node(`{"nodeName": "n1", "validSubnets": []}`))
@@ -592,7 +591,7 @@ func TestNodeIPSelector(t *testing.T) {
 	if sel, _ := dual.NodeIPSelector(node(`{"nodeName": "n1"}`)); sel.SameInterface {
 		t.Error("the selector of a cluster without flannel keeps the addresses on one interface")
 	}
-	// A fixed address of a family the cluster does not have is refused.
+	// A fixed address of a family that the cluster does not use is refused.
 	if _, err := c.NodeIPSelector(node(`{"nodeName": "n1", "nodeIPs": ["fd00::12"]}`)); err == nil {
 		t.Error("accepted an ipv6 nodeIP in an ipv4 cluster")
 	}
@@ -606,7 +605,7 @@ func TestNodeIPSelector(t *testing.T) {
 		"node's subnets":    {node(`{"nodeName": "n1", "validSubnets": ["192.168.100.0/24"]}`), "ipv4 by validSubnets 192.168.100.0/24", "192.168.100.12"},
 		"default filter":    {node(`{"nodeName": "n1", "validSubnets": []}`), "ipv4 by the default filter", "10.0.0.11"},
 		"fixed":             {node(`{"nodeName": "n1", "nodeIPs": ["192.168.100.12"]}`), "ipv4 by nodeIP 192.168.100.12", "192.168.100.12"},
-		// The pod range never holds the node's address.
+		// The node's address is never in the pod range.
 		"pod range": {node(`{"nodeName": "n1", "validSubnets": ["10.244.0.0/16"]}`), "ipv4 by validSubnets 10.244.0.0/16", ""},
 	} {
 		sel, err := c.NodeIPSelector(tc.node)
@@ -629,8 +628,8 @@ func TestNodeIPSelector(t *testing.T) {
 	}
 }
 
-// The ranges VXLAN must come from are flannel's, networks of the cluster's families, at least one
-// of each; without flannel there are none.
+// flannel's VXLAN source ranges must be networks of the cluster's families, at least one of each.
+// Without flannel there are none.
 func TestVXLANSources(t *testing.T) {
 	c, err := ReadCluster(writeFile(t, clusterJSON))
 	if err != nil {
@@ -657,7 +656,7 @@ func TestVXLANSources(t *testing.T) {
 		"::ffff:10.0.0.0/104":  "vxlanSourceSubnets.ipv4 ::ffff:10.0.0.0/104 is an IPv4-mapped IPv6 range",
 		"10.0.0.0/8":           "vxlanSourceSubnets: no ipv6 range, so no node would take ipv6 VXLAN",
 		"fd00::/48":            "vxlanSourceSubnets: no ipv4 range, so no node would take ipv4 VXLAN",
-		// Ranges pods could pass the source check from.
+		// Pods could pass the source check from these ranges.
 		"10.0.0.0/8 fd00::/48":                   "vxlanSourceSubnets: 10.0.0.0/8 overlaps podCIDRs.ipv4 10.244.0.0/16",
 		"10.244.1.0/24 fd00::/48":                "vxlanSourceSubnets: 10.244.1.0/24 overlaps podCIDRs.ipv4 10.244.0.0/16",
 		"192.168.0.0/16 10.100.0.0/16 fd00::/48": "vxlanSourceSubnets: 10.100.0.0/16 overlaps serviceCIDRs.ipv4 10.96.0.0/12",
@@ -683,8 +682,8 @@ func TestVXLANSources(t *testing.T) {
 	}
 }
 
-// A cluster file as chalkd writes it reads back into the same bytes: the typed families, ranges
-// and addresses keep every value as written.
+// Reading and writing a cluster file yields the same bytes: the typed families, ranges and
+// addresses keep every value as written.
 func TestClusterFileRoundTrip(t *testing.T) {
 	path := filepath.Join("translate", "testdata", "homelab-w1-cluster.json")
 	data, err := os.ReadFile(path)
@@ -714,7 +713,7 @@ func TestParseNodeProviderID(t *testing.T) {
 	}
 }
 
-// chalkd dials the endpoint at its first address, whatever host its URL names.
+// chalkd connects to the endpoint at its first address, whatever host the URL has.
 func TestEndpointDialURL(t *testing.T) {
 	for endpoint, want := range map[string]string{
 		"https://k8s.example.com:6443": "https://10.0.0.10:6443",

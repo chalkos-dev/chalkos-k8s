@@ -20,8 +20,8 @@ func apiClientLab(t *testing.T) *side {
 	return k
 }
 
-// TestStatusReusesTheAPIClient reads a control plane's status, and with it its static pods,
-// with one client and one certificate for its API server, and builds another for a new share.
+// TestStatusReusesTheAPIClient checks that repeated status reads, which include the static pods,
+// use one client and one certificate for the API server. A new share gets a new client.
 func TestStatusReusesTheAPIClient(t *testing.T) {
 	k := apiClientLab(t)
 	status := func() *apiConn {
@@ -56,9 +56,9 @@ type idleCloser struct{ closed int }
 
 func (c *idleCloser) CloseIdleConnections() { c.closed++ }
 
-// TestAPIClientRenewsAtHalfLife builds a new client with a new certificate once the one before is
-// at its half-life. Requests in flight on the old client keep their connections: only its idle
-// ones are closed.
+// TestAPIClientRenewsAtHalfLife checks that a new client with a new certificate is built once the
+// certificate reaches its half-life. Only the old client's idle connections are closed, so requests
+// in flight can finish.
 func TestAPIClientRenewsAtHalfLife(t *testing.T) {
 	k := apiClientLab(t)
 	if _, _, err := k.apiClient(k.etcdMember); err != nil {

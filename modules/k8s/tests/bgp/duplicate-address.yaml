@@ -1,4 +1,4 @@
-# Two peers at one neighbour address, written two ways, each bound to a port of its own.
+# Two peers with the same neighbour address in two spellings, each bound to its own port.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

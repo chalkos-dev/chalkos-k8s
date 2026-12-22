@@ -21,23 +21,23 @@ import (
 	"k8s.io/client-go/util/retry"
 )
 
-// upgradeCordon marks a Node an upgrade cordoned, so the upgrade makes schedulable again only the
-// nodes it cordoned itself.
+// upgradeCordon marks a Node that an upgrade cordoned. An upgrade makes only these nodes
+// schedulable again, not those an operator cordoned.
 const upgradeCordon = "chalkos.dev/upgrade-cordon"
 
 // defaultDrainTimeout is how long a drain waits for pods by default.
 const defaultDrainTimeout = 5 * time.Minute
 
-// drainArgs are a drain's: the Node, how long to wait for its pods (zero waits five minutes), and
-// whether pods with emptyDir volumes are evicted too.
+// drainArgs are the arguments of a drain: the Node, how long to wait for its pods (zero means five
+// minutes), and whether to evict pods with emptyDir volumes too.
 type drainArgs struct {
 	Node           string
 	Timeout        time.Duration
 	DeleteEmptyDir bool
 }
 
-// drain cordons a Node of the cluster, marking it as an upgrade's, and evicts its pods, through
-// the API server of this control plane, which must be an etcd member.
+// drain cordons a Node, marks the cordon as an upgrade's, and evicts the Node's pods. It uses the
+// API server of this control plane, which must be an etcd member.
 func (k *side) drain(ctx context.Context, a drainArgs) (drained, error) {
 	if err := checkNodeName(a.Node); err != nil {
 		return drained{}, err
@@ -64,8 +64,7 @@ func (k *side) drain(ctx context.Context, a drainArgs) (drained, error) {
 	return d, nil
 }
 
-// uncordon makes a Node an upgrade cordoned schedulable again, and reports whether it was so
-// cordoned.
+// uncordon makes a Node schedulable again if an upgrade cordoned it, and reports whether one had.
 func (k *side) uncordon(ctx context.Context, node string) (bool, error) {
 	if err := checkNodeName(node); err != nil {
 		return false, err
@@ -77,9 +76,10 @@ func (k *side) uncordon(ctx context.Context, node string) (bool, error) {
 	return setCordon(ctx, cs, node, false)
 }
 
-// setCordon cordons a node and marks it, unless it was cordoned unmarked, or uncordons a node
-// marked so and removes the mark. A marked node is cordoned again when it was made schedulable
-// since. It reports whether the node is marked (cordon) or was (uncordon).
+// setCordon cordons and marks a node, or uncordons a marked node and removes the mark. A node that
+// was already cordoned without the mark is left unchanged. A marked node that was made schedulable
+// in the meantime is cordoned again. The result is whether the node is marked after a cordon, or
+// was marked before an uncordon.
 func setCordon(ctx context.Context, cs kubernetes.Interface, name string, cordon bool) (bool, error) {
 	var marked bool
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -116,14 +116,14 @@ func setCordon(ctx context.Context, cs kubernetes.Interface, name string, cordon
 	return marked, nil
 }
 
-// drained is what a drain did with the node's pods, as namespace/name, and whether the Node is
-// marked as an upgrade's cordon.
+// drained is the result of a drain: what happened to the node's pods, as namespace/name, and
+// whether the Node carries the upgrade's mark.
 type drained struct {
 	evicted, kept, unmanaged []string
 	marked                   bool
 }
 
-// drainError is why a drain failed for good: another control plane would not do better.
+// drainError is a final failure of a drain. Trying from another control plane would not help.
 type drainError struct {
 	reason string
 	err    error
@@ -131,11 +131,13 @@ type drainError struct {
 
 func (e *drainError) Error() string { return e.err.Error() }
 
-// evictPods evicts the node's pods of controllers but DaemonSets, retrying while a
-// PodDisruptionBudget or the API server refuses, and waits until they and the pods terminating
-// already are gone. Pods without a controller would be gone for good, so they stay, and run again
-// once the node is back. Pods with emptyDir volumes are evicted only when deleteEmptyDir allows
-// losing their data; otherwise nothing is.
+// evictPods evicts the node's pods that have a controller, except those of DaemonSets. It retries
+// while a PodDisruptionBudget or the API server refuses. It waits until the evicted pods and those
+// already terminating are gone.
+//
+// Pods without a controller would never come back, so they stay and run again once the node is
+// back. If pods have emptyDir volumes and deleteEmptyDir is not set, it evicts nothing, as an
+// eviction would lose their data.
 func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node string, deleteEmptyDir bool) (drained, error) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceAll).List(ctx, metav1.ListOptions{FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String()})
 	if err != nil {
@@ -175,7 +177,7 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 	if len(emptyDir) > 0 && !deleteEmptyDir {
 		return drained{}, &drainError{ReasonEmptyDirVolumes, emptyDirError(emptyDir)}
 	}
-	// failing holds why the last eviction of a pod not evicted yet failed.
+	// failing maps each pod that is not evicted yet to the error of its last eviction.
 	failing := map[types.UID]string{}
 	for len(pending) > 0 {
 		var refused []string
@@ -192,13 +194,13 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 			case apierrors.IsNotFound(err):
 				delete(pending, uid)
 			case ctx.Err() != nil:
-				// The timeout passed during the request; it is handled below.
+				// The drain's timeout passed during the request. The select below handles it.
 			case refusal:
-				// Refused for good: asking again or elsewhere gets the same answer.
+				// A final refusal: a retry, here or on another control plane, gets the same answer.
 				refused = append(refused, fmt.Sprintf("%s/%s: %v", p.Namespace, p.Name, err))
 			case code != 0 || isTimeout(err):
-				// A PodDisruptionBudget allows no disruption now, and another pod may become
-				// ready, or the API server failed the request or did not answer in time.
+				// Worth a retry. Either a PodDisruptionBudget allows no disruption until another
+				// pod is ready, or the API server failed or did not answer in time.
 				failing[uid] = fmt.Sprintf("%s/%s: %v", p.Namespace, p.Name, err)
 			default:
 				return drained{}, fmt.Errorf("evict %s/%s: %w", p.Namespace, p.Name, err)
@@ -235,8 +237,8 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 			case len(why) > 0:
 				msg = strings.Join(why, "; ") + "; the others did not stop"
 			}
-			// Pods that did not stop in time, or that a budget holds, hold them on a drain called
-			// again or on another control plane too.
+			// This is final: the same pods would hold up another drain too, even from another
+			// control plane.
 			return drained{}, &drainError{ReasonDrainFailed, fmt.Errorf("pods %s still run: %s", strings.Join(left, ", "), msg)}
 		case <-time.After(k.timing.Poll):
 		}
@@ -244,17 +246,17 @@ func (k *side) evictPods(ctx context.Context, cs kubernetes.Interface, node stri
 	return d, nil
 }
 
-// emptyDirError refuses a drain of a node with pods with emptyDir volumes, as namespace/name,
-// which an eviction would delete the data of.
+// emptyDirError refuses to drain a node because an eviction would delete the data of pods' emptyDir
+// volumes. It lists the pods as namespace/name.
 type emptyDirError []string
 
 func (e emptyDirError) Error() string {
 	return fmt.Sprintf("pods %s have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them", strings.Join(e, ", "))
 }
 
-// evictionRefusal returns the HTTP status of an eviction the API server answered, and whether
-// it refused it for good: a client error but too many requests, which a PodDisruptionBudget
-// answers while it allows no disruption.
+// evictionRefusal returns the HTTP status the API server answered an eviction with, and whether the
+// refusal is final. Client errors are final, except "too many requests": a PodDisruptionBudget
+// answers that while it allows no disruption.
 func evictionRefusal(err error) (int32, bool) {
 	var status apierrors.APIStatus
 	if !errors.As(err, &status) {
@@ -270,7 +272,7 @@ func isTimeout(err error) bool {
 	return errors.As(err, &t) && t.Timeout()
 }
 
-// checkNodeName refuses what is no Kubernetes node name, such as W1 for w1.
+// checkNodeName refuses invalid Kubernetes node names, such as W1 for w1.
 func checkNodeName(name string) error {
 	if errs := validation.IsDNS1123Subdomain(name); len(errs) > 0 {
 		return refuse(ReasonNoNode, "the node name %q is invalid: %s", name, strings.Join(errs, "; "))

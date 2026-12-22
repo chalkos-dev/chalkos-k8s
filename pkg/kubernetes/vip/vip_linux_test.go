@@ -18,7 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/netnstest"
 )
 
-// capture receives the frames that reach the interface.
+// capture opens a socket that receives the frames arriving at the interface.
 func capture(t *testing.T, iface string) int {
 	t.Helper()
 	ifi, err := net.InterfaceByName(iface)
@@ -72,7 +72,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 	netnstest.IP(t, "link", "add", "v0", "type", "veth", "peer", "name", "v1")
 	netnstest.IP(t, "link", "set", "v0", "up")
 	netnstest.IP(t, "link", "set", "v1", "up")
-	// The neighbour advertisement goes out from a link-local address.
+	// The neighbour advertisement is sent from a link-local address.
 	netnstest.IP(t, "-6", "addr", "add", "fe80::1/64", "dev", "v0", "nodad")
 	v0, err := net.InterfaceByName("v0")
 	if err != nil {
@@ -98,7 +98,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 		if added, err := Add(a); err != nil || !added {
 			t.Fatalf("adding %s: %v, %v", a.IP, added, err)
 		}
-		// Adding it again changes nothing, and says it was there.
+		// Adding it again changes nothing and reports that it was already there.
 		if added, err := Add(a); err != nil || added {
 			t.Fatalf("adding %s again: %v, %v", a.IP, added, err)
 		}
@@ -108,8 +108,8 @@ func TestAddAnnounceRemove(t *testing.T) {
 			}
 			continue
 		}
-		// Usable at once, without waiting for duplicate address detection, and deprecated, so the
-		// holder's own connections never pick it as their source address.
+		// The address is usable immediately, without duplicate address detection. It is deprecated,
+		// so the node's own connections never use it as their source address.
 		info, found := addrInfo(t, "v0", a.IP)
 		flags := uint32(info.Flags)
 		if !found {
@@ -147,7 +147,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	na := receive(t, fd, "the neighbour advertisement", func(f []byte) bool {
-		// Ethernet, IPv6 with ICMPv6, a neighbour advertisement.
+		// The frame is Ethernet, IPv6 and ICMPv6 with a neighbour advertisement.
 		return len(f) >= 14+40+32 && binary.BigEndian.Uint16(f[12:]) == unix.ETH_P_IPV6 && f[14+6] == unix.IPPROTO_ICMPV6 && f[14+40] == 136
 	})
 	icmp := na[14+40:]
@@ -164,7 +164,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 		if _, found := addrInfo(t, "v0", a.IP); found {
 			t.Errorf("v0 still holds %s", a.IP)
 		}
-		// Removing it again, or from an interface that is gone, is no error.
+		// Removing it again, or from an interface that does not exist, is no error.
 		if err := Remove(a); err != nil {
 			t.Errorf("removing %s again: %v", a.IP, err)
 		}
@@ -181,8 +181,8 @@ func TestAddAnnounceRemove(t *testing.T) {
 	}
 }
 
-// addrInfo reads the flags and lifetimes of the address on the interface; found is false when
-// the interface does not have it.
+// addrInfo reads the flags and lifetimes of the address on the interface. found is false if the
+// interface does not have it.
 func addrInfo(t *testing.T, iface string, addr netip.Addr) (a netlink.Addr, found bool) {
 	t.Helper()
 	link, err := netlink.LinkByName(iface)

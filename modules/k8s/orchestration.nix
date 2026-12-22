@@ -1,23 +1,27 @@
-# The flavor's part of the orchestration descriptor. A control plane, a Node of type controlplane,
-# coordinates the cluster: it receives every material with its key, as secrets.nix shares them.
+# The flavor's part of the orchestration descriptor. The control planes, which are Nodes of type
+# controlplane, coordinate the cluster: they receive every material with its key; see secrets.nix.
 #
-# Bring-up: chalkctl config apply of a cluster the secrets file does not record as initialized
-# gives the first control plane by name its materials and runs bootstrap there, which initialises
-# etcd and starts the control plane and answers once the node serves its cluster as the cluster's
-# health expects; the etcd cluster's ID it answers is recorded as the cluster's. The other nodes
-# then get their materials, the control planes one at a time, each once the one before became an
-# etcd voter with its Node Ready and its control-plane pods current, as etcd adds one learner at a
-# time, and the workers five at a time, each joined once its Node is Ready. The join names no endpoints for chalkctl to check first: a
-# joining node's agent waits for the API server itself, and chalkctl need not reach the API's
-# address, which a lab's host or an operator behind NAT does not.
+# Bring-up. chalkctl config apply brings up a cluster that the secrets file does not record as
+# initialized. The first control plane by name gets its materials and runs bootstrap, which
+# initialises etcd and starts the control plane. bootstrap answers once the node meets the cluster's
+# health expectations, and chalkctl records the etcd cluster's ID it returns as the cluster's.
 #
-# Rollout: upgrades, reboots and deliveries take the control planes first, one at a time, while
-# their image or the API server their config names changes. A control plane's reboot, and its API
-# server's restart, wait for etcd's quorum on another control plane, and hand etcd's leadership
-# away first; a reboot holds etcd's restart reservation from before its drain until the node's
-# member is a healthy voter again; a node of the cluster is drained before its reboot and uncordoned after it; a change
-# of the API server is planned in stages, the control planes before the other nodes; and the
-# cluster's health reads etcd, the API servers and the Nodes between the waves.
+# The other nodes then get their materials. Control planes join one at a time, because etcd adds
+# only one learner at a time. The next one starts once the previous one is an etcd voter, its Node
+# is Ready and its control-plane pods are current. Workers join five at a time and count as joined
+# once their Node is Ready. The join gives chalkctl no endpoints to check: the node's agent waits
+# for the API server itself, and chalkctl may be unable to reach the API's address, as from a lab's
+# host or behind NAT.
+#
+# Rollout. Upgrades, reboots and deliveries take the control planes first and one at a time if their
+# image or the API server in their config changes. A change of the API server is planned in stages.
+#
+# - Before a control plane reboots or its API server restarts, etcd must keep its quorum without it.
+#   Another control plane checks that.
+# - Before a reboot, the control plane reserves etcd's restart and hands etcd's leadership away. It
+#   keeps the reservation until its member is a healthy voter again.
+# - A node of the cluster is drained before its reboot and uncordoned after it.
+# - Between waves, the cluster's health is read from etcd, the API servers and the Nodes.
 {
   chalkosLib,
   config,
@@ -27,20 +31,21 @@
 let
   inherit (chalkosLib) cel on;
   inherit (config.chalkos) hooks;
-  # The control planes that answer for etcd and the API server: those that are etcd members.
+  # Only control planes that are etcd members can answer for etcd and the API server.
   member = "role.coordinator && node.status.k8s.etcd.member";
   anyControlPlane = on.anyOf (cel member);
   anyOtherControlPlane = on.anyOf (cel "${member} && node.name != target.name");
-  # Whether the change gives the target another API server than its running config names, patch
-  # releases included.
+  # Whether the change gives the target another API server version than its running config,
+  # including patch releases.
   boundedVersion = ''change.k8s.apiServer != "" && target.status.k8s.versions.apiServer != change.k8s.apiServer'';
-  # The cluster's health degraded by the target alone: its etcd member, API server or Node.
+  # Whether only the target degrades the cluster's health, through its etcd member, API server or
+  # Node.
   targetOnly = ''
     facts.etcd.voters.filter(v, !v.healthy).all(v, v.name == target.name) &&
     facts.apiServers.filter(a, !a.ready).all(a, a.node == target.name) &&
     facts.nodes.filter(n, !n.ready).all(n, n.name == target.name)'';
   voters = "cluster.nodes.filter(n, n.status.k8s.etcd.voter).size()";
-  # The specs of the documents of a kind on the nodes that hold one.
+  # The specs of the documents of one kind, from every node that has one.
   specs =
     kind:
     ''cluster.nodes.filter(n, n.desired.config.documents.exists(d, d.kind == "${kind}")).map(n, n.desired.config.documents.filter(d, d.kind == "${kind}")[0].spec)'';
@@ -107,15 +112,15 @@ in
           })
         ];
         actions = [
-          # The reboot restarts the node's etcd member: it holds etcd's restart reservation until
-          # it is back, so no renewal or other reboot restarts another member meanwhile. The hook
-          # reserves nothing for a node that is no member, or with fewer than three voters.
+          # The reboot restarts the node's etcd member. Reserve that restart until the member is
+          # back, so that no renewal or other reboot restarts another member meanwhile. The hook
+          # reserves nothing if the node is not a member or if there are fewer than three voters.
           (hooks.etcd-restart-reserve.on anyControlPlane {
             when = cel "role.coordinator";
             args.node = cel "target.name";
           })
           (hooks.etcd-move-leader.on anyOtherControlPlane {
-            # A single voter has no one to hand its leadership to.
+            # A single voter cannot hand its leadership to anyone.
             when = cel "role.coordinator && target.status.k8s.etcd.leader && ${voters} > 1";
             args = {
               away = cel "target.name";
@@ -129,8 +134,8 @@ in
               deleteEmptyDir = cel "flags.deleteEmptyDir";
             };
           })
-          # Another control plane takes the VIPs over while the node's API server still answers;
-          # otherwise they stay on it until its shutdown stops the API server and its lease expires.
+          # Let another control plane take over the VIPs while this node's API server still answers.
+          # Otherwise they stay here until the shutdown stops the API server and the lease expires.
           (hooks.vip-release.on on.target { when = cel "role.vipHolder"; })
         ];
         timeout = "1m";
@@ -147,9 +152,10 @@ in
           completion = true;
           args.node = cel "target.name";
         })
-        # Once the node's etcd member is a healthy voter again, and no renewal of the node's
-        # certificates has a restart of the member ahead; also when the run stops or fails before
-        # the reboot. A node that never comes back keeps it until its lease expires.
+        # Releases the reservation once the node's etcd member is a healthy voter again and no
+        # certificate renewal is about to restart it. It also runs when the run stops or fails
+        # before the reboot. If the node never comes back, the reservation ends when its lease
+        # expires.
         (hooks.etcd-restart-release.on anyControlPlane {
           when = cel "role.coordinator";
           completion = true;
@@ -173,8 +179,8 @@ in
         timeout = "1m";
         onTimeout = "fail";
       };
-      # chalkctl node remove: a node is drained through another control plane, and a control
-      # plane leaves etcd, before its name is retired.
+      # chalkctl node remove: before a node's name is retired, drain the node through another
+      # control plane. A control plane also leaves etcd.
       remove.actions = [
         (hooks.drain.on (on.anyOf (cel "role.coordinator && node.name != target.name")) {
           args = {
@@ -190,8 +196,8 @@ in
           };
         })
       ];
-      # A retired name is refused by the API server's admission policy and its Node deleted, on a
-      # control plane; a cutoff needs nothing from Kubernetes.
+      # For a retired name, a control plane adds it to the API server's admission policy, which then
+      # refuses it, and deletes its Node. A cutoff needs no change in Kubernetes.
       revoke.actions = [
         (hooks.revoke.on (on.anyOf (cel "role.coordinator")) {
           when = cel "entry.retired";
@@ -215,7 +221,7 @@ in
         default = false;
         help = "evict pods with emptyDir volumes too, deleting their data";
       };
-      # The plan hook reads it from its arguments' flags.
+      # The plan hook reads this flag from its arguments.
       allowDowngrade = {
         type = "bool";
         default = false;
@@ -255,14 +261,14 @@ in
           maxParallel = 5;
         }
       ];
-      # A node counts as joined once it serves its cluster as the cluster's health expects: its Node
-      # Ready and, on a control plane, an etcd voter whose control-plane pods are current and Ready.
+      # A node has joined once it meets the cluster's health expectations: its Node is Ready and, on
+      # a control plane, it is an etcd voter whose control-plane pods are current and Ready.
       joined = cel ''
         node.status.k8s.nodeReady == "True" &&
           (!role.coordinator || node.status.k8s.etcd.voter && node.status.k8s.controlPlanePodsCurrent)'';
       countsForQuorum = cel "node.status.k8s.etcd.voter";
     };
   };
-  # The scenarios under sim run through the descriptor and hook table in virtual time.
+  # Runs the scenarios in sim against the descriptor and hook table, in virtual time.
   chalkos.tests.bring-up = chalkosLib.simulation { scenarios = ./sim; };
 }

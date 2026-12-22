@@ -1,7 +1,6 @@
-# The rotation of the encryption key on two control planes: once both applied the refresh, the
-# encrypted objects are rewritten with the new key; the finish waits while encrypted-current
-# finds objects of the old key, and removes it once it finds none. Its trail is
-# rotate-encryption-finish.golden.
+# Rotates the encryption key on two control planes. After the refresh the encrypted objects are
+# rewritten with the new key. The finish waits while encrypted-current still finds objects of the
+# old key, and then removes that key. Expected trail: rotate-encryption-finish.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: rotate-encryption-finish

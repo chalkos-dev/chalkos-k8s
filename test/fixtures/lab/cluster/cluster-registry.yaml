@@ -1,5 +1,5 @@
-# cp1 serves the cluster registry for cluster-registry.chalkos.test, a host that resolves nowhere
-# and has no Mirror, so its images come from the cluster registry alone.
+# cp1 serves the cluster registry for cluster-registry.chalkos.test. This host does not resolve and
+# has no Mirror, so its images can only come from the cluster registry.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: ClusterRegistry
 metadata: {name: cluster}

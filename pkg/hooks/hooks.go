@@ -1,5 +1,6 @@
-// Package hooks holds the k8s flavor's hooks, which chalkos-k8s-hooks serves: thin programs that
-// answer chalkd from what a call carries and what the node's agent says on its socket.
+// Package hooks implements the hooks of the k8s flavor, which the program chalkos-k8s-hooks serves.
+// They answer chalkd from the arguments of a call and from what the node's agent reports over its
+// socket.
 package hooks
 
 import (
@@ -23,40 +24,41 @@ import (
 
 // Reasons of the hooks' DENIED answers.
 const (
-	// ReasonMaterialsKind: the delivered materials are of another kind of node than the Node
-	// document gives the node.
+	// ReasonMaterialsKind means that the delivered materials do not match the node's type in the
+	// Node document.
 	ReasonMaterialsKind = "MATERIALS_KIND"
-	// ReasonMaterialsNode: a worker's kubelet certificate is for another node.
+	// ReasonMaterialsNode means that a worker's kubelet certificate is for another node.
 	ReasonMaterialsNode = "MATERIALS_NODE"
-	// ReasonNeedsRestart: pods trust the old Kubernetes CA alone until they are restarted.
+	// ReasonNeedsRestart means that some pods trust only the old Kubernetes CA until they are
+	// restarted.
 	ReasonNeedsRestart = "NEEDS_RESTART"
-	// ReasonRecreate: Secrets hold service-account tokens of the old key until they are recreated.
+	// ReasonRecreate means that some Secrets contain service-account tokens of the old key until
+	// they are recreated.
 	ReasonRecreate = "RECREATE"
 )
 
 // busyRetry is how long a delivery waits before it asks again while the agent is busy.
 const busyRetry = 5 * time.Second
 
-// Options are what the hooks reach: the agent's socket, chalkos-k8s vip's and the cluster
-// registry's.
+// Options are the sockets and programs the hooks use.
 type Options struct {
-	// Socket is the agent's socket; empty is agent.Socket.
+	// Socket is the agent's socket. The default is agent.Socket.
 	Socket string
-	// VIPSocket is chalkos-k8s vip's socket; empty is agent.VIPSocket.
+	// VIPSocket is the socket of chalkos-k8s vip. The default is agent.VIPSocket.
 	VIPSocket string
-	// RegistrySocket is the cluster registry's socket; empty is clusterregistry.Socket.
+	// RegistrySocket is the cluster registry's socket. The default is clusterregistry.Socket.
 	RegistrySocket string
-	// Vtysh is FRR's vtysh, which the status asks for the BGP sessions while the file Speaker
-	// exists; empty on an image without FRR.
+	// Vtysh is the path of FRR's vtysh, which the status uses to read the BGP sessions while the
+	// file Speaker exists. It is empty on an image without FRR.
 	Vtysh, Speaker string
-	// Run runs vtysh; nil is tool.ExecRunner.
+	// Run runs vtysh. The default is tool.ExecRunner.
 	Run tool.Runner
 }
 
 // Hooks are the k8s flavor's hooks.
 type Hooks struct{ o Options }
 
-// New is the hooks with the options o.
+// New returns the hooks with the options o.
 func New(o Options) *Hooks {
 	o.Socket = cmp.Or(o.Socket, agent.Socket)
 	o.VIPSocket = cmp.Or(o.VIPSocket, agent.VIPSocket)
@@ -67,7 +69,7 @@ func New(o Options) *Hooks {
 	return &Hooks{o: o}
 }
 
-// Handlers are the hooks chalkos-k8s-hooks serves.
+// Handlers returns the hooks that chalkos-k8s-hooks serves.
 func (h *Hooks) Handlers() []hook.Handler {
 	return []hook.Handler{
 		hook.DeliveryCheck("check-delivery", h.checkDelivery, hook.Reasons(ReasonMaterialsKind, ReasonMaterialsNode)),
@@ -106,13 +108,14 @@ func (h *Hooks) Handlers() []hook.Handler {
 	}
 }
 
-// agentRetry is how long a hook waits before it asks again an agent that does not answer.
+// agentRetry is how long a hook waits before it asks an agent that did not answer again.
 const agentRetry = 5 * time.Second
 
-// bootstrapTimeout bounds a bootstrap: etcd's start, the control plane's and the add-ons' apply.
+// bootstrapTimeout limits a bootstrap: starting etcd and the control plane, and applying the
+// add-ons.
 const bootstrapTimeout = 10 * time.Minute
 
-// facts answers the node's facts, which the descriptor reads as node.status.k8s.
+// facts returns the node's facts, which the descriptor reads as node.status.k8s.
 func (h *Hooks) facts(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.Facts] {
 	var f agent.Facts
 	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/facts", nil, &f); err != nil {
@@ -121,9 +124,9 @@ func (h *Hooks) facts(ctx context.Context, _ hook.Call, _ hook.None) hook.Result
 	return hook.OK(f, "%s", f.Phase)
 }
 
-// nodeHealth is the node health hook of the boot's health check: OK once the agent finds the
-// node's part in its cluster healthy or leaves the decision to the boot's other checks, RETRY
-// while it is not healthy yet or the agent does not answer.
+// nodeHealth is part of the boot's health check. It answers OK if the agent finds the node's part
+// in its cluster healthy, or leaves the decision to the other checks of the boot. It answers RETRY
+// while the node is not healthy yet or the agent does not answer.
 func (h *Hooks) nodeHealth(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	var a agent.HealthAnswer
 	if err := agent.Ask(ctx, h.o.Socket, http.MethodGet, "/health", nil, &a); err != nil {
@@ -135,13 +138,15 @@ func (h *Hooks) nodeHealth(ctx context.Context, _ hook.Call, _ hook.None) hook.R
 	return hook.OK(hook.None{}, "")
 }
 
-// bootstrap initialises the cluster on the node, a control plane, and waits until its control
-// plane applied the add-ons; a node that is an etcd member already answers the same. It answers
-// OK once the node's Node is Ready and its control-plane pods run what its config names and are
-// Ready, as the cluster's health expects of a control plane, and RETRY until then: the nodes that
-// join after it, and the delivery after the joins, then find the cluster healthy. Its facts carry
-// the etcd cluster's ID, which chalkctl records as the cluster's. A node that cannot bootstrap
-// yet, as one whose preparation has not finished, answers RETRY too.
+// bootstrap initialises the cluster on this control plane and waits until it has applied the
+// add-ons. A node that is already an etcd member gives the same answer.
+//
+// It answers RETRY until the Node is Ready and the control-plane pods are Ready and run what the
+// config names. The nodes that join next, and the delivery after the joins, then find a healthy
+// cluster. A node that cannot bootstrap yet, for example because its preparation has not finished,
+// also answers RETRY.
+//
+// The facts contain the etcd cluster's ID, which chalkctl records as the cluster's.
 func (h *Hooks) bootstrap(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.BootstrapAnswer] {
 	var b agent.BootstrapAnswer
 	if err := agent.Ask(ctx, h.o.Socket, http.MethodPost, "/bootstrap", nil, &b); err != nil {
@@ -160,9 +165,8 @@ func (h *Hooks) bootstrap(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 	return hook.OK(b, "etcd cluster %s; applied %d objects", b.ClusterID, b.Applied)
 }
 
-// controlPlaneNotReady says why a control plane does not serve its cluster as its health expects
-// yet: its Node is not Ready, or its control-plane pods are behind its config or not Ready; ""
-// once it does.
+// controlPlaneNotReady explains why a control plane is not healthy yet: its Node is not Ready, or
+// its control-plane pods are not Ready or do not match its config. It returns "" for a healthy one.
 func controlPlaneNotReady(s agent.StatusAnswer) string {
 	switch {
 	case s.NodeReady != "True":
@@ -173,12 +177,13 @@ func controlPlaneNotReady(s agent.StatusAnswer) string {
 	return ""
 }
 
-// checkDelivery checks a delivery before it changes the node. It refuses materials of another kind
-// of node than the delivered config's Node document gives the node, as a worker's materials for a
-// control plane, and a worker's kubelet certificate for another node, outside an install, which
-// carries no materials. It answers RETRY while the agent adds the node's etcd member, which a
-// delivery that restarts the agent would interrupt. An agent that does not answer, as on a node
-// in no cluster yet, keeps no delivery waiting.
+// checkDelivery checks a delivery before it changes the node. It refuses materials that do not
+// match the node's type in the delivered config, and a worker's kubelet certificate for another
+// node. An install is not checked, because it carries no materials.
+//
+// It answers RETRY while the agent adds the node's etcd member, because the delivery could restart
+// the agent and interrupt that. If the agent does not answer, as on a node without a cluster, the
+// delivery goes on.
 func (h *Hooks) checkDelivery(ctx context.Context, c hook.Call, d hook.Delivery) hook.Result[hook.DeliveryFacts] {
 	if d.Materials != nil && d.Phase != hook.PhaseInstall {
 		config := d.Config
@@ -201,7 +206,7 @@ func (h *Hooks) checkDelivery(ctx context.Context, c hook.Call, d hook.Delivery)
 	return hook.OK(hook.DeliveryFacts{}, "")
 }
 
-// nodeType is the type the config's Node document gives the node; "" without one.
+// nodeType returns the node's type from the config's Node document, or "" without one.
 func nodeType(c *hook.DeliveryConfig) string {
 	if c == nil {
 		return ""
@@ -216,8 +221,8 @@ func nodeType(c *hook.DeliveryConfig) string {
 	return ""
 }
 
-// materialsKind is the kind of node materials are for: a control plane's hold the Kubernetes CA
-// with its key.
+// materialsKind returns the type of node the materials are for. Only a control plane's materials
+// include the key of the Kubernetes CA.
 func materialsKind(m *hook.DeliveryMaterials) string {
 	if ca, ok := m.Items[kpki.MaterialCA]; ok && ca.WithKey {
 		return kubernetes.KindControlPlane
@@ -225,7 +230,7 @@ func materialsKind(m *hook.DeliveryMaterials) string {
 	return kubernetes.KindWorker
 }
 
-// kubeletNode is the node a worker's kubelet certificate is for; "" without one.
+// kubeletNode returns the node a worker's kubelet certificate is for, or "" without a certificate.
 func kubeletNode(m *hook.DeliveryMaterials) string {
 	leaf, ok := m.Items[kpki.MaterialKubeletClient]
 	if !ok {
@@ -242,7 +247,7 @@ func kubeletNode(m *hook.DeliveryMaterials) string {
 	return strings.TrimPrefix(cert.Subject.CommonName, kpki.NodeUserPrefix)
 }
 
-// kindName names a kind of node in a message.
+// kindName returns the words for a type of node in a message.
 func kindName(kind string) string {
 	if kind == kubernetes.KindControlPlane {
 		return "control plane"

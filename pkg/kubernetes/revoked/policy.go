@@ -11,27 +11,27 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// Policy returns the admission policy that denies every write by a node of a retired name, and its
-// binding. A retired node's kubelet can then no longer update its Node or its pods, renew its
-// client certificate through a CSR or ask for a serving certificate.
+// Policy returns the admission policy that denies every write by a node with a retired name, and
+// its binding. The kubelet of a retired node can then no longer update its Node or its pods, renew
+// its client certificate through a CSR or request a serving certificate.
 //
-//   - The policy names the nodes inline and takes no parameters. A policy with parameters denies
-//     every request it matches, whoever made it, until its informer has read them.
-//   - Its failure policy is Fail: when the API server cannot evaluate it, a node's write is denied.
+//   - The policy lists the names inline and takes no parameters. A policy with parameters denies
+//     every request it matches, from any user, until its informer has read them.
+//   - Its failure policy is Fail: if the API server cannot evaluate it, a node's write is denied.
 //
 // chalkd applies the policy again whenever the list changes.
 func Policy(l List) (*admissionv1ac.ValidatingAdmissionPolicyApplyConfiguration, *admissionv1ac.ValidatingAdmissionPolicyBindingApplyConfiguration) {
 	policy := admissionv1ac.ValidatingAdmissionPolicy(Name).
 		WithSpec(admissionv1ac.ValidatingAdmissionPolicySpec().
 			WithFailurePolicy(admissionv1.Fail).
-			// Subresources too: the kubelet writes nodes/status and pods/status.
+			// Include subresources, because the kubelet writes nodes/status and pods/status.
 			WithMatchConstraints(admissionv1ac.MatchResources().
 				WithResourceRules(admissionv1ac.NamedRuleWithOperations().
 					WithAPIGroups("*").
 					WithAPIVersions("*").
 					WithResources("*/*").
 					WithOperations(admissionv1.Create, admissionv1.Update, admissionv1.Delete, admissionv1.Connect))).
-			// Requests by anyone but a node end here.
+			// The policy skips requests that do not come from a node.
 			WithMatchConditions(admissionv1ac.MatchCondition().
 				WithName("node").
 				WithExpression("request.userInfo.username.startsWith("+strconv.Quote(kpki.NodeUserPrefix)+")")).
@@ -51,21 +51,22 @@ func Policy(l List) (*admissionv1ac.ValidatingAdmissionPolicyApplyConfiguration,
 	return policy, binding
 }
 
-// MaxLiteralLength bounds the length of the policy's list of retired names, in code points. The
-// API server compiles no CEL expression longer than 100,000 code points. The bound leaves room
-// for names retired through other control planes at the same time, each of which checks the list
-// as it read it.
+// MaxLiteralLength is the longest list of retired names the policy may have, in code points. The
+// API server does not compile CEL expressions of more than 100,000 code points. The difference
+// leaves room for names that other control planes retire at the same time, because each checks only
+// the list it has read.
 const MaxLiteralLength = 90_000
 
-// LiteralLength is the length, in code points, of the list of retired names the policy names,
-// which MaxLiteralLength bounds.
+// LiteralLength returns the length of the policy's list of retired names, in code points. It must
+// not exceed MaxLiteralLength.
 func LiteralLength(l List) int {
 	return utf8.RuneCountInString(literal(l))
 }
 
-// literal is a CEL list of the retired names. strconv.Quote is safe here: Go and CEL quote valid
-// UTF-8 alike, and the names are decoded from JSON, which replaces invalid UTF-8. So the one
-// mismatch, Go's \xNN for bytes of invalid UTF-8, which CEL reads as a code point, cannot occur.
+// literal returns the retired names as a CEL list. strconv.Quote is safe here, because Go and CEL
+// quote valid UTF-8 the same way. They differ only for invalid UTF-8: Go writes \xNN for a byte,
+// which CEL reads as a code point. This cannot occur, because the names are decoded from JSON,
+// which replaces invalid UTF-8.
 func literal(l List) string {
 	quoted := make([]string, len(l))
 	for i, name := range l {
