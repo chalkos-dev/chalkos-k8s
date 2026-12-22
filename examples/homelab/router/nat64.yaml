@@ -1,7 +1,6 @@
-# The NAT64, the fabric's one way to the internet: the nodes' connections to 64:ff9b::/96 leave
-# wan from the router's IPv4 address on the home network. It has a file of its own so that the
-# air-gapped lab leaves it out of chalkos.yaml, at the line marked AIR GAP, and the fabric reaches
-# no internet.
+# The NAT64, the fabric's only way to the internet. The nodes' connections to 64:ff9b::/96 leave wan
+# from the router's IPv4 address on the home network. It has its own file so that the air-gapped lab
+# can leave it out, at the line marked AIR GAP in chalkos.yaml.
 apiVersion: router.chalkos.dev/v1alpha1
 kind: NAT64
 metadata: {name: nat64}

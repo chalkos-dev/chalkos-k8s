@@ -1,9 +1,16 @@
-# The VM check bgp: a numbered BGP session over networkd's SLAAC state, a noprefixroute address
-# and a subnet route of protocol ra, which zebra sees as a kernel route rather than a connected
-# one. The config chalkos-k8s render frr renders, with disable-connected-check, establishes the
-# session, installs the peer's default route with the node's address as its source, announces the
-# node's address, sends no router advertisements and withdraws the route when the link goes down. In one VM of 1 GiB, the node's FRR runs in the host's network
-# namespace and the router's in a namespace of its own, each with zebra and bgpd alone.
+# The VM check bgp. It runs the config that chalkos-k8s render frr renders in the situation networkd
+# leaves on a node after SLAAC: the address is noprefixroute, and the subnet route has the protocol
+# ra. zebra therefore sees a kernel route and not a connected one, which is why the config has
+# disable-connected-check. The check proves that the node:
+#
+# - establishes a numbered BGP session,
+# - installs the peer's default route with the node's address as its source,
+# - announces the node's address,
+# - sends no router advertisements,
+# - withdraws the route when the link goes down.
+#
+# One VM of 1 GiB runs the node's FRR in the host's network namespace and the router's FRR in
+# another one.
 {
   pkgs,
   lib,
@@ -17,8 +24,8 @@ let
     inherit kind spec;
     metadata.name = name;
   };
-  # The documents as chalkd hands them to the renderer; BFD and authentication are independent of
-  # the neighbour's route resolution and are left out here.
+  # The documents in the form chalkd passes to the renderer. BFD and authentication do not affect
+  # how the neighbour's route is resolved, so they are left out.
   input = pkgs.writeText "bgp-input.json" (
     builtins.toJSON {
       node.name = "node";
@@ -92,7 +99,8 @@ let
         echo "bgp-check: $1" >&2
         exit 1
       }
-      # retry runs the command up to n times, 0.1 seconds apart, and fails with the message.
+      # retry N MESSAGE COMMAND runs the command up to N times, 0.1 seconds apart, and then fails
+      # with the message.
       retry() {
         local n=$1 message=$2
         shift 2
@@ -103,8 +111,8 @@ let
         fail "$message"
       }
 
-      # zebra installs a default route from BGP only while the node has no other, so the VM's own
-      # from QEMU's router advertisements goes.
+      # zebra installs a default route from BGP only while there is no other, so remove the one the
+      # VM got from QEMU's router advertisements.
       sysctl -qw net.ipv6.conf.all.accept_ra=0 net.ipv6.conf.eth0.accept_ra=0
       ip -6 route flush default
       mkdir -p /run/node /run/router
@@ -122,11 +130,11 @@ let
       ip -6 address add fdc8:a1b2:c3d4:ff::11/128 dev node0
       retry 50 "the kernel could not reach the router over the RA route" ping -6 -c 1 -W 1 fdc8:a1b2:c3d4:1::2
 
-      # Each namespace has its own zebra and bgpd, with sockets and logs of its own.
+      # Each namespace has its own zebra and bgpd with separate sockets and logs.
       daemons=${frr}/libexec/frr
-      # The node's mgmtd holds zebra's part of the config, such as the source of the routes BGP
-      # installs, and hands it to zebra, as on a node. Its sockets lie in the path space node, so
-      # the router's zebra does not take its config.
+      # As on a node, mgmtd reads zebra's part of the config, such as the source address of BGP's
+      # routes, and passes it to zebra. Its sockets are in the path space node, so that the router's
+      # zebra does not take this config.
       cp ${rendered}/frr.conf /run/node/frr.conf
       mkdir -p /run/frr/node /var/lib/frr/node
       "$daemons/mgmtd" -N node -u root -g root -i /run/node/mgmtd.pid \
@@ -152,12 +160,13 @@ let
       announced() { on_router ip -j -6 route show fdc8:a1b2:c3d4:ff::11/128 | jq -e 'any(.[]; .protocol == "bgp")' >/dev/null; }
       retry 300 "the rendered config did not establish BGP over the RA route" established
       retry 100 "BGP did not install the default route" default_route
-      # The route takes the node's address as its source, so the node reaches the others from it.
+      # The route must have the node's address as its source, so that the node reaches the others
+      # from it.
       ip -j -6 route show default proto bgp | jq -e 'any(.[]; .prefsrc == "fdc8:a1b2:c3d4:ff::11")' >/dev/null ||
         fail "BGP's default route does not take the node's address as its source"
       retry 100 "the router did not learn the node's address" announced
-      # The node sends no router advertisements on enp3s0: the session needs none, and they would
-      # advertise the link's prefix on-link against the router's.
+      # The node must not send router advertisements on enp3s0. The session does not need them, and
+      # they would advertise the link's prefix as on-link, against the router's.
       ras=$(node_vtysh -c 'show ipv6 nd ra-interfaces')
       if grep -qw enp3s0 <<<"$ras"; then
         fail "the node sends router advertisements on enp3s0"
@@ -173,7 +182,7 @@ pkgs.testers.runNixOSTest {
   name = "chalkos-k8s-bgp";
   nodes.machine = {
     virtualisation.memorySize = 1024;
-    # FRR's daemons, which run as root, need root in the group of the VTY sockets.
+    # FRR's daemons run as root here and need the group of the VTY sockets.
     users.groups.frrvty.members = [ "root" ];
     networking.firewall.enable = false;
   };

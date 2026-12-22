@@ -1,25 +1,28 @@
-# The tests of the cluster registry: the refusals of a ClusterRegistry's fields, of a reader CA
-# that is no PEM certificate and of a control plane that serves no endpoint, the files the output
-# renders on a node that serves an endpoint spelled otherwise, with reader CAs or without, and
-# nothing on one that serves none, and the effects of a new port, of new reader CAs, of a moved
-# address and of a Volume at the registry's storage. Each config adds the documents of its
-# case to the cluster of tests/registry/cluster.yaml.
+# Tests of the cluster registry:
+#
+# - the refusals of bad fields, of a reader CA that is not a PEM certificate, and of a control plane
+#   that serves no endpoint,
+# - the files of the output k8s-registry on a node that serves an endpoint, with and without reader
+#   CAs, and their absence on a node that serves none,
+# - the effects of a new port, new reader CAs, a moved address and a Volume at the storage.
+#
+# Each config adds the documents of its case to the cluster of tests/registry/cluster.yaml.
 { pkgs }:
 let
   inherit (pkgs) lib;
-  # The config of the case file, with the cluster's documents.
+  # The config of the case file together with the cluster's documents.
   config =
     file:
     builtins.toFile "k8s-registry-${baseNameOf file}" (
       builtins.readFile ./tests/registry/cluster.yaml + "---\n" + builtins.readFile file
     );
-  # The config of file with the node's IPv6 address moved.
+  # The config of file with another IPv6 address for the node.
   moved =
     file:
     builtins.toFile "moved-${baseNameOf file}" (
       builtins.replaceStrings [ "fd00::13/64" ] [ "fd00::14/64" ] (builtins.readFile (config file))
     );
-  # The config of file with a Volume mounted at mountPoint added.
+  # The config of file plus a Volume mounted at mountPoint.
   withVolume =
     name: file: mountPoint:
     builtins.toFile "${name}-${baseNameOf file}" (
@@ -32,11 +35,11 @@ let
         spec: {size: 10G, mountPoint: ${mountPoint}}
       ''
     );
-  # The schema's pattern of a mirrored host.
+  # The schema's pattern for a mirrored host.
   host = "^(?:[A-Za-z0-9]+(([._]|__|-+)[A-Za-z0-9]+)*)$";
   tests = {
-    # A Volume mounted at the registry's storage starts the registry again, so that it stores on
-    # the volume; one mounted elsewhere does not.
+    # A Volume mounted at the registry's storage restarts the registry, so that it stores its images
+    # there. A Volume mounted elsewhere does not.
     volume = {
       before = config ./tests/registry/spelled.yaml;
       config = withVolume "registry" ./tests/registry/spelled.yaml "/var/lib/k8s-registry";
@@ -47,8 +50,9 @@ let
       config = withVolume "scratch" ./tests/registry/spelled.yaml "/var/lib/scratch";
       effects = [ ];
     };
-    # A moved address rewrites containerd's hosts.toml when a ClusterRegistry orders the node's
-    # endpoints, and not without one; the node's network and its cluster output change either way.
+    # A moved address rewrites containerd's hosts.toml only with a ClusterRegistry, whose endpoints
+    # are ordered by the node's addresses. The node's network and cluster output change in both
+    # cases.
     moved = {
       before = config ./tests/registry/worker.yaml;
       config = moved ./tests/registry/worker.yaml;
@@ -68,19 +72,20 @@ let
         "networkd"
       ];
     };
-    # A worker of no endpoint is accepted and runs no registry.
+    # A worker whose addresses are not endpoints is accepted and runs no registry.
     worker = {
       config = config ./tests/registry/worker.yaml;
       outputs.k8s-registry = pkgs.emptyDirectory;
     };
-    # A control plane serves an endpoint spelled otherwise than its address: the output renders
-    # the registry's port and firewall table.
+    # The endpoint may be written differently from the node's address. The control plane still
+    # serves it, and the output has the registry's port and firewall table.
     spelled = {
       config = config ./tests/registry/spelled.yaml;
       outputs.k8s-registry = ./tests/registry/spelled/k8s-registry;
     };
-    # Reader CAs render reader-cas.pem and start the registry again, which reads them once; the
-    # registry mirrors follow any change of the ClusterRegistry and write the same hosts.toml.
+    # Reader CAs are rendered into reader-cas.pem. The registry restarts because it reads them only
+    # at the start. The registry mirrors restart on any change of the ClusterRegistry and write the
+    # same hosts.toml.
     reader-cas = {
       before = config ./tests/registry/spelled.yaml;
       config = config ./tests/registry/reader-cas.yaml;
@@ -90,7 +95,7 @@ let
         "registry-mirrors"
       ];
     };
-    # A new port starts the registry again and rewrites containerd's hosts.toml.
+    # A new port restarts the registry and rewrites containerd's hosts.toml.
     port = {
       before = config ./tests/registry/spelled.yaml;
       config = config ./tests/registry/port.yaml;
@@ -111,7 +116,7 @@ let
         }
       ];
     };
-    # A reader CA that is no PEM certificate is refused.
+    # A reader CA that is not a PEM certificate is refused.
     bad-reader-cas = {
       config = config ./tests/registry/bad-reader-cas.yaml;
       refusals = [
@@ -123,7 +128,8 @@ let
         }
       ];
     };
-    # A control plane of no endpoint is refused. node.addresses come from the test's Network.
+    # A control plane whose addresses are not endpoints is refused. node.addresses comes from the
+    # test's Network.
     elsewhere = {
       config = config ./tests/registry/elsewhere.yaml;
       refusals = [

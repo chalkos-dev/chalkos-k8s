@@ -86,8 +86,8 @@ func TestControlPlaneCertificates(t *testing.T) {
 	if !slices.Equal(api.DNSNames, wantNames) {
 		t.Errorf("API server names %v, want %v", api.DNSNames, wantNames)
 	}
-	// The endpoint's host name and its address, so clients that connect by address verify the
-	// certificate too.
+	// The certificate has the endpoint's host name and its address, so that clients that connect by
+	// address can verify it too.
 	if got := strings.Join(ips(api), ","); got != "10.96.0.1,127.0.0.1,::1,10.0.0.11,10.0.1.11,10.0.0.10" {
 		t.Errorf("API server addresses %s", got)
 	}
@@ -96,8 +96,8 @@ func TestControlPlaneCertificates(t *testing.T) {
 		t.Errorf("etcd names %v, addresses %s", etcd.DNSNames, got)
 	}
 
-	// In a cluster whose primary family is IPv6 the kubernetes service's address and the local
-	// API server are IPv6 ones.
+	// If the primary family is IPv6, the addresses of the kubernetes service and the local API
+	// server are IPv6 too.
 	v6 := testCluster()
 	v6.IPFamilies = []nodeip.Family{"ipv6", "ipv4"}
 	v6files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), v6, kubetest.Node("cp1", "fd00::11", "10.0.0.11"), now)
@@ -107,7 +107,7 @@ func TestControlPlaneCertificates(t *testing.T) {
 	if got := strings.Join(ips(leaf(t, v6files, FileAPIServer)), ","); got != "fd00:10:96::1,127.0.0.1,::1,fd00::11,10.0.0.11,10.0.0.10" {
 		t.Errorf("API server addresses with IPv6 primary %s", got)
 	}
-	// The kubeconfig holds a key, so a failure names the server alone.
+	// The kubeconfig has a key, so a failure prints only the server.
 	var kc struct {
 		Clusters []struct {
 			Cluster struct {
@@ -148,7 +148,7 @@ func TestControlPlaneCertificates(t *testing.T) {
 	if err := json.Unmarshal(files[FileEncryptionConfig], &enc); err != nil {
 		t.Fatal(err)
 	}
-	// The configuration holds the encryption key, so failures describe it rather than print it.
+	// The configuration has the encryption key, so failures describe it and do not print it.
 	if enc.Kind != "EncryptionConfiguration" || len(enc.Resources) != 1 || !slices.Equal(enc.Resources[0].Resources, []string{"secrets"}) {
 		t.Errorf("encryption configuration: kind %q, %d resource entries, want secrets alone", enc.Kind, len(enc.Resources))
 	} else if p := enc.Resources[0].Providers; len(p) != 2 || p[0].Secretbox == nil || p[0].Identity != nil || p[1].Identity == nil || p[1].Secretbox != nil {
@@ -234,7 +234,7 @@ func TestControlPlaneWithAddressEndpoint(t *testing.T) {
 	}
 }
 
-// A client reaching the API server through any of the VIPs verifies its certificate.
+// A client can verify the API server's certificate through any of the VIPs.
 func TestControlPlaneWithDualStackVIPs(t *testing.T) {
 	c := testCluster()
 	c.Endpoint = "https://10.0.0.10:6443"
@@ -281,7 +281,7 @@ func TestControlPlaneNeedsControlPlaneSecrets(t *testing.T) {
 	if cert.Subject.CommonName != ChalkdUser || strings.Join(cert.Subject.Organization, ",") != MastersGroup {
 		t.Errorf("chalkd certificate subject %v", cert.Subject)
 	}
-	// It is in system:masters, so it lives no longer than asked.
+	// The certificate is in system:masters, so it must not live longer than requested.
 	if !cert.NotAfter.Equal(now.Add(time.Hour)) {
 		t.Errorf("chalkd certificate expires %v, want %v", cert.NotAfter, now.Add(time.Hour))
 	}
@@ -336,9 +336,9 @@ func TestControlPlaneLeaves(t *testing.T) {
 	}
 }
 
-// TestConfigFilesBytes pins the authentication and encryption configurations byte for byte: the
-// API server restarts when either file changes. Anonymous requests reach only the health
-// endpoints, which the kubelet probes without credentials.
+// TestConfigFilesBytes compares the authentication and encryption configurations byte for byte,
+// because the API server restarts when either file changes. Anonymous requests are allowed only to
+// the health endpoints, which the kubelet probes without credentials.
 func TestConfigFilesBytes(t *testing.T) {
 	auth, err := authenticationConfig()
 	if err != nil {
@@ -407,9 +407,10 @@ func TestConfigFilesBytes(t *testing.T) {
 	}
 }
 
-// TestKubeletServingTrustedByTheAPIServerAlone checks that a kubelet serving certificate of the
-// kubelet serving CA verifies against the bundle the API server checks kubelets with, and not
-// against the Kubernetes CAs that kubeconfigs and pods trust, even for the API server's names.
+// TestKubeletServingTrustedByTheAPIServerAlone checks that only the API server trusts a certificate
+// of the kubelet serving CA. The certificate verifies against the bundle with which the API server
+// checks kubelets. It does not verify against the Kubernetes CAs that kubeconfigs and pods trust,
+// even for the API server's names.
 func TestKubeletServingTrustedByTheAPIServerAlone(t *testing.T) {
 	k := secrets(t)
 	files, err := ControlPlane(controlPlaneSecrets(t, k, pkitest.NodeIssuer(t, now)), testCluster(), testNode, now)

@@ -1,6 +1,6 @@
-# The HA cluster's Kubernetes documents: IPv4 only, with the API server at the VIP
-# 192.168.100.10, which the control plane that wins the election adds to its link on the lab's
-# switch and announces with gratuitous ARP. The images are those of cluster/k8s.yaml.
+# The HA cluster's Kubernetes documents: IPv4 only, with the API server at the VIP 192.168.100.10.
+# The control plane that wins the election adds the VIP to its link on the lab's switch and
+# announces it with gratuitous ARP. The images are those of cluster/k8s.yaml.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}

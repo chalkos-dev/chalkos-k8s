@@ -1,5 +1,5 @@
-# The documents every case's config shares: the node's hostname, and the cluster with the Endpoint
-# of its API server.
+# Shared by the configs of all cases: the node's hostname, and the cluster with the Endpoint of its
+# API server.
 apiVersion: chalkos.dev/v1alpha1
 kind: Host
 metadata: {name: host}

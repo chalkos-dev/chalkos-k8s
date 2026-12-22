@@ -14,39 +14,40 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// The budgets of the rotations' hooks that take longer than one round of requests:
-//   - restartTimeout: the restart of the add-ons, which waits for kube-root-ca.crt and their
-//     rollouts, or the kubelet's restart;
-//   - reencryptTimeout: the rewrite of every encrypted object.
+// Timeouts of the rotation hooks that need more than one round of requests:
+//   - restartTimeout: restarting the add-ons, which waits for kube-root-ca.crt and their rollouts,
+//     or restarting the kubelet.
+//   - reencryptTimeout: rewriting every encrypted object.
 const (
 	restartTimeout   = 10 * time.Minute
 	reencryptTimeout = 30 * time.Minute
 )
 
-// Restarted are restart-addons' facts.
+// Restarted is the answer of restart-addons.
 type Restarted = agent.Restarted
 
-// SwitchedArgs are tokens-current's arguments: when every node applied the rotation's switch.
+// SwitchedArgs are the arguments of tokens-current: the time when every node had applied the
+// rotation's switch.
 type SwitchedArgs struct {
 	Switched time.Time `json:"switched"`
 }
 
-// switchedQuery is the agent's query of the switch at t.
+// switchedQuery returns the query that passes the time of the switch to the agent.
 func switchedQuery(t time.Time) string {
 	return "?switched=" + url.QueryEscape(t.UTC().Format(time.RFC3339Nano))
 }
 
-// listedAtMost is how many pods or Secrets a guard's answer names.
+// listedAtMost is how many pods or Secrets a guard's message names at most.
 const listedAtMost = 10
 
-// TokenSecrets are token-secrets' facts: the Secrets of type kubernetes.io/service-account-token,
-// as namespace/name.
+// TokenSecrets is the answer of token-secrets: the Secrets of type
+// kubernetes.io/service-account-token, as namespace/name.
 type TokenSecrets struct {
 	Secrets []string `json:"secrets"`
 }
 
-// renewKubeletServing has the node's kubelet request a new serving certificate, issued by the
-// kubelet serving CA that issues now, as a rotation of the cluster's CAs needs.
+// renewKubeletServing makes the node's kubelet request a new serving certificate from the current
+// kubelet serving CA. A rotation of the cluster's CAs needs this.
 func (h *Hooks) renewKubeletServing(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
 	if err := askWithin(ctx, restartTimeout, h.o.Socket, http.MethodPost, "/renew-kubelet-serving", nil, &struct{}{}); err != nil {
 		return failed[hook.None](err)
@@ -54,8 +55,8 @@ func (h *Hooks) renewKubeletServing(ctx context.Context, _ hook.Call, _ hook.Non
 	return hook.OK(hook.None{}, "the kubelet requests a new serving certificate")
 }
 
-// restartAddons restarts the workloads of the cluster's add-ons, so their pods read the CAs and
-// service-account tokens the control plane uses now.
+// restartAddons restarts the workloads of the cluster's add-ons, so that their pods read the
+// current CAs and service-account tokens.
 func (h *Hooks) restartAddons(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[Restarted] {
 	var r Restarted
 	if err := askWithin(ctx, restartTimeout, h.o.Socket, http.MethodPost, "/restart-addons", nil, &r); err != nil {
@@ -68,7 +69,7 @@ func (h *Hooks) restartAddons(ctx context.Context, _ hook.Call, _ hook.None) hoo
 	return hook.OK(r, "%s", msg)
 }
 
-// tokenSecrets lists the Secrets of service-account tokens, which hold tokens nothing signs again
+// tokenSecrets lists the Secrets with service-account tokens. Nothing signs these tokens again
 // after a rotation of the service-account key.
 func (h *Hooks) tokenSecrets(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[TokenSecrets] {
 	var names []string
@@ -78,8 +79,8 @@ func (h *Hooks) tokenSecrets(ctx context.Context, _ hook.Call, _ hook.None) hook
 	return hook.OK(TokenSecrets{Secrets: names}, "%s", strs.Count(len(names), "token Secret"))
 }
 
-// reencryptSecrets rewrites the encrypted objects, which the API server writes with the key it
-// encrypts with now.
+// reencryptSecrets rewrites the encrypted objects, so that the API server encrypts them with the
+// current key.
 func (h *Hooks) reencryptSecrets(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.Reencrypted] {
 	var r agent.Reencrypted
 	if err := askWithin(ctx, reencryptTimeout, h.o.Socket, http.MethodPost, "/reencrypt", nil, &r); err != nil {
@@ -91,8 +92,8 @@ func (h *Hooks) reencryptSecrets(ctx context.Context, _ hook.Call, _ hook.None) 
 	return hook.OK(r, "rewrote %s, every one encrypted with %s", strs.Count(r.Rewritten, "object"), r.Encrypted.Current)
 }
 
-// encryptedCurrent checks that etcd holds no object encrypted with another key than the one the
-// control plane encrypts with now, as before an encryption key's finish removes the old key.
+// encryptedCurrent checks that etcd has no object encrypted with another key than the current one.
+// The finish of a rotation needs this before it removes the old key.
 func (h *Hooks) encryptedCurrent(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.Encrypted] {
 	var e agent.Encrypted
 	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodGet, "/encrypted", nil, &e); err != nil {
@@ -104,9 +105,9 @@ func (h *Hooks) encryptedCurrent(ctx context.Context, _ hook.Call, _ hook.None) 
 	return hook.OK(e, "every encrypted object uses %s", e.Current)
 }
 
-// podsTrustCA checks that no running pod read its service account's CAs before a rotation of the
-// Kubernetes CAs began: such a pod trusts the old Kubernetes CA alone, and loses the API server at
-// the finish unless it is restarted.
+// podsTrustCA checks that no running pod read its service account's CAs before the rotation of the
+// Kubernetes CAs began. Such a pod trusts only the old CA and would lose the API server at the
+// finish unless it is restarted.
 func (h *Hooks) podsTrustCA(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.PodsTrustCA] {
 	var p agent.PodsTrustCA
 	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/pods-trust-ca", nil, &p); err != nil {
@@ -119,8 +120,8 @@ func (h *Hooks) podsTrustCA(ctx context.Context, _ hook.Call, _ hook.None) hook.
 	return hook.OK(p, "every running pod trusts the new Kubernetes CA")
 }
 
-// tokensCurrent checks that no pod holds a projected service-account token the old key signed,
-// and that no Secret of type kubernetes.io/service-account-token holds one.
+// tokensCurrent checks that no pod has a projected service-account token signed by the old key, and
+// that no Secret of type kubernetes.io/service-account-token contains one.
 func (h *Hooks) tokensCurrent(ctx context.Context, _ hook.Call, a SwitchedArgs) hook.Result[agent.Tokens] {
 	var t agent.Tokens
 	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/tokens"+switchedQuery(a.Switched), nil, &t); err != nil {
@@ -137,7 +138,7 @@ func (h *Hooks) tokensCurrent(ctx context.Context, _ hook.Call, a SwitchedArgs) 
 	return hook.OK(t, "every pod's token and every token Secret is of the new key")
 }
 
-// listed names the first listedAtMost of names, and how many more there are.
+// listed returns the first listedAtMost names and says how many more there are.
 func listed(names []string) string {
 	if len(names) <= listedAtMost {
 		return strings.Join(names, ", ")

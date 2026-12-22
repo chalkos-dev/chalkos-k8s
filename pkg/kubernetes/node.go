@@ -10,46 +10,44 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 )
 
-// Node is this node as its settings describe it.
+// Node is this node as described by its settings.
 type Node struct {
 	// Name is the node's name in the cluster and in Kubernetes.
 	Name string
 	// Hostname is the node's host name, which may differ from its name.
 	Hostname string
-	// FixedIPs are the node's fixed addresses, at most one per family; the node picks the
-	// addresses of the other families at boot.
+	// FixedIPs are the node's fixed addresses, at most one per family. For the other families, the
+	// node picks an address at boot.
 	FixedIPs []netip.Addr
-	// IPs are the addresses the node picked at boot, one per family, the primary family's first;
-	// empty in a node read from its settings.
+	// IPs are the addresses the node picked at boot, one per family, starting with the primary
+	// family's. They are empty in a node read from its settings.
 	IPs []netip.Addr
-	// ValidSubnets are the subnets the node picks its address from instead of its cluster's;
-	// nil uses the cluster's.
+	// ValidSubnets are the subnets the node picks its address from. Nil means its cluster's.
 	ValidSubnets []string
 	// Addresses are the node's static addresses.
 	Addresses []netip.Addr
-	// ProviderID is the provider ID the kubelet registers the node with; empty for none.
+	// ProviderID is the provider ID with which the kubelet registers the node, or "" for none.
 	ProviderID string
 	Labels     map[string]string
 	Taints     []Taint
 }
 
-// NodeSettings are the node's Kubernetes settings, as the output k8s-cluster renders them to
-// NodeFile from its documents.
+// NodeSettings are the node's Kubernetes settings. The output k8s-cluster renders them from the
+// node's documents to NodeFile.
 type NodeSettings struct {
-	// NodeName is the node's name in the cluster, which its Node object and kubelet
-	// certificates carry.
+	// NodeName is the node's name in the cluster. Its Node object and kubelet certificates have
+	// this name.
 	NodeName string `json:"nodeName"`
-	// Hostname is the node's host name, its Host document's; empty takes the node's name.
+	// Hostname is the host name from the node's Host document. Empty means the node's name.
 	Hostname string `json:"hostname"`
-	// NodeIPs are the node's fixed addresses, at most one per address family; the node picks
-	// the addresses of the other families at boot.
+	// NodeIPs are the node's fixed addresses, at most one per family. For the other families, the
+	// node picks an address at boot.
 	NodeIPs []string `json:"nodeIPs"`
-	// ValidSubnets are the subnets the node picks its addresses from instead of its cluster's;
-	// nil uses the cluster's.
+	// ValidSubnets are the subnets the node picks its addresses from. Nil means its cluster's.
 	ValidSubnets []string `json:"validSubnets"`
 	// Addresses are the static addresses of the node's Network documents.
 	Addresses []string `json:"addresses"`
-	// ProviderID is the provider ID the kubelet registers the node with; empty for none.
+	// ProviderID is the provider ID with which the kubelet registers the node, or "" for none.
 	ProviderID string            `json:"providerID,omitempty"`
 	Labels     map[string]string `json:"labels"`
 	Taints     []Taint           `json:"taints"`
@@ -68,8 +66,7 @@ func ReadNode(path string) (Node, error) {
 	return readFile(path, ParseNode)
 }
 
-// ParseNode reads the node from its settings. IPv4-mapped addresses are stored in their IPv4
-// form.
+// ParseNode reads the node from its settings. IPv4-mapped addresses are converted to IPv4.
 func ParseNode(data []byte) (Node, error) {
 	var k NodeSettings
 	if err := json.Unmarshal(data, &k); err != nil {
@@ -97,7 +94,8 @@ func ParseNode(data []byte) (Node, error) {
 	return n, nil
 }
 
-// CertificateIPs returns the addresses the node picked and its static addresses, each once.
+// CertificateIPs returns the addresses the node picked and its static addresses, without
+// duplicates.
 func (n Node) CertificateIPs() []netip.Addr {
 	var ips []netip.Addr
 	for _, ip := range append(slices.Clone(n.IPs), n.Addresses...) {
@@ -108,10 +106,12 @@ func (n Node) CertificateIPs() []netip.Addr {
 	return ips
 }
 
-// NodeIPSelector is how node n picks its addresses, one of each of the cluster's families: its
-// fixed address of the family, or else the first address in the subnets of its identity or,
-// without those, of its cluster. Addresses in the pod and service ranges of every family are
-// never picked, and the endpoint's and the virtual addresses only when no other matches.
+// NodeIPSelector returns how node n picks its addresses, one for each of the cluster's families. It
+// takes its fixed address of the family. Without one, it takes the first address in the node's own
+// subnets, or in the cluster's if it has none.
+//
+// Addresses in the pod and service ranges of any family are never picked. The endpoint's and the
+// virtual addresses are picked only if no other address matches.
 func (c Cluster) NodeIPSelector(n Node) (nodeip.Selector, error) {
 	families := c.Families()
 	subnets := c.NodeIP.ValidSubnets
@@ -122,15 +122,15 @@ func (c Cluster) NodeIPSelector(n Node) (nodeip.Selector, error) {
 	if err != nil {
 		return nodeip.Selector{}, err
 	}
-	// flannel uses the interface of the primary family's address for every family.
+	// flannel uses the interface with the primary family's address for every family.
 	s := nodeip.Selector{Families: families, Filter: filter, SameInterface: c.Flannel != nil && len(families) > 1}
 	s.Fixed = slices.Clone(n.FixedIPs)
 	if err := onePerFamily("nodeIPs", s.Fixed, families); err != nil {
 		return nodeip.Selector{}, err
 	}
 	s.Reserved = append(c.PodCIDRList(), c.ServiceCIDRList()...)
-	// The endpoint's addresses, not its host name: a name is not resolved, as its address may
-	// change and the node may not reach DNS yet.
+	// Use the endpoint's addresses and never resolve its host name. The name's address may change,
+	// and the node may not reach DNS yet.
 	s.Last = append(s.Last, c.EndpointAddressList()...)
 	s.Last = append(s.Last, c.VIPAddresses()...)
 	return s, nil

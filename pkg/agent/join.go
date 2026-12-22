@@ -22,33 +22,33 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// errBootstrapped ends the join: the node was bootstrapped, or joined, meanwhile.
+// errBootstrapped ends the join: the node was bootstrapped or joined in the meantime.
 var errBootstrapped = errors.New("the node is bootstrapped")
 
-// errLeft ends the join: the node left etcd, and joins again only once reinstalled.
+// errLeft ends the join: the node left etcd and can only join again after a reinstall.
 var errLeft = errors.New("the node left etcd; reinstall it to join the cluster again")
 
-// errMemberRemoved stops the join: an operator removed the member the node started etcd with,
-// and joining again would start etcd with that member's data.
+// errMemberRemoved stops the join: an operator removed the member that the node started etcd with.
+// Joining again would start etcd with that member's data.
 var errMemberRemoved = errors.New("the node's etcd member was removed while joining")
 
-// errEarlierData refuses a fresh join: etcd would start with the data of another membership.
+// errEarlierData refuses a new join, because etcd would start with the data of an earlier
+// membership.
 var errEarlierData = errors.New("etcd data from an earlier membership is present on VAR")
 
-// recovery is err with what the operator does about it: take the node out of etcd and reinstall
-// it.
+// recovery adds to err what the operator has to do: take the node out of etcd and reinstall it.
 func recovery(err error, node string) error {
 	return fmt.Errorf("%w; run chalkctl k8s etcd-leave --node %s and reinstall the node", err, node)
 }
 
-// waitingError means the cluster to join is not there yet.
+// waitingError means the cluster to join does not exist yet.
 type waitingError struct{ err error }
 
 func (e waitingError) Error() string { return e.err.Error() }
 func (e waitingError) Unwrap() error { return e.err }
 
-// waitingForCluster is the state of a control-plane node that is neither bootstrapped nor
-// finds a cluster to join at the endpoint.
+// waitingForCluster returns the state of a control-plane node that is not bootstrapped and finds no
+// cluster to join at the endpoint.
 func waitingForCluster(c k8s.Cluster) string {
 	return "waiting for the cluster at " + c.Endpoint + "; bootstrap only the first control plane of a new cluster"
 }
@@ -65,7 +65,7 @@ func (k *side) startJoin() {
 	g.Go("the join", func(ctx context.Context) { k.superviseJoin(ctx, g) })
 }
 
-// setJoinStep records what the join does or why its last attempt failed, for the node's status.
+// setJoinStep records for the node's status what the join is doing, or why its last attempt failed.
 func (k *side) setJoinStep(step string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -79,9 +79,9 @@ func (k *side) setJoinWaiting(err error) {
 	k.joinStep, k.joinWaiting = err.Error(), true
 }
 
-// joinStatus is the state of a control plane that is not bootstrapped. joining says whether the
-// join's marker on STATE is set. Once the join started, the state names the join and its step or
-// last error. It does so also while the cluster cannot be reached and after chalkd restarted.
+// joinStatus returns the state of a control plane that is not bootstrapped. joining says whether
+// the join's marker is on STATE. Once the join has started, the state shows its step or last error,
+// even while the cluster cannot be reached or after chalkd restarted.
 func (k *side) joinStatus(c k8s.Cluster, joining bool) string {
 	k.mu.Lock()
 	step, waiting := k.joinStep, k.joinWaiting
@@ -95,20 +95,19 @@ func (k *side) joinStatus(c k8s.Cluster, joining bool) string {
 	return "joining the cluster at " + c.Endpoint + ": " + step
 }
 
-// superviseJoin tries to join the cluster until the node is an etcd voter, then starts the
-// control plane's loop in g, the group it runs in. It stops when the node was bootstrapped
-// instead.
+// superviseJoin tries to join the cluster until the node is an etcd voter, then starts the control
+// plane's loop in its own group g. It stops if the node was bootstrapped instead.
 func (k *side) superviseJoin(ctx context.Context, g *loopGroup) {
 	retry := k.timing.JoinRetry
 	defer func() {
 		k.mu.Lock()
-		// stop forgot this loop already, and startLoops may have run another.
+		// After a stop, startLoops may already have started another join, whose flag must stay.
 		if k.group == g {
 			k.joining = false
 		}
 		k.mu.Unlock()
 	}()
-	// A join that keeps failing the same way logs it once.
+	// Log a repeated failure only once.
 	var logged string
 	logChange := func(msg string) {
 		if msg != logged {
@@ -126,7 +125,7 @@ func (k *side) superviseJoin(ctx context.Context, g *loopGroup) {
 			log.Print("kubernetes: joined the cluster; the control plane starts")
 			k.setJoinStep("")
 			k.mu.Lock()
-			// Unless stop ended the loops meanwhile.
+			// Do not start it if stop ended the loops in the meantime.
 			if k.group == g {
 				k.startLocked()
 			}
@@ -154,10 +153,12 @@ func (k *side) superviseJoin(ctx context.Context, g *loopGroup) {
 	}
 }
 
-// joinOnce makes the node an etcd voter of the cluster at the endpoint: it adds the node as a
-// learner, starts its etcd and promotes it once it caught up, then renders the rest of the
-// control plane. A node that remembers adding itself, by its pin, continues where it stopped; one
-// that finds a member of its name otherwise stops, as that member is stale.
+// joinOnce makes the node an etcd voter of the cluster at the endpoint. It adds the node as a
+// learner, starts its etcd, promotes it once it caught up, and then renders the rest of the control
+// plane.
+//
+// A node with a pin remembers that it added itself and continues where it stopped. Without a pin,
+// an existing member that looks like this node is stale, and the join stops.
 func (k *side) joinOnce(ctx context.Context) error {
 	if err := k.mayJoin(); err != nil {
 		return err
@@ -192,7 +193,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 		return err
 	}
 	defer cli.Close()
-	// The node joins only members of one cluster, and talks only to those that said so.
+	// Make sure all endpoints belong to one cluster, and talk only to those that confirmed it.
 	rctx, cancel := k.etcdRequest(ctx)
 	answered, err := cli.OneCluster(rctx, endpoints)
 	cancel()
@@ -205,7 +206,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 	}
 	cli.SetEndpoints(answered...)
 
-	// Bootstrap refuses while the node joins.
+	// While the node joins, this lock makes a bootstrap fail.
 	k.membership.Lock()
 	defer k.membership.Unlock()
 	if err := k.mayJoin(); err != nil {
@@ -240,8 +241,8 @@ func (k *side) joinOnce(ctx context.Context) error {
 			return err
 		}
 	}
-	// The marker comes first: from here on the node may be a member, even when the reply to its
-	// addition is lost, so it must never bootstrap a cluster of its own.
+	// Write the marker first. From here on the node may be a member, even if the reply to its
+	// addition is lost, so it must never bootstrap its own cluster.
 	if err := k.state.MarkJoining(c.Endpoint); err != nil {
 		return err
 	}
@@ -249,7 +250,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 	if ok {
 		initialCluster = etcd.InitialCluster(members, own.ID, n.Name)
 	} else {
-		// The peers know the member by the addresses it is added with.
+		// The peers know the member by the addresses it was added with, so pin them.
 		if pin == nil {
 			if err := k.state.WritePin(ips); err != nil {
 				return err
@@ -286,14 +287,15 @@ func (k *side) joinOnce(ctx context.Context) error {
 	if err := k.state.RenderStaticPods(); err != nil {
 		return fmt.Errorf("render the static pods: %w", err)
 	}
-	// Last: a node marked bootstrapped renders its static pods at boot and joins no more.
+	// This comes last: a node marked as bootstrapped renders its static pods at boot and no longer
+	// joins.
 	return k.state.MarkJoined(time.Now())
 }
 
-// etcdEndpoints lists the client URLs of the etcd members other than the node's own, from the
-// mirror pods of etcd's static pods the API server at the endpoint has.
+// etcdEndpoints lists the client URLs of the etcd members other than the node's own. It reads them
+// from the mirror pods of etcd's static pods, through the API server at the endpoint.
 func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Secrets, self []netip.Addr) ([]string, error) {
-	// The endpoint's address, not its host: a joining node needs no DNS.
+	// Dial the endpoint's address instead of its host name, so a joining node needs no DNS.
 	cfg, err := newCredential(share, time.Now).restConfig(c.EndpointDialURL())
 	if err != nil {
 		return nil, err
@@ -308,11 +310,15 @@ func (k *side) etcdEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Secr
 }
 
 // clusterAnswers reports whether the API server at the endpoint presents a certificate of the
-// materials' CA, as the cluster's API servers do. A refused connection, a timeout or a closed
-// connection read as no cluster, which the first bootstrap behind a VIP no node holds yet needs. A
-// certificate the materials' CA does not verify is an API server of another CA, as with a node
-// installed from another secrets file, and returns a foreignCAError. It fails when it cannot tell:
-// an endpoint or a CA bundle it cannot use would otherwise read as no cluster.
+// materials' CA, as the cluster's API servers do.
+//
+// A refused, timed-out or closed connection means there is no cluster. The first bootstrap behind a
+// VIP relies on this, as no node holds the VIP yet. If the materials' CA does not verify the
+// certificate, the API server belongs to another CA, for example because the node was installed
+// from another secrets file. The error is then a foreignCAError.
+//
+// An unusable endpoint or CA bundle is an error too, because it would otherwise look like no
+// cluster.
 func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (bool, error) {
 	u, err := url.Parse(c.Endpoint)
 	if err != nil {
@@ -326,8 +332,8 @@ func clusterAnswers(ctx context.Context, c k8s.Cluster, share kpki.Secrets) (boo
 	if port == "" {
 		port = "443"
 	}
-	// The endpoint's first address, so the check needs no DNS; the certificate is verified for
-	// the endpoint's host, which it holds beside the addresses.
+	// Dial the endpoint's first address, so the check needs no DNS. The certificate is still
+	// verified for the endpoint's host, which it includes beside the addresses.
 	host := u.Hostname()
 	if len(c.EndpointAddresses) > 0 {
 		host = c.EndpointAddresses[0].Unmap().String()
@@ -363,7 +369,7 @@ func (e foreignCAError) Error() string {
 
 func (e foreignCAError) Unwrap() error { return e.err }
 
-// mayJoin refuses joining a node that is bootstrapped or left etcd.
+// mayJoin refuses the join on a node that is bootstrapped or left etcd.
 func (k *side) mayJoin() error {
 	m, _, err := k.state.ReadMembership()
 	switch {
@@ -377,9 +383,9 @@ func (k *side) mayJoin() error {
 	return nil
 }
 
-// checkFreshJoin refuses adding the node to etcd when it finds no member of its own but etcd ran
-// on it already: the member it started etcd with was removed, or its data is from an earlier
-// membership. It deletes nothing; its error tells the operator to take the node out of etcd.
+// checkFreshJoin runs when etcd has no member of the node, and refuses to add one if etcd already
+// ran here. Either the member it started etcd with was removed, or the data is from an earlier
+// membership. It deletes nothing; the error tells the operator to take the node out of etcd.
 func (k *side) checkFreshJoin(node string) error {
 	_, leftovers, err := k.state.ReadMembership()
 	switch {

@@ -16,26 +16,27 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Names the control plane's certificates carry.
+// Names in the control plane's certificates.
 const (
 	APIServerKubeletClientUser = "chalkos:kube-apiserver-kubelet-client"
 	APIServerEtcdClientUser    = "chalkos:kube-apiserver-etcd-client"
 	FrontProxyClientUser       = "front-proxy-client"
 	ControllerManagerUser      = "system:kube-controller-manager"
 	SchedulerUser              = "system:kube-scheduler"
-	// ChalkdUser is chalkd's own identity on the control plane, held only in memory. It is in
-	// system:masters because it creates the RBAC bindings everything else depends on.
+	// ChalkdUser is chalkd's own identity on the control plane. Its certificate exists only in
+	// memory. It is in system:masters, because it creates the RBAC bindings that everything else
+	// depends on.
 	ChalkdUser   = "chalkos:chalkd"
 	MastersGroup = "system:masters"
 )
 
-// Files of the control plane's certificates, keys and kubeconfigs, by path relative to the
-// directory the static pods mount.
-// The CA files ca.crt, front-proxy-ca.crt, kubelet-serving-ca.crt and etcd/ca.crt hold every CA
-// the components trust, the one that issues first; ca-signing.crt and
-// kubelet-serving-ca-signing.crt hold the issuing Kubernetes and kubelet serving CAs alone, with
-// which the controller-manager signs, and sa.pub every service-account public key the API server
-// accepts.
+// Files of the control plane's certificates, keys and kubeconfigs, relative to the directory that
+// the static pods mount.
+//
+// The CA files ca.crt, front-proxy-ca.crt, kubelet-serving-ca.crt and etcd/ca.crt have every CA the
+// components trust, starting with the issuing one. The controller-manager signs with ca-signing.crt
+// and kubelet-serving-ca-signing.crt, which have only the issuing Kubernetes and kubelet serving
+// CAs. sa.pub has every service-account public key the API server accepts.
 const (
 	FileCA                      = "ca.crt"
 	FileCASigning               = "ca-signing.crt"
@@ -65,8 +66,8 @@ const (
 	FileEtcdPeerKey             = "etcd/peer.key"
 )
 
-// ControlPlane issues the certificates and kubeconfigs of a control-plane node's static pods
-// from its materials: one year each, issued again at every boot.
+// ControlPlane issues the certificates and kubeconfigs of a control-plane node's static pods from
+// its materials. They are valid for one year and are issued again at every boot.
 func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.Time) (map[string][]byte, error) {
 	if s.Kind() != kubernetes.KindControlPlane {
 		return nil, errors.New("the node's materials are not a control plane's")
@@ -76,9 +77,9 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 
 	apiServerIPs := append(append([]netip.Addr{c.APIServerServiceIP()}, loopback...), nodeIPs...)
 	apiServerNames := []string{"localhost", "kubernetes", "kubernetes.default", "kubernetes.default.svc", "kubernetes.default.svc." + c.Domain, n.Name}
-	// The endpoint's DNS name, when it has one, and its addresses, so clients that connect by
-	// address verify the certificate too. Clients may reach the API server through any VIP, not
-	// only the endpoint's.
+	// Include the endpoint's DNS name, if it has one, and its addresses, so that clients that
+	// connect by address can verify the certificate too. Include every VIP, because clients may use
+	// any of them and not only the endpoint's.
 	if name := c.EndpointName(); name != "" {
 		apiServerNames = append(apiServerNames, name)
 	}
@@ -169,8 +170,8 @@ func certificateIPs(addrs []netip.Addr) []net.IP {
 	return ips
 }
 
-// authenticationConfiguration is the API server's authentication configuration file, its fields
-// in key order.
+// authenticationConfiguration is the API server's authentication configuration file, with its
+// fields in key order.
 type authenticationConfiguration struct {
 	Anonymous struct {
 		Conditions []anonymousCondition `json:"conditions"`
@@ -184,8 +185,8 @@ type anonymousCondition struct {
 	Path string `json:"path"`
 }
 
-// authenticationConfig allows anonymous requests only to the health endpoints, which the
-// kubelet probes without credentials.
+// authenticationConfig allows anonymous requests only to the health endpoints, because the kubelet
+// probes them without credentials.
 func authenticationConfig() ([]byte, error) {
 	config := authenticationConfiguration{APIVersion: "apiserver.config.k8s.io/v1", Kind: "AuthenticationConfiguration"}
 	config.Anonymous.Enabled = true
@@ -198,7 +199,7 @@ func authenticationConfig() ([]byte, error) {
 // EncryptedResources are the resources the API server encrypts in etcd.
 var EncryptedResources = []string{"secrets"}
 
-// The API server's encryption configuration file, its fields in key order.
+// The API server's encryption configuration file, with its fields in key order.
 type (
 	encryptionConfiguration struct {
 		APIVersion string                `json:"apiVersion"`
@@ -223,9 +224,9 @@ type (
 	}
 )
 
-// encryptionConfig encrypts secrets with secretbox and the first of the keys; the others decrypt
-// what was encrypted with them. identity still reads secrets written before encryption was
-// configured.
+// encryptionConfig encrypts secrets with secretbox and the first of the keys. The other keys only
+// decrypt what was encrypted with them. The provider identity reads secrets that were written
+// before encryption was configured.
 func encryptionConfig(keys []k8ssecrets.EncryptionKey) ([]byte, error) {
 	var box secretbox
 	for _, key := range keys {
@@ -244,12 +245,12 @@ func encryptionConfig(keys []k8ssecrets.EncryptionKey) ([]byte, error) {
 	}, "", "  ")
 }
 
-// ParseEncryptionConfig reads the secretbox keys of an encryption configuration encryptionConfig
-// wrote, the encrypting one first.
+// ParseEncryptionConfig returns the secretbox keys of a configuration written by encryptionConfig,
+// starting with the encrypting one.
 func ParseEncryptionConfig(data []byte) ([]k8ssecrets.EncryptionKey, error) {
 	var config encryptionConfiguration
 	if err := json.Unmarshal(data, &config); err != nil {
-		// The configuration holds keys: the error does not quote it.
+		// Do not quote the configuration, because it contains keys.
 		return nil, errors.New("the encryption configuration is no JSON")
 	}
 	for _, r := range config.Resources {
@@ -267,7 +268,8 @@ func ParseEncryptionConfig(data []byte) ([]k8ssecrets.EncryptionKey, error) {
 	return nil, errors.New("the encryption configuration has no secretbox keys")
 }
 
-// IssueChalkd issues chalkd's client certificate on a control-plane node, valid for validity.
+// IssueChalkd issues chalkd's client certificate on a control-plane node, with a lifetime of
+// validity.
 func IssueChalkd(s Secrets, validity time.Duration, now time.Time) (pki.CertKey, error) {
 	if s.Kind() != kubernetes.KindControlPlane {
 		return pki.CertKey{}, errors.New("only control-plane nodes hold the CA key")
@@ -278,8 +280,8 @@ func IssueChalkd(s Secrets, validity time.Duration, now time.Time) (pki.CertKey,
 	return pki.IssueLeaf(s.CA, pki.Leaf{CommonName: ChalkdUser, Organization: []string{MastersGroup}, Client: true, Validity: validity}, now)
 }
 
-// IssueEtcdClient issues chalkd's client certificate for etcd from the etcd CA the node holds, valid
-// for validity. etcd accepts any client certificate of its CA.
+// IssueEtcdClient issues chalkd's client certificate for etcd from the node's etcd CA, with a
+// lifetime of validity. etcd accepts any client certificate of its CA.
 func IssueEtcdClient(s Secrets, validity time.Duration, now time.Time) (pki.CertKey, error) {
 	if s.Kind() != kubernetes.KindControlPlane || s.EtcdCA == nil {
 		return pki.CertKey{}, errors.New("only control-plane nodes hold the etcd CA key")
@@ -290,15 +292,15 @@ func IssueEtcdClient(s Secrets, validity time.Duration, now time.Time) (pki.Cert
 	return pki.IssueLeaf(*s.EtcdCA, pki.Leaf{CommonName: ChalkdUser, Client: true, Validity: validity}, now)
 }
 
-// Leaves are the files of the control plane's leaf certificates, renewed together, and
-// Kubeconfigs those of the kubeconfigs that embed one.
+// Leaves are the files of the control plane's leaf certificates, which are renewed together.
+// Kubeconfigs are the files of the kubeconfigs that embed one.
 var (
 	Leaves      = []string{FileAPIServer, FileAPIServerKubeletClient, FileAPIServerEtcdClient, FileFrontProxyClient, FileEtcdServer, FileEtcdPeer}
 	Kubeconfigs = []string{FileControllerManagerConfig, FileSchedulerConfig}
 )
 
-// ControlPlaneLeaves parses the leaf certificates of a control plane's files, as ControlPlane
-// issues them, by file name.
+// ControlPlaneLeaves parses the leaf certificates in the files that ControlPlane issued, and
+// returns them by file name.
 func ControlPlaneLeaves(files map[string][]byte) (map[string]*x509.Certificate, error) {
 	leaves := map[string]*x509.Certificate{}
 	for _, name := range Leaves {

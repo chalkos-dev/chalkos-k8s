@@ -1,5 +1,4 @@
-# chalkos-k8s-hooks, the k8s flavor's hook program, which chalkd runs in a transient unit per call:
-# chalkos-k8s's Go module built for cmd/chalkos-k8s-hooks alone.
+# The k8s flavor's hook program. chalkd runs it in a transient unit for each call.
 { callPackage }:
 (callPackage ./chalkos-k8s.nix { }).overrideAttrs (old: {
   pname = "chalkos-k8s-hooks";

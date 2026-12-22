@@ -1,5 +1,5 @@
-# A [Match] section names the Peer's interfaces as a list, and node0's Network has a list of
-# [Match] sections.
+# One [Match] section lists the Peer's interfaces, and node0's Network has a list of [Match]
+# sections.
 ---
 apiVersion: bgp.example.org/v1alpha1
 kind: Speaker

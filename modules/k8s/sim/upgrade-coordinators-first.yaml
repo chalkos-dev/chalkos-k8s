@@ -1,8 +1,10 @@
-# An upgrade of a cluster of three control planes and a worker: the control planes go first, one at
-# a time, each after etcd keeps its quorum without it on another control plane; cp-1, which leads
-# etcd, hands the leadership away before its reboot; every node is drained before its reboot and
-# uncordoned after it. It keeps no golden trail: its plan line names the digest of the descriptor
-# and hook table, which every change of the hook program moves.
+# Upgrades a cluster of three control planes and a worker. The control planes go first, one at a
+# time, each after another control plane has confirmed that etcd keeps its quorum. cp-1, the etcd
+# leader, hands the leadership away before its reboot. Every node is drained before its reboot and
+# uncordoned after it.
+#
+# There is no golden trail, because the plan line contains the digest of the descriptor and hook
+# table, which changes with every change of the hook program.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: upgrade-coordinators-first

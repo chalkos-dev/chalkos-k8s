@@ -1,6 +1,6 @@
-# The cluster's Kubernetes documents: dual stack, IPv4 primary, with the API server at cp1's
-# address on the lab's switch. The images are those nix/testing/kubernetes-images.json pins, by
-# the digests of their amd64 manifests, which the test's registry serves.
+# The cluster's Kubernetes documents: dual stack with IPv4 as the primary family, and the API server
+# at cp1's address on the lab's switch. The images are pinned by the digests of their amd64
+# manifests, as in nix/testing/kubernetes-images.json. The test's registry serves them.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: default}

@@ -21,10 +21,10 @@ import (
 	kapply "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/apply"
 )
 
-// TestRestartAddons checks that the workloads chalkd applied restart once kube-root-ca.crt holds
-// every Kubernetes CA, and that the step waits until they rolled out. They include those of
-// another control plane's Addon documents, which the node's own objects lack, and exclude what
-// another manager applied.
+// TestRestartAddons checks that the workloads chalkd applied restart once kube-root-ca.crt has
+// every Kubernetes CA, and that the step waits for their rollouts. This includes workloads from
+// another control plane's Addon documents, which are not among the node's own objects. Workloads
+// that another manager applied are not restarted.
 func TestRestartAddons(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -47,16 +47,16 @@ func TestRestartAddons(t *testing.T) {
 				Status: appsv1.DeploymentStatus{Replicas: 2, UpdatedReplicas: 2, AvailableReplicas: 2}},
 			&appsv1.DaemonSet{ObjectMeta: meta("kube-flannel", "kube-flannel-ds", kapply.FieldManager),
 				Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 2, UpdatedNumberScheduled: 1, NumberAvailable: 2}},
-			// An Addon document of another control plane, which this node does not hold.
+			// From an Addon document of another control plane, which this node does not have.
 			&appsv1.Deployment{ObjectMeta: meta("monitoring", "exporter", kapply.FieldManager),
 				Status: appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}},
-			// The cluster's own workload, which kubectl applied.
+			// The user's own workload, applied with kubectl.
 			&appsv1.Deployment{ObjectMeta: meta("default", "web", "kubectl"),
 				Status: appsv1.DeploymentStatus{Replicas: 1, UpdatedReplicas: 1, AvailableReplicas: 1}},
 		)
 		ctx := context.Background()
 
-		// kube-flannel's kube-root-ca.crt holds another CA: nothing restarts.
+		// kube-root-ca.crt in kube-flannel has another CA, so nothing restarts.
 		short, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
 		defer cancel()
 		if _, err := agentOf(s).RestartAddons(short); err == nil || !strings.Contains(err.Error(), "kube-root-ca.crt of kube-flannel") {
@@ -66,7 +66,7 @@ func TestRestartAddons(t *testing.T) {
 			t.Error("coredns restarted before every namespace trusted the CAs")
 		}
 
-		// Once it holds the CAs, the workloads restart, and the step waits for flannel's rollout.
+		// Once it has the CAs, the workloads restart, and the step waits for flannel's rollout.
 		cm, _ := client.CoreV1().ConfigMaps("kube-flannel").Get(ctx, "kube-root-ca.crt", metav1.GetOptions{})
 		cm.Data["ca.crt"] = share.CABundle()
 		if _, err := client.CoreV1().ConfigMaps("kube-flannel").Update(ctx, cm, metav1.UpdateOptions{}); err != nil {
@@ -109,16 +109,16 @@ func TestRestartAddons(t *testing.T) {
 	})
 }
 
-// secretsCA is the certificate of a CA of other secrets.
+// secretsCA returns the certificate of a CA from other secrets.
 func secretsCA(t *testing.T) string {
 	t.Helper()
 	share := agenttest.Secrets(t, k8s.KindControlPlane, "n1")
 	return share.CA.Certificate
 }
 
-// TestRestartAddonsListsAfterTheWait checks that a workload chalkd applies while the step waits
-// for kube-root-ca.crt is restarted too, and that one replaced by a workload chalkd did not apply
-// after the last list is not.
+// TestRestartAddonsListsAfterTheWait checks that a workload chalkd applies while the step waits for
+// kube-root-ca.crt is restarted too. A workload that another manager replaced after the last list
+// is not restarted.
 func TestRestartAddonsListsAfterTheWait(t *testing.T) {
 	s, _, _ := memberNode(t)
 	share, err := s.k.state.ReadSecrets()
@@ -145,7 +145,7 @@ func TestRestartAddonsListsAfterTheWait(t *testing.T) {
 		lists++
 		switch lists {
 		case 1:
-			// Applied during the wait, in a namespace not waited for yet.
+			// Applied during the wait, in a namespace that has not been waited for yet.
 			d := &appsv1.Deployment{ObjectMeta: meta("late", "addon", kapply.FieldManager), Status: ready}
 			if err := client.Tracker().Add(d); err != nil {
 				t.Error(err)
@@ -174,8 +174,8 @@ func TestRestartAddonsListsAfterTheWait(t *testing.T) {
 	}
 }
 
-// TestRestartAddonsDoesNotWaitForWhatNeverRollsOut checks that workloads whose pods a restart does
-// not replace are restarted and reported, but not waited for.
+// TestRestartAddonsDoesNotWaitForWhatNeverRollsOut checks workloads whose pods a restart does not
+// replace. They are restarted and reported, but not waited for.
 func TestRestartAddonsDoesNotWaitForWhatNeverRollsOut(t *testing.T) {
 	s, _, _ := memberNode(t)
 	share, err := s.k.state.ReadSecrets()

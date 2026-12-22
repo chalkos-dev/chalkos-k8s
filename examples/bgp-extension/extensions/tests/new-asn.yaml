@@ -1,4 +1,4 @@
-# The fabric example with the Peer's AS number changed, which the Peer's rule refuses.
+# The fabric example with a changed AS number of the Peer, which the Peer's rule refuses.
 apiVersion: bgp.example.org/v1alpha1
 kind: Speaker
 metadata: {name: bgp}

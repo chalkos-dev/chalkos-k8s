@@ -13,9 +13,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// bgpBlock is the BGP block of the node's status: its sessions, a problem while one is not
-// established, or why FRR does not answer. ok is false on an image without FRR and on a node whose
-// config holds no BGPSpeaker, which runs none.
+// bgpBlock returns the BGP block of the node's status: its sessions, and a problem if one is not
+// established or FRR does not answer. ok is false if the image has no FRR or the node's config has
+// no BGPSpeaker, since FRR does not run then.
 func (h *Hooks) bgpBlock(ctx context.Context) (b display.Block, ok bool) {
 	if h.o.Vtysh == "" {
 		return display.Block{}, false

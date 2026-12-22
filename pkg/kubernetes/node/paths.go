@@ -7,20 +7,20 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
-// Paths are where the node keeps the files of its Kubernetes State; tests point them at temporary
+// Paths are where the node keeps the files of its Kubernetes State. Tests use temporary
 // directories.
 type Paths struct {
-	// StateDir is the flavor's state directory, holding the bootstrap and etcd markers and the
-	// pinned addresses.
+	// StateDir is the flavor's state directory, with the bootstrap and etcd markers and the pinned
+	// addresses.
 	StateDir string
-	// Credentials is the unit's credentials directory, which holds the materials the node is
-	// granted.
+	// Credentials is the unit's credentials directory, with the materials granted to the node.
 	Credentials string
-	// Cluster is the cluster chalkd builds from the node's config and image.
+	// Cluster is the file with the cluster that chalkd builds from the node's config and image.
 	Cluster string
-	// Image is the image's Kubernetes facts; it exists exactly on images with Kubernetes.
+	// Image is the file with the image's Kubernetes facts. It exists only on images with
+	// Kubernetes.
 	Image string
-	// NodeFile is the node's Kubernetes settings, which the output k8s-cluster renders.
+	// NodeFile is the file with the node's Kubernetes settings, rendered by the output k8s-cluster.
 	NodeFile string
 	// RunDir receives the kubelet's files, the certificates and the static pods.
 	RunDir string
@@ -32,7 +32,7 @@ type Paths struct {
 	EtcdData string
 }
 
-// DefaultPaths are the paths on a node.
+// DefaultPaths returns the paths on a node.
 func DefaultPaths() Paths {
 	return Paths{
 		StateDir:    "/var/lib/k8s",
@@ -50,42 +50,45 @@ func DefaultPaths() Paths {
 func (p Paths) Manifests() string  { return filepath.Join(p.RunDir, "manifests") }
 func (p Paths) KubeletDir() string { return filepath.Join(p.RunDir, "kubelet") }
 
-// BootstrappedMarker marks that the node is a bootstrapped control plane, which renders its static
-// pods at boot.
+// BootstrappedMarker marks the node as a bootstrapped control plane, which renders its static pods
+// at boot.
 func (p Paths) BootstrappedMarker() string { return filepath.Join(p.StateDir, "bootstrapped") }
 
-// NodeIP holds the addresses the node picked, one per line, the primary family's first.
+// NodeIP is the file with the addresses the node picked, one per line, starting with the primary
+// family's.
 func (p Paths) NodeIP() string { return filepath.Join(p.RunDir, "node-ip") }
 
-// VXLAN holds what the firewall's VXLAN rule accepts, as vxlan.Accept.Marshal writes it.
+// VXLAN is the file with what the firewall's VXLAN rule accepts, written by vxlan.Accept.Marshal.
 func (p Paths) VXLAN() string { return filepath.Join(p.RunDir, "vxlan") }
 
-// Pin holds the addresses a control-plane node was pinned to when it became an etcd member: its
-// etcd peers and the certificates know it by them, so every later boot uses exactly these.
+// Pin is the file with the addresses a control-plane node was pinned to when it became an etcd
+// member. Its etcd peers and the certificates identify it by them, so every later boot uses exactly
+// these.
 func (p Paths) Pin() string { return filepath.Join(p.StateDir, "node-ip") }
 
-// PrepareError holds why the last preparation failed, such as that no address of the node
-// matched.
+// PrepareError is the file with the reason why the last preparation failed, for example that no
+// address of the node matched.
 func (p Paths) PrepareError() string { return filepath.Join(p.RunDir, "prepare.error") }
 
-// PreparedMarker marks that Prepare finished: chalkd starts before it at boot and must not read the
-// files it is still writing.
+// PreparedMarker marks that Prepare finished. chalkd starts earlier at boot and must not read files
+// that are still being written.
 func (p Paths) PreparedMarker() string { return filepath.Join(p.RunDir, "prepared") }
 
-// LeftMarker marks that the node left etcd: it joins the cluster again only once reinstalled.
+// LeftMarker marks that the node left etcd. It can join the cluster again only after a reinstall.
 func (p Paths) LeftMarker() string { return filepath.Join(p.StateDir, "left") }
 
-// EtcdInitialCluster holds etcd's initial cluster when the node joined an existing cluster.
+// EtcdInitialCluster is the file with etcd's initial cluster, on a node that joined an existing
+// cluster.
 func (p Paths) EtcdInitialCluster() string { return filepath.Join(p.StateDir, "etcd-initial-cluster") }
 
-// EtcdInitialisedMarker marks that etcd answered ready after the bootstrap, so its data exists.
+// EtcdInitialisedMarker marks that etcd was ready after the bootstrap, so its data must exist.
 func (p Paths) EtcdInitialisedMarker() string { return filepath.Join(p.StateDir, "etcd-initialised") }
 
-// JoiningMarker marks that the node started joining the cluster at the endpoint it holds: it may
-// be an etcd member from then on, so it never bootstraps a cluster of its own.
+// JoiningMarker marks that the node started joining the cluster, and contains the endpoint. From
+// then on the node may be an etcd member, so it never bootstraps its own cluster.
 func (p Paths) JoiningMarker() string { return filepath.Join(p.StateDir, "joining") }
 
-// Kubeconfig is the kubelet's kubeconfig, which chalkd also reads the Node with.
+// Kubeconfig is the kubelet's kubeconfig. chalkd also uses it to read the Node.
 func (p Paths) Kubeconfig() string { return filepath.Join(p.KubeletDir(), "kubeconfig") }
 
 // KubeletCA is the bundle of Kubernetes CAs the kubelet trusts.
@@ -94,8 +97,8 @@ func (p Paths) KubeletCA() string { return filepath.Join(p.KubeletDir(), "ca.crt
 // KubeletConfig is the kubelet's configuration file.
 func (p Paths) KubeletConfig() string { return filepath.Join(p.KubeletDir(), "config.json") }
 
-// KubeletClient is the file the kubelet's certificate store keeps its current client certificate
-// in; it is a link to the newest one. KubeletServing is that of its serving certificate.
+// KubeletClient is the link in the kubelet's certificate store to its newest client certificate.
+// KubeletServing is the same for its serving certificate.
 func (p Paths) KubeletClient() string {
 	return filepath.Join(p.KubeletPKI, "kubelet-client-current.pem")
 }
@@ -104,11 +107,11 @@ func (p Paths) KubeletServing() string {
 	return filepath.Join(p.KubeletPKI, "kubelet-server-current.pem")
 }
 
-// OldPKI is where the certificates the static pods ran with before the last replacement stay
-// until the next one: running containers keep the directory they mounted, and the kubelet
-// starts each pod again with the new one.
+// OldPKI is the directory with the certificates from before the last replacement. They stay until
+// the next one, because running containers keep the directory they mounted until the kubelet
+// restarts each pod with the new one.
 func (p Paths) OldPKI() string { return p.PKI + ".old" }
 
-// pkiLock serialises the writers of the control plane's certificates: the preparation, a
-// separate process, and chalkd's renewal.
+// pkiLock is the lock file for writing the control plane's certificates. The preparation, a
+// separate process, and chalkd's renewal both write them.
 func (p Paths) pkiLock() string { return filepath.Join(p.RunDir, ".pki.lock") }

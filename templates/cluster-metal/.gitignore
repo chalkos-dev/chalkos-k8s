@@ -1,16 +1,16 @@
-# The cluster's secrets in plain text, which chalkctl gen secrets --plaintext writes.
-# cluster.pub.json, their public part, and bootstrap-ca.pem, its cluster CA, belong to the
-# repository: the flake reads bootstrap-ca.pem.
+# The cluster's secrets in plain text, written by chalkctl gen secrets --plaintext. Do commit
+# cluster.pub.json, their public part, and bootstrap-ca.pem, the cluster CA. The flake reads
+# bootstrap-ca.pem.
 cluster.json
-# What nix build links: the image the cluster files point at, the installer, and the signed copies
-# chalkbuild sign writes beside them.
+# Outputs of nix build: the image the cluster files use and the installer. chalkbuild sign writes
+# its signed copies beside them.
 result*
 images/
 installer
 installer-signed/
-# What the guide's commands write and must stay out of git: the Secure Boot private keys, the
-# admin kubeconfig, the files chalkctl rotate leaves beside the secrets file, and the run lock and
-# record every command that changes nodes keeps in runs/.
+# Files the guide's commands write that must stay out of git: the Secure Boot private keys, the
+# admin kubeconfig, and what chalkctl rotate writes beside the secrets file. runs/ has the run lock
+# and the records of commands that change nodes.
 *.key
 kubeconfig
 cluster.json.prev

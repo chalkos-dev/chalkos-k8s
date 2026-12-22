@@ -61,7 +61,7 @@ func TestReadMembership(t *testing.T) {
 
 func TestReadMembershipUnreadable(t *testing.T) {
 	root := t.TempDir()
-	// A marker below a file cannot be stat'ed: the error is not that it does not exist.
+	// A path below a regular file cannot be stat'ed, and the error is not "does not exist".
 	write(t, filepath.Join(root, "state"), "")
 	s := State{Paths{StateDir: filepath.Join(root, "state"), EtcdData: filepath.Join(root, "etcd")}}
 	if _, _, err := s.ReadMembership(); err == nil {

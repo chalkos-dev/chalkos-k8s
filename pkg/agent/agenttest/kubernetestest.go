@@ -1,6 +1,6 @@
-// Package kubernetestest holds the fixtures of the tests of chalkd's Kubernetes flavor, and of
-// chalkd's own tests that run it: a node's Kubernetes files, its materials and CAs, and the stand-ins
-// for the preparation, the API server's Node and chalkd.
+// Package agenttest holds the fixtures for the tests of the Kubernetes flavor, and for chalkd's own
+// tests that run it: a node's Kubernetes files, materials and CAs, and stand-ins for the
+// preparation, the API server's Node and chalkd.
 package agenttest
 
 import (
@@ -38,12 +38,12 @@ import (
 // ClusterCA is the cluster CA of cluster lab, which every test node trusts.
 var ClusterCA = sync.OnceValues(func() (pki.CertKey, error) { return pki.NewClusterCA("lab", time.Now()) })
 
-// Image is the image.json of a Kubernetes image with flannel, as the builtin kinds of
-// test/fixtures/kinds are.
+// Image is the image.json of a Kubernetes image with flannel, like the builtin kinds in
+// test/fixtures/kinds.
 const Image = `{"version": "1.37.1", "cni": "flannel"}`
 
-// Images is the images block of a Cluster document on Image, a YAML flow mapping on one line. Each
-// reference names a digest, so chalkctl warns of none.
+// Images is the images block of a Cluster document for Image, as a YAML flow mapping on one line.
+// Each reference has a digest, so chalkctl prints no warning.
 const Images = `{apiServer: "registry.k8s.io/kube-apiserver:v1.37.1@sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d", ` +
 	`controllerManager: "registry.k8s.io/kube-controller-manager:v1.37.1@sha256:d470c1b85aebb466e971c06239cc6a31a4ac337a78600cef80375a79a1be1641", ` +
 	`scheduler: "registry.k8s.io/kube-scheduler:v1.37.1@sha256:b6e2474a6c20309f0df1e7337364281fda95c6a0722259ba7f032a1e177d3f29", ` +
@@ -62,8 +62,8 @@ var nodeIssuer = sync.OnceValues(func() (pki.CertKey, error) {
 	return pki.NewNodeIssuer(clusterCA, "lab", time.Now())
 })
 
-// NodeIssuer returns the node issuer of cluster lab, which the cluster CA issued and every test
-// node trusts.
+// NodeIssuer returns the node issuer of cluster lab. The cluster CA issued it, and every test node
+// trusts it.
 func NodeIssuer(t *testing.T) pki.CertKey {
 	t.Helper()
 	ca, err := nodeIssuer()
@@ -73,7 +73,7 @@ func NodeIssuer(t *testing.T) pki.CertKey {
 	return ca
 }
 
-// Trust is the trust bundle of a test node of cluster lab: the cluster CA and NodeIssuer.
+// Trust returns the trust bundle of a test node of cluster lab: the cluster CA and NodeIssuer.
 func Trust(t *testing.T) *nodev1.TrustBundle {
 	t.Helper()
 	clusterCA, err := ClusterCA()
@@ -83,14 +83,14 @@ func Trust(t *testing.T) *nodev1.TrustBundle {
 	return &nodev1.TrustBundle{ClusterCa: []byte(clusterCA.Certificate), Cluster: "lab", NodeIssuer: []byte(NodeIssuer(t).Certificate)}
 }
 
-// Materials are a new cluster's materials for the node of the kind and name, with a node issuer of
-// the cluster CA.
+// Materials returns a new cluster's materials for a node of the kind and name, with a node issuer
+// signed by the cluster CA.
 func Materials(t *testing.T, kind, nodeName string) *nodev1.Materials {
 	t.Helper()
 	return k8ssecretstest.KubernetesMaterials(t, *k8ssecretstest.KubernetesSecrets(t, time.Now()), NodeIssuer(t), kind, nodeName, time.Now())
 }
 
-// Secrets are the materials of Materials as the node reads them.
+// Secrets returns the materials of Materials as the node reads them.
 func Secrets(t *testing.T, kind, nodeName string) kpki.Secrets {
 	t.Helper()
 	s, err := kpki.ReadSecrets(materials.Reader(Materials(t, kind, nodeName)))
@@ -100,7 +100,7 @@ func Secrets(t *testing.T, kind, nodeName string) kpki.Secrets {
 	return s
 }
 
-// MaterialsOf are materials that hold s, as a cut gives them, of the cluster lab.
+// MaterialsOf returns s as the materials of a node of cluster lab.
 func MaterialsOf(s kpki.Secrets) *nodev1.Materials {
 	ms := &nodev1.Materials{Cluster: "lab", StoreVersion: 1}
 	var a k8ssecrets.KubernetesAccepted
@@ -141,9 +141,9 @@ func MaterialsOf(s kpki.Secrets) *nodev1.Materials {
 	return ms
 }
 
-// WriteMaterials gives the node the materials, as chalkd grants them to the flavor's units: the
-// files of the credentials directory p.Credentials, each material_<name>.<file>, replacing those it
-// held.
+// WriteMaterials gives the node the materials the way chalkd grants them to the flavor's units: as
+// files material_<name>.<file> in the credentials directory p.Credentials. They replace the ones
+// already there.
 func WriteMaterials(t *testing.T, p knode.Paths, ms *nodev1.Materials) {
 	t.Helper()
 	root := t.TempDir()
@@ -175,8 +175,8 @@ func WriteMaterials(t *testing.T, p knode.Paths, ms *nodev1.Materials) {
 	}
 }
 
-// Paths are the Kubernetes files of a test node: its STATE's below stateDir, the others below
-// root.
+// Paths returns the Kubernetes files of a test node: those on STATE below stateDir, the others
+// below root.
 func Paths(root, stateDir string) knode.Paths {
 	return knode.Paths{
 		StateDir:    filepath.Join(stateDir, "k8s"),
@@ -193,13 +193,13 @@ func Paths(root, stateDir string) knode.Paths {
 // ImageFile is the image.json of a test node, beside its cluster file.
 func ImageFile(p knode.Paths) string { return filepath.Join(filepath.Dir(p.Cluster), "image.json") }
 
-// ClusterFile is where a test node's config loader writes the cluster, which its Kubernetes flavor
-// does not read unless the test says so.
+// ClusterFile returns the path where a test node's config loader writes the cluster. The node's
+// Kubernetes flavor does not read it unless the test says so.
 func ClusterFile(root string) string { return filepath.Join(root, "run", "chalkos", "cluster.json") }
 
-// WriteNode writes the files of node n1 of the kind, whose cluster's endpoint is
-// https://192.168.100.11:6443; with materials, which the preparation took, when withMaterials is
-// set.
+// WriteNode writes the files of node n1 of the kind. The cluster's endpoint is
+// https://192.168.100.11:6443. withMaterials also gives the node materials and runs the
+// preparation.
 func WriteNode(t *testing.T, p knode.Paths, kind string, withMaterials bool) {
 	t.Helper()
 	write(t, p.Cluster, kubetest.JSON(t, kubetest.Cluster(kind, kubetest.IPv4Only, func(c *k8s.Cluster) {
@@ -221,7 +221,7 @@ func prepare(p knode.Paths, firewall knode.Firewall) error {
 	return knode.State{Paths: p}.Prepare(time.Now(), NodeIP("192.168.100.11"), firewall)
 }
 
-// ReadyNode is a Ready Node with the pod ranges.
+// ReadyNode returns a Ready Node with the pod ranges.
 func ReadyNode(podCIDRs ...string) *corev1.Node {
 	return &corev1.Node{
 		Spec:   corev1.NodeSpec{PodCIDRs: podCIDRs},
@@ -229,7 +229,7 @@ func ReadyNode(podCIDRs ...string) *corev1.Node {
 	}
 }
 
-// NodeIP is a resolver that finds the address at once.
+// NodeIP returns a resolver that finds the address at once.
 func NodeIP(ip string) knode.Resolver {
 	return func(nodeip.Selector, time.Duration) ([]nodeip.Address, error) {
 		return []nodeip.Address{{Interface: "eth0", IP: netip.MustParseAddr(ip)}}, nil
@@ -237,7 +237,8 @@ func NodeIP(ip string) knode.Resolver {
 }
 
 // WithoutAddress leaves the node's files as a preparation that found no address leaves them, for
-// the reason given; "" stands for a preparation still waiting. Neither marks the node prepared.
+// the given reason. An empty reason stands for a preparation that is still waiting. In both cases
+// the node is not marked as prepared.
 func WithoutAddress(t *testing.T, p knode.Paths, reason string) {
 	t.Helper()
 	for _, f := range []string{p.PreparedMarker(), p.NodeIP()} {
@@ -250,8 +251,8 @@ func WithoutAddress(t *testing.T, p knode.Paths, reason string) {
 	}
 }
 
-// OtherKindsMaterials gives the node materials for another kind of node than its cluster file's and
-// runs the preparation, which refuses it.
+// OtherKindsMaterials gives the node materials for a different kind of node than its cluster file
+// has, and runs the preparation, which refuses them.
 func OtherKindsMaterials(t *testing.T, p knode.Paths) {
 	t.Helper()
 	c, err := k8s.ReadCluster(p.Cluster)
@@ -268,8 +269,8 @@ func OtherKindsMaterials(t *testing.T, p knode.Paths) {
 	}
 }
 
-// ChalkdServing stands for chalkd: a TLS server that completes handshakes with the node's
-// certificate, whose file it returns with its address.
+// ChalkdServing stands in for chalkd: a TLS server that completes handshakes with the node's
+// certificate. It returns its address and the certificate's file.
 func ChalkdServing(t *testing.T) (addr, cert string) {
 	t.Helper()
 	self, err := pki.SelfSigned("n1", time.Now())
@@ -299,7 +300,7 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// The stand-ins for the hooks of a test node's Kubernetes flavor, which reach no cluster.
+// Stand-ins for the hooks of a test node's Kubernetes flavor. They contact no cluster.
 
 // NoObjects is a control plane with no objects to apply.
 func NoObjects(k8s.Cluster) ([]map[string]any, error) {
@@ -312,7 +313,7 @@ func AppliedAtOnce(_ context.Context, _ kpki.Secrets, applied func(int)) error {
 	return nil
 }
 
-// NodeReady is an API server whose Node of the node is Ready.
+// NodeReady is an API server that reports the node's Node as Ready.
 func NodeReady(context.Context) (*corev1.Node, error) { return ReadyNode(), nil }
 
 // NoPods is an API server that lists no pods on the node.
@@ -334,7 +335,7 @@ func EmptyAPIServer(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
 	return fake.NewClientset(), nil
 }
 
-// WithoutFirewall runs the preparation of the node, which has materials, with a firewall that cannot
+// WithoutFirewall runs the preparation of a node with materials, using a firewall that cannot
 // accept VXLAN.
 func WithoutFirewall(t *testing.T, p knode.Paths) {
 	t.Helper()

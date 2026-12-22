@@ -18,8 +18,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// serveRegistry serves a cluster registry with an image pushed to it, as an admin's client file
-// pushes one, and returns its socket and the image's digest.
+// serveRegistry serves a cluster registry with one image, pushed with an admin's client
+// certificate. It returns the socket and the image's digest.
 func serveRegistry(t *testing.T, ref string) (socket, digest string) {
 	t.Helper()
 	now := time.Now()
@@ -63,8 +63,8 @@ func registrySocket(t *testing.T, handler http.Handler) string {
 	return socket
 }
 
-// registry-catalog lists the registry's tags with their digests, registry-delete deletes an
-// image by its tag, which the catalog then leaves out, and registry-gc frees its blobs.
+// TestRegistryHooks proves that registry-catalog lists the tags with their digests, that
+// registry-delete removes an image by its tag, and that registry-gc then frees its blobs.
 func TestRegistryHooks(t *testing.T) {
 	socket, digest := serveRegistry(t, "docker.io/library/busybox:1.37")
 	o := Options{Socket: filepath.Join(t.TempDir(), "agent.sock"), RegistrySocket: socket}
@@ -94,7 +94,8 @@ func TestRegistryHooks(t *testing.T) {
 	}
 }
 
-// On a node that serves no cluster registry, the registry hooks answer OK and change nothing.
+// TestRegistryHooksNotServing proves that the registry hooks answer OK and change nothing on a node
+// without a cluster registry.
 func TestRegistryHooksNotServing(t *testing.T) {
 	o := Options{Socket: filepath.Join(t.TempDir(), "agent.sock"), RegistrySocket: filepath.Join(t.TempDir(), "none.sock")}
 	for name, args := range map[string]map[string]any{"registry-catalog": nil, "registry-delete": {"image": "a/b:1"}, "registry-gc": nil} {
@@ -117,6 +118,6 @@ func equalMaps(a, b map[string]any) bool {
 }
 
 func init() {
-	// No line for the requests the tests make that the registry refuses.
+	// Do not log the requests that the registry is meant to refuse.
 	registry.QuietLogs()
 }

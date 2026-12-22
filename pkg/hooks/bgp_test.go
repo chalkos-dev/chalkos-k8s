@@ -12,17 +12,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// neighbors is FRR's answer to show bgp vrf all neighbors json with an established unnumbered
-// session of peer-fabric under BFD and a session of peer-tor that is not.
+// neighbors is FRR's answer to show bgp vrf all neighbors json. It has an established unnumbered
+// session of peer-fabric with BFD, and a session of peer-tor that is not established.
 const neighbors = `{"default": {"vrfId": 0, "vrfName": "default",
   "eth1": {"bgpNeighborAddr": "fe80::1", "peerGroup": "peer-fabric", "bgpState": "Established", "bgpTimerUpMsec": 3723000,
     "addressFamilyInfo": {"ipv6Unicast": {"acceptedPrefixCounter": 1, "sentPrefixCounter": 2}},
     "peerBfdInfo": {"status": "Up"}},
   "192.0.2.1": {"peerGroup": "peer-tor", "bgpState": "Active", "addressFamilyInfo": {}}}}`
 
-// The status shows the BGP sessions while the node runs BGP, a problem while one is not
-// established or FRR does not answer, and nothing on a node without a speaker or an image without
-// FRR.
+// TestBGPBlock proves that the status shows the BGP sessions, and a problem when one is not
+// established or FRR does not answer. It shows nothing on a node without a speaker or an image
+// without FRR.
 func TestBGPBlock(t *testing.T) {
 	speaker := filepath.Join(t.TempDir(), "speaker")
 	if err := os.WriteFile(speaker, nil, 0o644); err != nil {

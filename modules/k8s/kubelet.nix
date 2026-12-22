@@ -1,8 +1,8 @@
-# The kubelet alone of a Kubernetes release of releases.nix, built from source. nixpkgs's
-# kubernetes package serves as the build recipe, with the release's version and source. Its build
-# also makes the generated docs, the man pages, the pause binary and kubeadm's completions, and
-# patches the addon manager; none of them concerns the kubelet, and other trees need not fit them.
-# The kubelet must report the release's version, which its build reads from the source.
+# Builds only the kubelet of a release in releases.nix, from source. It uses nixpkgs's kubernetes
+# package as the recipe, with the release's version and source. That recipe also builds docs, man
+# pages, the pause binary and kubeadm's completions, and patches the addon manager. The kubelet
+# needs none of this, and it may not work with other source trees, so it is left out. The build
+# reads the version from the source, and the check at the end compares it.
 {
   fetchFromGitHub,
   hash,

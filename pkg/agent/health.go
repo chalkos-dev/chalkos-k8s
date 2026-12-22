@@ -13,11 +13,13 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// Health checks the node's part in its cluster once it holds materials: a worker's kubelet is
-// healthy and its Node registered; a bootstrapped control plane's etcd member answers, its API
-// server is ready and its kubelet healthy. decided is false for a node without materials and a
-// control plane that is no etcd member yet, which leave the decision to the boot's other checks;
-// err says why a node that decided is not healthy.
+// Health checks the node's part in its cluster once the node has materials. On a worker, the
+// kubelet must be healthy and the Node registered. On a bootstrapped control plane, the etcd member
+// must answer, the API server must be ready and the kubelet healthy.
+//
+// decided is false for a node without materials and for a control plane that is not an etcd member
+// yet. The boot's other checks then decide. If decided is true, err says why the node is not
+// healthy.
 func (a *Agent) Health(ctx context.Context) (decided bool, err error) {
 	k := a.k
 	if _, err := k.state.ReadSecrets(); errors.Is(err, knode.ErrNoMaterials) {
@@ -42,7 +44,8 @@ func (a *Agent) Health(ctx context.Context) (decided bool, err error) {
 		}
 		return true, nil
 	}
-	// A control plane that is no etcd member yet waits for a bootstrap or a cluster to join.
+	// A control plane that is not an etcd member yet waits for a bootstrap or for a cluster to
+	// join.
 	if m, _, err := k.state.ReadMembership(); err != nil {
 		return true, err
 	} else if m != knode.MembershipBootstrapped {

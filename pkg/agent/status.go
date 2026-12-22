@@ -27,15 +27,15 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// preparation is how far the preparation of the node's Kubernetes files got.
+// preparation is the progress of preparing the node's Kubernetes files.
 type preparation struct {
-	// failure is why the last preparation failed; "" unless it did.
+	// failure is why the last preparation failed, or "" if it did not.
 	failure string
 	// done is set once a preparation succeeded.
 	done bool
 }
 
-// readPreparation reads how far the preparation of the node's Kubernetes files got.
+// readPreparation reads the progress of preparing the node's Kubernetes files.
 func readPreparation(s knode.State) (preparation, error) {
 	reason, err := s.PreparationError()
 	if err != nil || reason != "" {
@@ -45,7 +45,7 @@ func readPreparation(s knode.State) (preparation, error) {
 	return preparation{done: done}, err
 }
 
-// problem says why the node's Kubernetes files cannot be used, "" once they can.
+// problem says why the node's Kubernetes files cannot be used yet, or returns "" once they can.
 func (p preparation) problem() string {
 	switch {
 	case p.failure != "":
@@ -56,11 +56,11 @@ func (p preparation) problem() string {
 	return ""
 }
 
-// statusTimeout bounds each read of the status from the API server, the retired names and the
-// Node apart.
+// statusTimeout bounds the status's reads of the Node and its pods from the API server, all
+// together.
 const statusTimeout = 5 * time.Second
 
-// The phases of a node's Kubernetes side in its Status.
+// The phases in Status.
 const (
 	PhaseNoCluster         = "no-cluster"
 	PhasePreparing         = "preparing"
@@ -73,10 +73,8 @@ const (
 	PhaseEtcdDataMissing   = "etcd-data-missing"
 )
 
-// Status is the node's Kubernetes side as the agent sees it: the node's kind, phase and state in
-// words, the versions of its API server and kubelet, whether the control plane applied the add-ons,
-// whether it holds the VIPs, whether its control plane runs on the current certificates and images,
-// its Node's Ready condition and the pods bound to it that do not run.
+// Status is the node's Kubernetes side as the agent sees it. State describes the phase in words.
+// PodsNotRunning are the pods bound to the node that do not run.
 type Status struct {
 	Kind                    string             `json:"kind,omitempty"`
 	Phase                   string             `json:"phase"`
@@ -125,7 +123,7 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The materials of a bootstrapped control plane, which reaches its own API server.
+	// share is set only on a bootstrapped control plane, which can reach its own API server.
 	var share *kpki.Secrets
 	switch {
 	case c.Kind == k8s.KindWorker:
@@ -192,16 +190,20 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 	return st, nil
 }
 
-// controlPlaneCurrent is the control plane's state in the status once checkControlPlane passes,
-// and that of its static pods once they run the images its running config names and are Ready.
+// controlPlaneCurrent is the status value for a healthy control plane. ControlPlane has it once
+// checkControlPlane passes, and ControlPlanePods once the static pods run the images of the running
+// config and are Ready.
 const controlPlaneCurrent = "current"
 
-// checkControlPlane checks that the API server and etcd present the certificates in the control
-// plane's files, that the API server answers ready, that the static pods written are rendered
-// from those files, and that each one's mirror pod carries the hash of the files in PKI the pod
-// mounts now and is Ready. Once the files are replaced, the kubelet starts the static pods again;
-// until then they run on the files before, as an API server on its encryption config before,
-// which serves the same certificates.
+// checkControlPlane checks that the control plane runs on its current files:
+// - the API server and etcd present the certificates in these files
+// - the API server is ready
+// - the static pods on disk are rendered from these files
+// - each static pod's mirror pod is Ready and has the hash of the files in PKI that the pod mounts
+//
+// After the files are replaced, the pods run on the old ones until the kubelet restarts them. The
+// certificates alone do not always show this: an API server with an outdated encryption config
+// serves the same certificates.
 func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.Secrets) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -240,7 +242,7 @@ func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.
 	return staticPodsOnFiles(ctx, cs, n.Name, want)
 }
 
-// servesFile checks that the TLS server at addr presents the certificate the file holds.
+// servesFile checks that the TLS server at addr presents the certificate in the file.
 func servesFile(ctx context.Context, addr, file string) error {
 	want, err := readCertificate(file)
 	if err != nil {
@@ -249,7 +251,7 @@ func servesFile(ctx context.Context, addr, file string) error {
 	return servesCertificate(ctx, addr, want)
 }
 
-// readCertificate reads the certificate the file holds.
+// readCertificate reads the certificate in the file.
 func readCertificate(file string) (*x509.Certificate, error) {
 	data, err := os.ReadFile(file)
 	if err != nil {
@@ -258,8 +260,8 @@ func readCertificate(file string) (*x509.Certificate, error) {
 	return pki.ParseCertificate(data)
 }
 
-// servesCertificate checks that the TLS server at addr presents want. The server is not
-// verified: its certificate is only compared with want, and nothing is sent.
+// servesCertificate checks that the TLS server at addr presents want. Skipping the verification is
+// safe here: the certificate is only compared with want, and nothing is sent.
 func servesCertificate(ctx context.Context, addr string, want *x509.Certificate) error {
 	d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 3 * time.Second}, Config: &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12}}
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -273,7 +275,7 @@ func servesCertificate(ctx context.Context, addr string, want *x509.Certificate)
 	return nil
 }
 
-// kubeletClient is a client of the API server with the kubelet's credentials, which may read the
+// kubeletClient returns an API server client with the kubelet's credentials, which may read the
 // node's own Node and the pods bound to it.
 func (k *side) kubeletClient() (kubernetes.Interface, error) {
 	cfg, err := clientcmd.BuildConfigFromFlags("", k.state.Kubeconfig())
@@ -297,8 +299,8 @@ func (k *side) node(ctx context.Context) (*corev1.Node, error) {
 	return client.CoreV1().Nodes().Get(ctx, n.Name, metav1.GetOptions{})
 }
 
-// pods lists the pods bound to the node with the kubelet's credentials, from the API server's
-// watch cache.
+// pods lists the pods bound to the node with the kubelet's credentials. The list comes from the API
+// server's watch cache.
 func (k *side) pods(ctx context.Context, node string) ([]corev1.Pod, error) {
 	client, err := k.kubeletClient()
 	if err != nil {
@@ -324,9 +326,10 @@ func nodeReady(node *corev1.Node) (status, reason, message string) {
 	return string(corev1.ConditionUnknown), "", ""
 }
 
-// missingPodRanges says which of the cluster's families the Node has no pod range of, once the
-// controller-manager allocated it any. The controller-manager allocates ranges of the families
-// the control plane runs with, which a worker's image cannot change.
+// missingPodRanges says for which of the cluster's address families the Node has no pod range. It
+// reports nothing until the controller-manager has allocated a range. The controller-manager
+// allocates only the families that the control plane runs with, and a worker's image cannot change
+// these.
 func missingPodRanges(c k8s.Cluster, node *corev1.Node) string {
 	if len(node.Spec.PodCIDRs) == 0 {
 		return ""

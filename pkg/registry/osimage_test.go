@@ -19,12 +19,13 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// TestOSImageThroughTheClusterRegistry pushes a chalkos OS image below ghcr.io/ to the registry
-// with chalkbuild push's --ca and --client-file, as the docs push one, and reads it with chalkos's
-// ociimage.Read through the sources that a Mirror of ghcr.io at <endpoint>/v2/ghcr.io and a
-// Registry with clientCertificate: cluster give: as a lab node with ca: cluster, as an edge node of
-// a reader CA with ca of the lab's PEM, and refused to the edge node when the registry has no
-// reader CAs.
+// TestOSImageThroughTheClusterRegistry proves that nodes can read a chalkos OS image from the
+// cluster registry. It pushes the image below ghcr.io/ with chalkbuild push --ca and --client-file,
+// as in the docs, and reads it with chalkos's ociimage.Read. The sources are those of a Mirror of
+// ghcr.io at <endpoint>/v2/ghcr.io and a Registry with clientCertificate: cluster:
+//   - A lab node reads it with ca: cluster.
+//   - An edge node, whose CA is a reader CA, reads it with the lab's CA as PEM in ca.
+//   - The edge node is refused if the registry has no reader CAs.
 func TestOSImageThroughTheClusterRegistry(t *testing.T) {
 	now := time.Now()
 	lab, err := pki.NewClusterCA("lab", now)
@@ -118,8 +119,8 @@ spec:
 	}
 }
 
-// reader is the node name of the cluster whose CA is ca, as its chalkd reads: verifying a host by
-// ca and presenting its node certificate.
+// reader reads images like the chalkd of the node name in cluster: it verifies hosts with ca and
+// presents the node's certificate.
 func reader(t *testing.T, ca pki.CertKey, cluster, name string) ociimage.Reader {
 	t.Helper()
 	issuer, err := pki.NewNodeIssuer(ca, cluster, time.Now())

@@ -1,8 +1,12 @@
-# Longhorn: iscsid, started at boot, and iscsiadm, which Longhorn runs in the namespaces of the
-# process named iscsid it finds; the NFS client of its RWX volumes, whose mounts Longhorn's CSI
-# plugin runs through mount in the host's namespaces; and host-tool links for the programs it runs
-# there. open-iscsi and nfs-utils come as copies of the programs alone, without the shell and
-# Python scripts of the originals, which the copies do not reference.
+# What Longhorn needs on the host:
+#
+# - iscsid, started at boot, and iscsiadm, which Longhorn runs in the namespaces of the process
+#   named iscsid,
+# - the NFS client for RWX volumes, which Longhorn's CSI plugin mounts in the host's namespaces,
+# - links for the other host tools it runs there.
+#
+# open-iscsi and nfs-utils are copies with only the programs. They leave out the shell and Python
+# scripts of the original packages and do not reference them.
 {
   config,
   lib,
@@ -10,7 +14,8 @@
   ...
 }:
 let
-  # iscsiadm's database below its root, /etc/iscsi, which the read-only /etc links to VAR.
+  # iscsiadm's database. It expects it in /etc/iscsi, which is read-only, so that path links here on
+  # VAR.
   db = "/var/lib/iscsi";
   dbDirs = [
     "ifaces"
@@ -19,8 +24,8 @@ let
     "send_targets"
     "static"
   ];
-  # The node's initiator name, made on its first boot from that boot's machine ID: every node
-  # boots the same image.
+  # The node's initiator name. Every node boots the same image, so the name is made on the first
+  # boot, from that boot's machine ID.
   initiatorName = "${db}/initiatorname.iscsi";
   iscsi = pkgs.chalkos.trimPackage {
     pname = "open-iscsi-chalkos";
@@ -30,9 +35,8 @@ let
       "iscsid"
     ];
     libs = [ "libopeniscsiusr.so*" ];
-    # iscsid links libsystemd for sd_notify and its socket alone: the library of systemd's
-    # libraries, which the image holds, in place of the whole of nixpkgs's systemd, which it does
-    # not.
+    # iscsid needs libsystemd only for sd_notify and its socket. Use the library from systemdLibs,
+    # which is in the image anyway; nixpkgs's full systemd is not.
     relink = [
       {
         from = pkgs.systemd;
@@ -41,9 +45,8 @@ let
     ];
     fix = "install -Dm644 ${pkgs.openiscsi}/etc/iscsi/iscsid.conf $out/etc/iscsi/iscsid.conf";
   };
-  # mount.nfs names start-statd, a shell script that starts rpc.statd for the locks of NFSv3,
-  # which the copy leaves out; Longhorn mounts its RWX volumes with NFSv4.1, which needs no
-  # statd.
+  # mount.nfs refers to start-statd, a shell script that starts rpc.statd for NFSv3 locks. The copy
+  # leaves it out, because Longhorn mounts RWX volumes with NFSv4.1, which needs no statd.
   nfs = pkgs.chalkos.trimPackage {
     pname = "nfs-utils-chalkos";
     from = pkgs.nfs-utils;
@@ -64,13 +67,14 @@ in
   };
 
   config = lib.mkIf config.chalkos.k8s.longhorn.enable {
-    # Longhorn's node check looks for dm_crypt as loaded; iSCSI's would load on the first login.
+    # Longhorn's node check expects dm_crypt to be loaded. iscsi_tcp would otherwise load on the
+    # first login.
     boot.kernelModules = [
       "iscsi_tcp"
       "dm_crypt"
     ];
 
-    # mount runs mount.nfs from the system path.
+    # mount finds mount.nfs on the system path.
     environment.systemPackages = [ nfs ];
 
     chalkos.k8s.hostTools = {
@@ -78,8 +82,8 @@ in
       fstrim = "${pkgs.util-linux}/bin/fstrim";
       cryptsetup = "${lib.getBin pkgs.cryptsetup}/bin/cryptsetup";
       dmsetup = "${lib.getBin pkgs.lvm2}/bin/dmsetup";
-      # The CSI plugin mounts RWX volumes with mount in the host's mount namespace, so that the
-      # mounts outlive the plugin.
+      # The CSI plugin mounts RWX volumes in the host's mount namespace, so that the mounts outlive
+      # the plugin.
       mount = "${pkgs.util-linux}/bin/mount";
     };
 
@@ -91,7 +95,7 @@ in
 
     systemd.tmpfiles.settings.k8s-iscsi = {
       ${db}.d.mode = "0700";
-      # Written once: %m is the machine ID of the boot that writes it.
+      # Written only once. %m is the machine ID of the boot that writes it.
       ${initiatorName}.f = {
         mode = "0600";
         argument = "InitiatorName=iqn.2026-11.dev.chalkos:%m";
@@ -101,8 +105,8 @@ in
       d.mode = "0700";
     });
 
-    # open-iscsi's units, with the copy's iscsid. Longhorn finds iscsid by its name among the
-    # host's processes, so it runs from boot; the socket starts it again should it stop.
+    # Longhorn finds iscsid by its process name, so the service runs from boot. The socket starts it
+    # again if it stops.
     systemd.sockets.iscsid = {
       description = "Open-iSCSI iscsid socket";
       wantedBy = [ "sockets.target" ];
@@ -117,10 +121,10 @@ in
       ];
       before = [ "remote-fs-pre.target" ];
       unitConfig.RequiresMountsFor = [ db ];
-      # No mount namespace of its own: Longhorn runs iscsiadm in iscsid's, which must be the
-      # host's, so the sandbox holds what needs none. iscsid locks its memory, raises its
-      # priority, keeps clear of the OOM killer, loads transport modules and drives iSCSI's
-      # netlink and its connections.
+      # Longhorn runs iscsiadm in iscsid's mount namespace, which must be the host's. The sandbox
+      # can therefore only use settings that need no mount namespace. The capabilities are for
+      # locking memory, raising the priority, avoiding the OOM killer, loading transport modules and
+      # handling iSCSI's netlink and connections.
       serviceConfig = {
         Type = "notify";
         NotifyAccess = "main";

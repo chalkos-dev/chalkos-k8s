@@ -1,6 +1,5 @@
-# Prepares a runner to build the flake: frees disk space, opens KVM and user namespaces to the
-# builds, installs Nix and wires up the binary cache. Each workflow that builds the flake runs it
-# after the checkout.
+# Installs Nix and connects it to the binary cache. It also frees disk space and gives builds access
+# to KVM and user namespaces. Run it after the checkout in every workflow that builds the flake.
 name: nix
 description: Install Nix with KVM and the binary cache
 
@@ -13,14 +12,15 @@ inputs:
 runs:
   using: composite
   steps:
-    # The image's tests build parts of a NixOS system, more than the runner's free disk holds.
+    # The image tests build parts of a NixOS system, which do not fit in the runner's free space.
     - name: Free disk space
       shell: bash
       run: |
         sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
         df -h /
-    # The Nix daemon's build users run the VM tests, and the namespace checks run bubblewrap,
-    # which Ubuntu's AppArmor keeps from unprivileged user namespaces.
+    # The VM tests run as the Nix daemon's build users and need KVM. The namespace checks run
+    # bubblewrap, which needs user namespaces. Ubuntu's AppArmor blocks those for unprivileged
+    # users.
     - name: Enable KVM and user namespaces
       shell: bash
       run: |
@@ -35,9 +35,9 @@ runs:
       with:
         extra_nix_config: |
           system-features = kvm nixos-test benchmark big-parallel
-    # The binary cache in the GitHub Actions cache: a job substitutes what main's runs and its
-    # pull request's earlier runs built and, unless it only reads, uploads what it builds when it
-    # ends. Paths cache.nixos.org signs stay out of it.
+    # The binary cache lives in the GitHub Actions cache. A job reads what main and earlier runs of
+    # its pull request built, and uploads its own builds at the end unless it is read-only. Paths
+    # signed by cache.nixos.org are not uploaded.
     - uses: Mic92/hestia@dfed9ced335d28978ba74e513939a10db1f71025 # v3.1.0
       with:
         version: v3.1.0

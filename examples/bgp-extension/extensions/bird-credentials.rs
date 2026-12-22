@@ -1,8 +1,11 @@
-// bird reads no password from a file, and its strings take no escapes: this writes each of the
-// unit's credentials as a constant of bird's config, named as the credential, which bird.conf's
-// password lines name. A name outside letters, digits, '.', '_' and '-', or a value with a quote
-// or a line break, fails the unit. The constants go to a new file that replaces the old one, so
-// bird never reads a file half written or emptied by a failed run.
+// Writes each of the unit's credentials as a constant of bird's config, for the password lines of
+// bird.conf. The constant has the credential's name. bird cannot read a password from a file.
+//
+// The unit fails if a name has characters other than letters, digits, '.', '_' and '-', or if a
+// value has a quote or a line break, which bird's strings cannot escape.
+//
+// The constants go to a new file that replaces the old one, so that bird never reads a file that a
+// failed run left incomplete.
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;

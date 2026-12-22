@@ -1,8 +1,10 @@
-# The k8s flavor's managed secrets: the cluster's four CAs, the service-account key and the
-# encryption key, which chalkctl generates per cluster, and the kubelet client certificate issued
-# for each worker. Control-plane nodes receive every material with its key and the node issuer,
-# with which they renew node certificates; workers receive the certificates of the Kubernetes and
-# kubelet serving CAs and their kubelet's certificate. node.nix grants them to k8s-prepare.
+# The k8s flavor's managed secrets. chalkctl generates the cluster's four CAs, the service-account
+# key and the encryption key once per cluster, and issues a kubelet client certificate for each
+# worker.
+#
+# Control planes receive every material with its key, and the node issuer for renewing node
+# certificates. Workers receive only the certificates of the Kubernetes CA and the kubelet serving
+# CA, and their kubelet's certificate. node.nix grants them to k8s-prepare.
 { chalkosLib, ... }:
 let
   inherit (chalkosLib) cel;
@@ -17,9 +19,9 @@ in
   config = {
     chalkos.secrets = {
       materials = {
-        # A rotation cross-signs the new Kubernetes CA with the old one, which the API server
-        # serves after its certificate from the switch to the finish: a client that trusts the
-        # old CA alone keeps verifying it until it is refreshed.
+        # A rotation cross-signs the new Kubernetes CA with the old one. From the switch to the
+        # finish the API server serves that certificate after its own, so clients that trust only
+        # the old CA keep working until they are refreshed.
         ca = ca "kubernetes" // {
           crossSign = true;
         };

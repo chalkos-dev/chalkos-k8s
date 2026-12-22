@@ -25,7 +25,7 @@ import (
 // haLab is the metadata.name of ha-lab.yaml.
 const haLab = "k8s-ha"
 
-// haVIP is the API server's virtual address in ha/k8s.yaml, which one control plane holds.
+// haVIP is the API server's virtual address in ha/k8s.yaml. One control plane holds it at a time.
 const haVIP = "192.168.100.10"
 
 // haNodes are the control planes of ha.yaml.
@@ -34,20 +34,24 @@ var haNodes = []string{"cp1", "cp2", "cp3"}
 // haCluster is the lab of TestKubernetesHA.
 type haCluster struct {
 	*labtest.Lab
-	// file is the lab's cluster files.
+	// file is the lab's cluster file.
 	file string
-	// apiPorts are the host's ports forwarded to each node's API server, and clients a
-	// cluster-admin client of each, once bring-up made them: a node's client fails while it
-	// reboots, so the test asks another's.
+	// apiPorts are the host's ports that are forwarded to each node's API server. clients has a
+	// cluster-admin client of each API server, set by bringUp. A node's client fails while the node
+	// reboots, so the test then uses another node's.
 	apiPorts map[string]int
 	clients  map[string]kubernetes.Interface
 }
 
-// TestKubernetesHA brings a cluster of three control planes behind a VIP up, rotates its
-// Kubernetes CAs and reboots each control plane in turn, the VIP's holder whenever one is left to
-// reboot, so the VIP moves. A pod on a node that stays up probes the API server's /readyz at the
-// VIP throughout each reboot, and the longest gap must stay within vipGap. It runs each night, not
-// with a pull request's e2e label: three VMs take long.
+// TestKubernetesHA proves that the API server stays reachable at its VIP while control planes
+// reboot. It brings up a cluster of three control planes behind a VIP, rotates its Kubernetes CAs
+// and reboots each control plane in turn. The VIP's holder reboots first as long as it has not
+// rebooted yet, so that the VIP moves.
+//
+// During each reboot a pod on a node that stays up probes the API server's /readyz at the VIP. The
+// longest gap must stay within vipGap.
+//
+// The test runs each night and not with a pull request's e2e label, because three VMs take long.
 func TestKubernetesHA(t *testing.T) {
 	c := startHA(t)
 	for _, phase := range []struct {
@@ -60,8 +64,7 @@ func TestKubernetesHA(t *testing.T) {
 	}
 }
 
-// startHA boots cp1, cp2 and cp3, control planes of 1536 MiB each, through chalklab, as
-// startCluster does.
+// startHA boots cp1, cp2 and cp3, control planes of 1536 MiB each, the way startCluster does.
 func startHA(t *testing.T) *haCluster {
 	t.Helper()
 	labtest.RequireEnv(t, "CHALKLAB_CHALKLAB", "CHALKLAB_CHALKCTL", "CHALKLAB_SECRETS", "CHALKLAB_FIXTURES", "CHALKOS_K8S_IMAGE_DIR", "CHALKLAB_K8S_IMAGES")
@@ -86,8 +89,8 @@ func startHA(t *testing.T) *haCluster {
 	return c
 }
 
-// bringUp brings the cluster up with chalkctl config apply: one control plane bootstraps and the
-// others join. All three are then Ready etcd voters, and one holds the VIP.
+// bringUp brings the cluster up with chalkctl config apply. One control plane bootstraps and the
+// others join. Afterwards all three are Ready etcd voters, and one holds the VIP.
 func (c *haCluster) bringUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Minute)
 	defer cancel()
@@ -107,8 +110,8 @@ func (c *haCluster) bringUp(t *testing.T) {
 	c.checkHealthy(t)
 }
 
-// makeClients makes a cluster-admin client of each node's API server at its forwarded port, from
-// the kubeconfig the operation kubeconfig writes, which names the VIP.
+// makeClients makes a cluster-admin client of each node's API server at its forwarded port. The
+// operation kubeconfig writes the kubeconfig, which contains the VIP.
 func (c *haCluster) makeClients(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubeconfig")
@@ -137,8 +140,8 @@ func (c *haCluster) makeClients(t *testing.T) {
 	}
 }
 
-// holders returns the nodes whose status says they hold the VIP; a node that does not answer
-// holds nothing.
+// holders returns the nodes whose status says that they hold the VIP. It skips nodes that do not
+// answer.
 func (c *haCluster) holders(t *testing.T) []string {
 	t.Helper()
 	var holders []string
@@ -151,7 +154,7 @@ func (c *haCluster) holders(t *testing.T) []string {
 	return holders
 }
 
-// holder waits for exactly one node to hold the VIP and returns it.
+// holder waits until exactly one node holds the VIP and returns it.
 func (c *haCluster) holder(t *testing.T) string {
 	t.Helper()
 	var holders []string
@@ -164,8 +167,8 @@ func (c *haCluster) holder(t *testing.T) string {
 	return holders[0]
 }
 
-// checkHealthy waits for each node's status to show a Ready etcd voter without a failed unit or
-// a peer reached from another source address, and for etcd to list the three members.
+// checkHealthy waits until etcd lists the three members and each node's status shows a Ready etcd
+// voter, no failed unit and no peer reached from another source address.
 func (c *haCluster) checkHealthy(t *testing.T) {
 	t.Helper()
 	for _, name := range haNodes {
@@ -192,10 +195,10 @@ func (c *haCluster) checkHealthy(t *testing.T) {
 	t.Logf("%s holds the VIP", c.holder(t))
 }
 
-// rollingReboot reboots each control plane with chalkctl node reboot, which needs no
-// --allow-disruption with three etcd voters: the VIP's holder first, then the new holder if it
-// is yet to reboot, then the rest. Another node takes the VIP over while its holder reboots, and
-// the holder keeps it when the old one is back.
+// rollingReboot reboots each control plane with chalkctl node reboot. With three etcd voters this
+// must not need --allow-disruption. The VIP's holder reboots first, then the new holder if it has
+// not rebooted yet, then the rest. While the holder reboots, another node takes over the VIP and
+// keeps it when the old holder is back.
 func (c *haCluster) rollingReboot(t *testing.T) {
 	ctx := t.Context()
 	var rebooted []string
@@ -210,7 +213,7 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 				}
 			}
 		}
-		// The probe and the test's client use a node that stays up, the holder if it does.
+		// The probe and the test's client use a node that stays up, preferably the holder.
 		other := holder
 		if other == target {
 			other = haNodes[(slices.Index(haNodes, target)+1)%len(haNodes)]
@@ -262,9 +265,9 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 	c.checkHealthy(t)
 }
 
-// probeScript prints the node's uptime, the time of day and ok or fail for each request to
-// /readyz at the VIP, about five a second. Anonymous requests may read the API server's health
-// endpoints.
+// probeScript requests /readyz at the VIP about five times a second. For each request it prints the
+// node's uptime, the time of day and ok or fail. The API server allows anonymous requests to its
+// health endpoints.
 var probeScript = `while true; do
   t="$(cut -d' ' -f1 /proc/uptime) $(date +%T)"
   if timeout 2 wget -q -T 1 --no-check-certificate -O /dev/null https://` + haVIP + `:6443/readyz 2>/dev/null; then
@@ -276,7 +279,7 @@ var probeScript = `while true; do
 done`
 
 // startProbe runs a pod on node that probes the API server's /readyz at the VIP while target
-// reboots, and waits for its first answer.
+// reboots. It waits for the first answer.
 func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, target string) string {
 	t.Helper()
 	ctx := t.Context()
@@ -305,14 +308,14 @@ func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, targ
 	return name
 }
 
-// vipGap is the longest /readyz at the VIP may fail while a control plane reboots. vip-release
-// hands the VIPs over before the reboot, which keeps the gap within a second or two; without it the
-// VIPs move only once the holder's shutdown stopped its API server and the lease expired, about
-// ten seconds or more.
+// vipGap is how long /readyz at the VIP may fail while a control plane reboots. vip-release hands
+// over the VIPs before the reboot, which keeps the gap within a second or two. Without it the VIPs
+// move only after the holder's shutdown has stopped its API server and the lease has expired, which
+// takes about ten seconds or more.
 const vipGap = 5 * time.Second
 
-// stopProbe reads the probe's log, logs the longest time /readyz at the VIP did not answer while
-// target rebooted, and deletes the probe. The VIP must answer again, and within vipGap.
+// stopProbe deletes the probe and logs the longest time /readyz at the VIP did not answer while
+// target rebooted. The VIP must answer again, within vipGap.
 func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, target string) {
 	t.Helper()
 	ctx := t.Context()
@@ -333,8 +336,8 @@ func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, targe
 	}
 }
 
-// longestGap returns the longest time between an ok line of the probe's log and the next ok line
-// after failures, and how many requests failed. The log ends with an ok line.
+// longestGap returns the longest time from an ok line of the probe's log to the next ok line after
+// failures, and the number of failed requests. The log must end with an ok line.
 func longestGap(logs []byte) (gap time.Duration, fails int, err error) {
 	lastOK, inGap := -1.0, false
 	var last string

@@ -11,7 +11,7 @@ import (
 )
 
 // TestRenewKubeletServing checks that the kubelet's serving certificates are removed and the
-// kubelet restarted, on workers too.
+// kubelet is restarted, on workers too.
 func TestRenewKubeletServing(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindWorker, true)
 	restarted := 0
@@ -35,7 +35,7 @@ func TestRenewKubeletServing(t *testing.T) {
 	if restarted != 1 {
 		t.Errorf("the kubelet restarted %d times, want once", restarted)
 	}
-	// A worker runs none of the control plane's steps.
+	// A worker refuses the steps that are only for control planes.
 	if _, err := agentOf(s).Encrypted(t.Context()); !refused(err, ReasonNotControlPlane) {
 		t.Errorf("a worker counted encrypted objects: %v", err)
 	}

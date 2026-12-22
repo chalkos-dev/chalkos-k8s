@@ -7,7 +7,7 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 )
 
-// voters are healthy voters of the names, cp1 leading.
+// voters returns healthy voters with the given names. cp1 is the leader.
 func voters(names ...string) []Member {
 	var out []Member
 	for i, n := range names {
@@ -16,8 +16,8 @@ func voters(names ...string) []Member {
 	return out
 }
 
-// etcd keeps its quorum while a voter reboots when its other voters are healthy and enough; with
-// fewer than three voters the gate passes, as the descriptor's disruption gate decides then.
+// TestQuorum proves that a voter may reboot only if enough other voters are healthy. With fewer
+// than three voters the gate passes, because the descriptor's disruption gate decides then.
 func TestQuorum(t *testing.T) {
 	down := func(m []Member, names ...string) []Member {
 		for i := range m {
@@ -66,8 +66,8 @@ func TestQuorum(t *testing.T) {
 			}
 		})
 	}
-	// While the restart reservation cannot be read, a member restarting for a renewal of its
-	// certificates may count as healthy, so the gate waits.
+	// The restart reservation cannot be read. A member that restarts for a certificate renewal may
+	// then still count as healthy, so the gate waits.
 	resp := answer(t, Quorum(voters("cp1", "cp2", "cp3"), "etcdserver: request timed out", QuorumArgs{"cp1", true}))
 	if resp.Result != hookv1.RunResponse_RESULT_RETRY || resp.GetRetryAfter().AsDuration() != 5*time.Second || resp.Message != "cannot read etcd's restart reservation: etcdserver: request timed out" {
 		t.Errorf("Quorum with an unreadable reservation = %s after %v %q", resp.Result, resp.GetRetryAfter().AsDuration(), resp.Message)

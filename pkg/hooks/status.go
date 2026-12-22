@@ -14,12 +14,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/hook/display"
 )
 
-// statusTimeout is the status hook's budget: the agent's report, with its one request to etcd.
+// statusTimeout is the timeout of the status hook. It covers the agent's report with its one
+// request to etcd.
 const statusTimeout = agent.DefaultEtcdTimeout + 15*time.Second
 
-// status answers the node's section of chalkctl status and its tab on the console: its part in
-// its cluster, the versions it runs, its VIP, its part in etcd, its pods that do not run and its
-// BGP sessions. An agent that does not answer within the hook's budget is a problem block.
+// status returns the node's section of chalkctl status and its tab on the console: its part in the
+// cluster, its versions, its VIP, its etcd member, pods that do not run and BGP sessions. If the
+// agent does not answer in time, it returns a problem block.
 func (h *Hooks) status(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[display.Status] {
 	var st display.Status
 	var s agent.StatusAnswer
@@ -34,10 +35,14 @@ func (h *Hooks) status(ctx context.Context, _ hook.Call, _ hook.None) hook.Resul
 	return hook.OK(st, "")
 }
 
-// StatusBlocks are the display blocks of the node's status. Each problem is a block of its own,
-// whose line names it in the summary of chalkctl status: a failed preparation or missing etcd
-// data, a Node that is not Ready, a control plane behind its config, an etcd member that does not
-// answer, other members reached from an address etcd refuses, and pods that do not run.
+// StatusBlocks returns the display blocks of the node's status. Each problem gets its own block,
+// whose line appears in the summary of chalkctl status. Problems are:
+//   - a failed preparation or missing etcd data,
+//   - a Node that is not Ready,
+//   - a control plane that does not run what its config names,
+//   - an etcd member that does not answer,
+//   - other members reached from an address etcd refuses,
+//   - pods that do not run.
 func StatusBlocks(s agent.StatusAnswer) display.Status {
 	if s.Phase == agent.PhaseNoCluster {
 		return display.Status{Blocks: []display.Block{{Line: "kubernetes: " + s.State}}}
@@ -75,7 +80,7 @@ func StatusBlocks(s agent.StatusAnswer) display.Status {
 		blocks = append(blocks, display.Block{Line: "retired names: unknown: " + s.RetiredError, Problem: true})
 	case s.Retired != nil && len(s.Retired.Names) > 0:
 		line := "retired names: " + strings.Join(s.Retired.Names, ", ")
-		// Retired names are never dropped, so a list past four fifths of its room is a problem.
+		// Retired names are never dropped, so warn when the list is more than four fifths full.
 		full := s.Retired.Length*5 > s.Retired.Capacity*4
 		if full {
 			line += fmt.Sprintf("; the list is %d%% full", s.Retired.Length*100/s.Retired.Capacity)
@@ -106,7 +111,7 @@ func StatusBlocks(s agent.StatusAnswer) display.Status {
 	return display.Status{Blocks: blocks}
 }
 
-// etcdLine says what the node's member is in etcd and the cluster's ID.
+// etcdLine describes the node's etcd member and gives the cluster's ID.
 func etcdLine(e agent.EtcdFact) string {
 	what := "voter"
 	switch {
@@ -121,7 +126,7 @@ func etcdLine(e agent.EtcdFact) string {
 	return what + ", cluster " + e.ClusterID
 }
 
-// readyWhy is the reason and the message of the Node's Ready condition, joined by a colon when
+// readyWhy returns the reason and the message of the Node's Ready condition, joined by a colon if
 // both are set.
 func readyWhy(s agent.Status) string {
 	if s.NodeReadyReason != "" && s.NodeReadyMessage != "" {

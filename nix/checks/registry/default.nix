@@ -1,10 +1,14 @@
-# The VM check registry: chalkos-k8s-registry serves the cluster registry on 127.0.0.1:5000 with a
-# node certificate and trust that test/registrycheck/certs writes, as chalkd grants and keeps them.
-# skopeo pushes the pause image with an admin's client certificate, as the docs tell an operator
-# to, and pulls it with a reader's; a reader's push and a pull without a certificate are refused,
-# and the registry's socket lists the repository, as the diagnostic k8s-registry does. A node
-# certificate of a second cluster's CA, one of the registry's reader CAs, pulls and cannot push.
-# One VM of 1 GiB.
+# The VM check registry. chalkos-k8s-registry serves the cluster registry on 127.0.0.1:5000.
+# test/registrycheck/certs writes the node certificate and trust that chalkd would provide. The
+# check proves that:
+#
+# - an admin's client certificate can push the pause image with skopeo, as in the docs,
+# - a reader's certificate can pull but not push,
+# - a pull without a certificate is refused,
+# - the registry's socket lists the repository, as the diagnostic k8s-registry does,
+# - a node certificate of a second cluster, whose CA is a reader CA, can pull but not push.
+#
+# It uses one VM of 1 GiB.
 {
   pkgs,
   lib,
@@ -39,7 +43,7 @@ pkgs.testers.runNixOSTest {
       group = "k8s-registry";
     };
     users.groups.k8s-registry = { };
-    # The registry as registry.nix runs it, with the check's credentials and trust in place of
+    # The registry as in registry.nix, but with the check's credentials and trust instead of
     # chalkd's.
     systemd.services.k8s-registry = {
       wantedBy = [ "multi-user.target" ];

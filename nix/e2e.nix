@@ -1,7 +1,6 @@
-# The end-to-end checks, which boot the k8s image in chalklab VMs with chalkos.lib.e2eCheck: a
-# check per test, built from test/e2e with chalkos-k8s's source and vendored modules. They need KVM,
-# so they are no flake checks: CI builds them as the labels of a pull request name them, and
-# nix build .#e2e.cluster runs one by hand.
+# The end-to-end checks, which boot the k8s image in chalklab VMs. There is one check per test of
+# test/e2e. They need KVM, so they are not part of nix flake check. CI selects them by a pull
+# request's labels, and nix build .#e2e.cluster runs one by hand.
 {
   pkgs,
   chalkos,
@@ -21,26 +20,25 @@ let
         CHALKOS_K8S_IMAGE_DIR = image;
       }
       // extraImages;
-      # The container images the test's registry serves, each an OCI layout by its reference.
+      # The container images the test's registry serves: a map from reference to OCI layout.
       vars.CHALKLAB_K8S_IMAGES = "${kubernetesImages}/images.json";
-      # The secrets file of the cluster net, which holds TestKubernetesBGP's router.
+      # The secrets file of the cluster net, to which TestKubernetesBGP's router belongs.
       vars.CHALKLAB_NET_SECRETS = "${../test/fixtures/secrets/net.json}";
       secrets = ../test/fixtures/secrets/lab.json;
       fixtures = ../test/fixtures/lab;
     };
 in
 {
-  # A control plane and a worker: bring-up from nothing, pods across the two nodes, the status,
-  # renewals, a rotation, the worker's removal and its name's revocation.
+  # A control plane and a worker: bring-up from nothing, pods on both nodes, the status, renewals, a
+  # rotation, and the removal of the worker with the revocation of its name.
   cluster = e2e "cluster" "^TestKubernetesCluster$" { };
-  # The same two nodes: bring-up, then a reboot of the worker and of the control plane.
+  # A control plane and a worker: bring-up, then a reboot of the worker and of the control plane.
   reboot = e2e "reboot" "^TestKubernetesReboot$" { };
-  # A k8s node and a chalkos-router router: BGP and BFD between them, without a Kubernetes
-  # cluster.
+  # BGP and BFD between a k8s node and a chalkos-router router, without a Kubernetes cluster.
   bgp = e2e "bgp" "^TestKubernetesBGP$" { CHALKOS_K8S_ROUTER_IMAGE_DIR = routerImage; };
-  # Three control planes behind a VIP: bring-up, a rotation of the Kubernetes CAs, then a reboot
-  # of each, the VIP's holder first.
-  # nightlyOnly keeps it out of a pull request's e2e label; e2e:ha still names it.
+  # Three control planes behind a VIP: bring-up, a rotation of the Kubernetes CAs, then a reboot of
+  # each, starting with the VIP's holder. nightlyOnly means the label e2e does not run it on a pull
+  # request; the label e2e:ha does.
   ha = e2e "ha" "^TestKubernetesHA$" { } // {
     nightlyOnly = true;
   };

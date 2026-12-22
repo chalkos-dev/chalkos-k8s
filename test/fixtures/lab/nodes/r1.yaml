@@ -1,5 +1,5 @@
-# r1's system disk and links, and its BGP: an unnumbered session with k1 on the fabric, enp0s3,
-# under BFD, which sends k1 a default route and takes its routes.
+# r1's system disk, links and BGP: an unnumbered session with BFD to k1 on the fabric, enp0s3. r1
+# sends k1 a default route and accepts k1's routes.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

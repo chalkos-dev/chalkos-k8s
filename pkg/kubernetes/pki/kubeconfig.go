@@ -9,29 +9,30 @@ import (
 )
 
 // Kubeconfig is a kubeconfig file with one cluster, one user and one context. Credentials are
-// embedded, or named by path when the File fields are set.
+// embedded, or referenced by path if the File fields are set.
 type Kubeconfig struct {
-	// Name names the cluster, the user and the context.
+	// Name is the name of the cluster, the user and the context.
 	Name   string
 	Server string
-	// ServerName is the name the server's certificate is verified for, when the server is
+	// ServerName is the name for which the server's certificate is verified, if the server is
 	// reached at another address.
 	ServerName string
-	// CA is the PEM certificate of the cluster's CA; CAFile names a file holding it instead.
+	// CA is the PEM certificate of the cluster's CA. CAFile is the path of a file with it instead.
 	CA     []byte
 	CAFile string
-	// Client is the user's PEM certificate and key; ClientFile names a file holding both.
+	// Client is the user's PEM certificate and key. ClientFile is the path of a file with both
+	// instead.
 	Client     pki.CertKey
 	ClientFile string
-	// TokenFile names a file holding the user's bearer token, which a pod's service account
-	// authenticates with, in place of a client certificate.
+	// TokenFile is the path of a file with the user's bearer token, used in place of a client
+	// certificate. A pod's service account authenticates this way.
 	TokenFile string
 	// Namespace is the context's default namespace.
 	Namespace string
 }
 
-// A kubeconfig file as Encode writes it and kubeconfigCertificate reads it, its fields in key
-// order.
+// A kubeconfig file, with its fields in key order. Encode writes it and kubeconfigCertificate reads
+// it.
 type (
 	kubeconfigFile struct {
 		APIVersion     string         `json:"apiVersion"`
@@ -116,8 +117,8 @@ func (k Kubeconfig) Encode() ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-// IssueAdmin issues a client certificate in the group bound to cluster-admin by the built-in
-// manifests. RBAC can revoke the binding, which it cannot for system:masters.
+// IssueAdmin issues a client certificate in the group that the built-in manifests bind to
+// cluster-admin. This binding can be revoked in RBAC, unlike the rights of system:masters.
 func IssueAdmin(ca pki.CertKey, name string, ttl time.Duration, now time.Time) (pki.CertKey, error) {
 	if ttl <= 0 {
 		return pki.CertKey{}, errors.New("the validity must be positive")

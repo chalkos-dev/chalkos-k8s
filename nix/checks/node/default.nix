@@ -1,12 +1,17 @@
-# The VM check node: a control plane comes up from what chalkos-k8s prepares and its kubelet
-# registers with it. The image's own renderer renders config.yaml, as the image's tests render an
-# example, into the output k8s-cluster; test/nodecheck/materials cuts the materials of a new
-# cluster's control plane as chalkd grants them to k8s-prepare. In one VM of 2 GiB, chalkos-k8s
-# prepare writes the kubelet's files, the control plane's certificates and, the node being marked
-# bootstrapped, the static pods of etcd, the API server, the controller manager and the scheduler;
-# containerd runs them from images imported from nix/testing, without network access, and the
-# kubelet registers the Node r1 with the API server, as kubectl, with the kubelet's own credentials,
-# shows.
+# The VM check node: a control plane comes up from what chalkos-k8s prepares, and its kubelet
+# registers with it.
+#
+# - The image's own renderer renders config.yaml into the output k8s-cluster.
+# - test/nodecheck/materials creates the materials of a new cluster's control plane, in the form
+#   chalkd grants them to k8s-prepare.
+# - chalkos-k8s prepare writes the kubelet's files and the control plane's certificates. The node is
+#   marked bootstrapped, so it also writes the static pods of etcd, the API server, the controller
+#   manager and the scheduler.
+# - containerd runs the pods from images imported from nix/testing, without network access.
+# - The kubelet registers the Node r1. The check reads it with kubectl and the kubelet's
+#   credentials.
+#
+# It uses one VM of 2 GiB.
 {
   pkgs,
   lib,
@@ -15,7 +20,7 @@
   images,
 }:
 let
-  # The image with a test of config.yaml, whose output k8s-cluster the check runs from.
+  # The image with an extra test of config.yaml. The check uses that test's output k8s-cluster.
   tested = nixos.extendModules {
     modules = [
       {
@@ -38,8 +43,8 @@ let
       }
     }/bin/materials r1 $out
   '';
-  # The images the control plane's static pods and the pod sandbox run, by their pinned
-  # references, as config.yaml names them.
+  # The images of the control plane's static pods and the pod sandbox, by the pinned references that
+  # config.yaml uses.
   pinned = lib.filterAttrs (
     ref: _:
     lib.any (name: lib.hasPrefix name ref) [
@@ -50,13 +55,13 @@ let
       "registry.k8s.io/pause:"
     ]
   ) images.layouts;
-  # Each as an OCI archive whose index names its manifest by the tag and by the digest, as
-  # containerd's ctr import takes the names of an archive.
+  # Packs each image as an OCI archive. Its index names the manifest by tag and by digest, because
+  # containerd's ctr import takes the image names from there.
   archive =
     ref: layout:
     let
       named = lib.head (lib.splitString "@" ref);
-      # The repository: the name without its tag; no registry of these names a port.
+      # The name without its tag. None of these registries has a port.
       repo = lib.head (lib.splitString ":" named);
       digest = lib.last (lib.splitString "@" ref);
     in
@@ -86,8 +91,8 @@ pkgs.testers.runNixOSTest {
     boot.kernel.sysctl = {
       "net.ipv4.ip_forward" = 1;
       "net.bridge.bridge-nf-call-iptables" = 1;
-      # The values the kubelet's protectKernelDefaults checks, which node.nix and chalkos's
-      # appliance set on the image.
+      # The kubelet's protectKernelDefaults checks these values. On the image, node.nix and
+      # chalkos's appliance set them.
       "vm.overcommit_memory" = 1;
       "vm.panic_on_oom" = 0;
       "kernel.panic" = 10;
@@ -96,7 +101,7 @@ pkgs.testers.runNixOSTest {
       "kernel.keys.root_maxbytes" = 25000000;
     };
     networking.firewall.enable = false;
-    # The kubelet's config names resolved's resolv.conf, as chalkos's nodes run resolved.
+    # The kubelet's config uses resolved's resolv.conf, because chalkos's nodes run resolved.
     services.resolved.enable = true;
     environment.systemPackages = [
       pkgs.kubectl
@@ -105,21 +110,21 @@ pkgs.testers.runNixOSTest {
     environment.etc."chalkos/flavor-facts.json".source = facts;
     virtualisation.containerd = {
       enable = true;
-      # Its settings as containerd.nix gives the image's, without the CNI the static pods need not.
+      # The settings of containerd.nix without the CNI, which static pods do not need.
       settings = lib.mkForce {
         version = 4;
         plugins."io.containerd.cri.v1.images".pinned_images.sandbox = pause;
         plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runc.options.SystemdCgroup = true;
       };
     };
-    # The output k8s-cluster where chalkd keeps it, as the image's units read it.
+    # Put the output k8s-cluster where chalkd keeps it on a node.
     systemd.tmpfiles.rules = [
       "d /run/chalkos/outputs 0755 root root -"
       "L+ /run/chalkos/outputs/k8s-cluster - - - - ${cluster}"
       "d ${run} 0755 root root -"
       "d /var/lib/k8s 0755 root root -"
     ];
-    # The kubelet as node.nix runs it, started by the test once the node is prepared.
+    # The kubelet as in node.nix. The test starts it once the node is prepared.
     systemd.services.kubelet = {
       description = "Kubernetes kubelet";
       after = [ "containerd.service" ];
@@ -146,8 +151,8 @@ pkgs.testers.runNixOSTest {
     ${lib.concatMapStrings (a: ''
       machine.succeed("ctr -n k8s.io images import ${a}")
     '') archives}
-    # A bootstrapped control plane, so the preparation writes its static pods; k8s-agent's
-    # bootstrap marks it so.
+    # Mark the control plane as bootstrapped, as k8s-agent's bootstrap does, so that prepare writes
+    # the static pods.
     machine.succeed("touch /var/lib/k8s/bootstrapped")
     machine.succeed("CREDENTIALS_DIRECTORY=${materials} ${lib.getExe chalkos-k8s} prepare >&2")
     machine.succeed("test -f ${run}/manifests/kube-apiserver.json")

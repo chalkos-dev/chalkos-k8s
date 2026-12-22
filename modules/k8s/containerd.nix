@@ -1,4 +1,4 @@
-# containerd on k8s images: the binaries, the CNI plugins the image names and the CRI settings.
+# containerd on k8s images: its binaries, the CNI plugins and the CRI settings.
 {
   chalkos-k8s,
   chalkosLib,
@@ -9,19 +9,19 @@
 }:
 let
   flannel = config.chalkos.k8s.cni.provider == "flannel";
-  # containerd's settings from the node's config, which its own config imports.
+  # containerd's config imports the settings that depend on the node's config from here.
   importDir = "/run/containerd/conf.d";
   clusterSettings = "${importDir}/k8s.toml";
-  # Where CNI DaemonSets such as Cilium's or Calico's copy their plugins by hostPath. containerd
-  # searches it before the store's plugins, so a DaemonSet's plugin of the same name wins.
+  # CNI DaemonSets such as Cilium's or Calico's copy their plugins here by hostPath. containerd
+  # searches it before the store's plugins, so a DaemonSet's plugin wins over one of the same name.
   daemonSetPlugins = "/opt/cni/bin";
-  # The pod network's configuration. /etc is read-only, so it lives on VAR; /etc/cni/net.d, where
-  # DaemonSets write it by default, links to it.
+  # The pod network's configuration. DaemonSets write it to /etc/cni/net.d by default, but /etc is
+  # read-only, so that path links to this directory on VAR.
   confDir = "/var/lib/cni/net.d";
 
-  # NixOS puts iptables on containerd's path, for the CNI plugins. A copy without iptables-apply
-  # and ip6tables-apply, bash scripts; its tools are links to xtables-nft-multi within the copy,
-  # so it references nothing of the original.
+  # The iptables the CNI plugins use from containerd's path. The copy leaves out iptables-apply and
+  # ip6tables-apply, which are bash scripts. The other tools link to xtables-nft-multi within the
+  # copy, so it does not reference the original package.
   iptables = pkgs.chalkos.trimPackage {
     from = pkgs.iptables;
     drop = [
@@ -30,11 +30,11 @@ let
     ];
   };
 
-  # The reference plugins the image names (chalkos.k8s.cni.plugins), and with flannel its own
-  # plugin. Copies, so the store holds these alone. The pod sandbox's image of the Cluster documents
-  # of c, config or oldConfig.
+  # The pod sandbox image of the Cluster documents in c, which is config or oldConfig.
   sandboxImage =
     c: "${chalkosLib.cel.specs c "k8s.chalkos.dev/v1alpha1" "Cluster"}.map(s, s.images.pause)";
+  # The plugins of chalkos.k8s.cni.plugins and, with flannel, its own plugin. They are copied so
+  # that the store contains only these.
   cniPlugins = pkgs.chalkos.trimPackage {
     from = pkgs.cni-plugins;
     pname = "cni-plugins-chalkos";
@@ -91,8 +91,8 @@ in
       }
     ];
 
-    # containerd and its runc shim alone: ctr and containerd-stress are half of the package. A copy,
-    # so the store holds these two alone.
+    # Copy only containerd and its runc shim into the store. ctr and containerd-stress make up half
+    # of the package.
     nixpkgs.overlays = [
       (final: prev: {
         containerd = final.chalkos.trimPackage {
@@ -107,17 +107,17 @@ in
 
     system.build.chalkosCNIPlugins = cniPlugins;
 
-    # containerd runs the CNI plugins, and portmap programs nftables with nft. NixOS's path, with
-    # the copy of iptables in place of its own.
+    # NixOS's path with our copy of iptables. containerd runs the CNI plugins, and portmap programs
+    # nftables with nft.
     systemd.services.containerd.path = lib.mkForce [
       pkgs.containerd
       pkgs.runc
       iptables
       pkgs.nftables
     ];
-    # containerd's bounding set, which its shims, runc and every container inherit, leaves out
-    # loading modules and administering the LSMs, IPE's module policy among them. One assignment:
-    # a second line of CapabilityBoundingSet= would add its capabilities back.
+    # containerd's shims, runc and every container inherit this bounding set. It leaves out loading
+    # modules and administering LSMs, including IPE's module policy. Keep it a single assignment: a
+    # second CapabilityBoundingSet= line would add its capabilities back.
     systemd.services.containerd.serviceConfig.CapabilityBoundingSet =
       "~CAP_SYS_MODULE"
       + lib.optionalString (!config.chalkos.k8s.containerd.allowMacAdmin) " CAP_MAC_ADMIN";
@@ -128,13 +128,12 @@ in
       enable = true;
       settings = lib.mkForce {
         version = 4;
-        # The settings of the Cluster document, which k8s-containerd-config writes. The pattern
-        # matches no file until the unit has written one, and containerd then starts with its own
-        # settings.
+        # The settings from the Cluster document, written by k8s-containerd-config. Until that file
+        # exists the pattern matches nothing, and containerd starts with its own settings.
         imports = [ "${importDir}/*.toml" ];
         plugins."io.containerd.cri.v1.images" = {
-          # The hosts.toml files of the Mirror and Registry documents, which containerd reads on
-          # every pull.
+          # The hosts.toml files made from the Mirror and Registry documents. containerd reads them
+          # on every pull.
           registry.config_path = "/run/containerd/certs.d";
         };
         plugins."io.containerd.cri.v1.runtime" = {
@@ -152,8 +151,8 @@ in
             runtime_type = r.runtimeType;
             inherit (r) options;
           }) config.chalkos.k8s.containerd.runtimes;
-          # CDI specifications, which containerd 2.4 always reads: the image's in /etc/cdi, and
-          # those units write at boot, such as NVIDIA's, in /var/run/cdi.
+          # containerd 2.4 always reads CDI specifications: those of the image in /etc/cdi, and
+          # those that units write at boot, such as NVIDIA's, in /var/run/cdi.
           cdi_spec_dirs = [
             "/etc/cdi"
             "/var/run/cdi"
@@ -162,15 +161,15 @@ in
       };
     };
 
-    # The pod sandbox's image, from the Cluster document. containerd also starts without the file,
-    # with its own sandbox image, so containerd does not depend on this unit.
+    # Writes the pod sandbox image from the Cluster document. containerd does not depend on this
+    # unit, because without the file it starts with its own sandbox image.
     systemd.services.k8s-containerd-config = {
       description = "Write containerd's settings from the Cluster document";
       chalkos.kinds = [ "Cluster" ];
       wantedBy = [ "containerd.service" ];
       before = [ "containerd.service" ];
       after = [ "chalkos-config.service" ];
-      # It reads the Cluster document and writes below /run/containerd alone, which needs no
+      # It only reads the Cluster document and writes below /run/containerd, so it needs no
       # capability.
       serviceConfig = chalkosLib.sandbox.hardened // {
         ReadWritePaths = [ "/run/containerd" ];
@@ -180,15 +179,15 @@ in
       };
     };
 
-    # Containers run from the snapshots below containerd's root, which VAR's noexec would stop, so
-    # the root is an exec path, mounted before containerd starts. Set-user-ID files take effect:
-    # images carry them, such as ping and sudo, and a pod's securityContext is where to restrict
-    # them. Device files stay inert.
+    # Containers run from snapshots below containerd's root, but VAR is mounted noexec, so make the
+    # root an exec path. It must be mounted before containerd starts. Set-user-ID files work,
+    # because images contain them, such as ping and sudo; restrict them in a pod's securityContext.
+    # Device files do not work.
     chalkos.storage.execPaths."/var/lib/containerd".suid = true;
     systemd.services.containerd.unitConfig.RequiresMountsFor = [ "/var/lib/containerd" ];
 
-    # The plugins DaemonSets install, on a tmpfs of its own that allows running them. It is empty
-    # at each boot until the DaemonSets copy their plugins again.
+    # A separate tmpfs that allows executing the plugins DaemonSets install. It is empty after each
+    # boot until the DaemonSets copy their plugins again.
     fileSystems.${daemonSetPlugins} = {
       device = "tmpfs";
       fsType = "tmpfs";
@@ -201,16 +200,16 @@ in
 
     environment.etc."cni/net.d".source = confDir;
 
-    # The CNI config's directory, and containerd's runtime directory, which systemd makes too when
-    # containerd starts: k8s-containerd-config and k8s-registry-mirrors write to it before,
-    # in sandboxes that write to existing directories alone.
+    # systemd also creates /run/containerd when containerd starts, but k8s-containerd-config and
+    # k8s-registry-mirrors write to it before that. Their sandboxes can only write to directories
+    # that exist.
     systemd.tmpfiles.rules = [
       "d ${confDir} 0755 root root -"
       "d /run/containerd 0755 root root -"
     ];
 
-    # containerd reads the pod sandbox's image when it starts. A restart leaves the running
-    # containers alone; pods started after it get the new sandbox image.
+    # containerd reads the pod sandbox image only when it starts. A restart does not touch running
+    # containers; pods started later get the new sandbox image.
     chalkos.effects.containerd-config = {
       when = "${sandboxImage "config"} != ${sandboxImage "oldConfig"}";
       restart = [

@@ -1,18 +1,16 @@
-# Opens a pull request that moves an upstream of chalkos-k8s, chalkos or chalkos-router, to a new
-# release, minutes after the release. The release workflows of chalkos and chalkos-router send the
-# repository dispatch upstream-release, with the dependency and the release's tag as its payload,
-# once release-please has created the release. bump-upstream.sh moves the dependency's go.mod
-# requirement and its flake input together, locks the input, and sets the vendor hash; a
-# chalkos-router release that requires a newer chalkos moves chalkos's input with it. The workflow
-# commits the change as deps: update <dependency> to <tag>, which release-please releases as a
-# patch, on the branch deps/<dependency>-<tag>, through GitHub's API, which signs the commit as
-# the release GitHub App's bot. It then opens the pull request, labelled dependencies, and closes
-# the open pull requests of the dependency's older releases, which the new one replaces. A
-# maintainer merges it. The App's token makes the commit and opens the pull request, so that ci
-# runs on it. Renovate leaves these dependencies alone.
+# Opens a pull request that moves chalkos-k8s to a new chalkos or chalkos-router release. The
+# release workflows of those repositories trigger it with the repository dispatch upstream-release.
 #
-# Started by hand, the workflow moves the dependency to tag, or to its newest release when tag is
-# empty: a release whose dispatch was lost, or a pull request to make again.
+# bump-upstream.sh updates go.mod, the flake inputs and the vendor hash. If a chalkos-router release
+# requires a newer chalkos, chalkos moves too. The commit has the type deps, so merging it makes a
+# patch release.
+#
+# The commit and the pull request are made with the release GitHub App's token, because pull
+# requests made with the workflow's own token do not start CI. Open pull requests for older releases
+# of the same dependency are closed. Renovate is configured to skip both dependencies.
+#
+# Start it by hand if a dispatch was lost or the pull request has to be made again. Without a tag it
+# takes the newest release.
 name: bump-upstream
 
 on:
@@ -36,12 +34,13 @@ jobs:
     if: github.repository == 'chalkos-dev/chalkos-k8s'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    # A dependency's releases queue; the newest one's pull request closes the older ones'.
+    # Runs for the same dependency queue up, so the newest release's pull request closes the older
+    # ones.
     concurrency:
       group: bump-upstream-${{ github.event.client_payload.dependency || inputs.dependency }}
       cancel-in-progress: false
     permissions:
-      # Hestia checks which cached packs GitHub has evicted. The App's token does the rest.
+      # Hestia checks which cached packs GitHub has evicted. Everything else uses the App's token.
       actions: read
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
@@ -51,7 +50,7 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
-      # The dispatch's payload is checked before it names a branch or a module.
+      # The payload ends up in a branch name and a module path, so check it first.
       - name: Check the dependency and the tag
         id: target
         env:
@@ -100,7 +99,7 @@ jobs:
             echo "changed=false" >>"$GITHUB_OUTPUT"
             exit 0
           fi
-          # The description's backticks stay as they are.
+          # The backticks are Markdown, not command substitutions.
           # shellcheck disable=SC2016
           {
             echo "Moves $DEPENDENCY to [$TAG](https://github.com/chalkos-dev/$DEPENDENCY/releases/tag/$TAG): its go.mod requirement and its flake input together, with \`.github/scripts/bump-upstream.sh\`."
@@ -127,8 +126,8 @@ jobs:
           git config user.email "$id+${SLUG}[bot]@users.noreply.github.com"
           git add -A
           git commit -s -m "$title"
-          # push-signed.sh commits the change on a branch of the run that starts at main's commit,
-          # and the branch then takes that commit, so a run again replaces what the branch held.
+          # Commit on a temporary branch first, then move the real branch to that commit. A rerun
+          # then replaces the branch's old content.
           run="$branch-$GITHUB_RUN_ID"
           gh api -X POST "repos/$GH_REPO/git/refs" -f ref="refs/heads/$run" -f sha="$GITHUB_SHA" --silent
           trap 'gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$run" --silent' EXIT

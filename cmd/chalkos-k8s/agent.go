@@ -11,9 +11,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// runAgent runs chalkos-k8s agent, or chalkos-k8s vip with vip, until SIGTERM or SIGINT; SIGHUP
-// reloads the agent's control-plane loop, as ExecReload= asks. It tells systemd it is ready once
-// its loops started.
+// runAgent runs the command agent, or the command vip if vip is set, until SIGTERM or SIGINT.
+// SIGHUP, which the unit's ExecReload= sends, reloads the agent's control-plane loop. systemd is
+// notified once the loops have started.
 func runAgent(vip bool) error {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
@@ -47,8 +47,8 @@ func runAgent(vip bool) error {
 	return a.Run(ctx, reload, ready)
 }
 
-// notify sends state to systemd's notification socket, as sd_notify does; outside a notify
-// service it does nothing.
+// notify sends state to systemd's notification socket, like sd_notify. Outside a notify service it
+// does nothing.
 func notify(state string) {
 	addr := os.Getenv("NOTIFY_SOCKET")
 	if addr == "" {

@@ -8,11 +8,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/golden"
 )
 
-// TestRenderGolden renders the addons of clusters that differ in their families and their pod
-// network, each from its testdata/<setup>/cluster.json: dual stack with flannel, an MTU and ranges
-// other than the defaults, IPv4 alone, IPv6 alone, and IPv6 primary without flannel and with
-// another cluster domain. Review the order of the objects, flanneld's --public-ip arguments and
-// the kube-dns family in a diff.
+// TestRenderGolden renders the add-ons of each testdata/<setup>/cluster.json. The clusters differ
+// in their families and pod network:
+// - dual: dual stack with flannel, and an MTU and ranges other than the defaults
+// - ipv4 and ipv6: a single family
+// - ipv6-primary-no-flannel: IPv6 primary, without flannel and with another cluster domain
+//
+// In a diff, review the order of the objects, flanneld's --public-ip arguments and the kube-dns
+// family.
 func TestRenderGolden(t *testing.T) {
 	setups, err := filepath.Glob(filepath.Join("testdata", "*", "cluster.json"))
 	if err != nil {

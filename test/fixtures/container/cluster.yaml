@@ -1,6 +1,6 @@
 # The cluster of TestKubernetesContainers: a control plane and a worker of the container platform's
-# image, which run as Docker containers on the test's network, 192.168.100.0/24 and fd00:100::/64,
-# at the addresses of the lab's VMs, so the lab's Kubernetes documents serve them as they are.
+# image. They run as Docker containers on the test's network, 192.168.100.0/24 and fd00:100::/64.
+# Their addresses are those of the lab's VMs, so that the lab's Kubernetes documents work unchanged.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}

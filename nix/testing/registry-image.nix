@@ -1,6 +1,5 @@
-# The registry the container test's nodes pull from: crane's in-memory registry as an OCI image
-# for docker load, which the test runs on the nodes' Docker network and pushes the images of
-# kubernetes-images.nix to.
+# The registry of the container test: crane's in-memory registry as an image for docker load. The
+# test runs it on the nodes' Docker network and pushes the images of kubernetes-images.nix to it.
 { pkgs }:
 pkgs.dockerTools.streamLayeredImage {
   name = "chalkos-k8s/test-registry";

@@ -1,5 +1,5 @@
-// Package registrytest serves pkg/registry on loopback for tests, with a node certificate of a
-// cluster CA the test gives, as chalkd grants it, and the node's trust, as chalkd keeps it.
+// Package registrytest serves pkg/registry on loopback for tests. It creates the node certificate,
+// from the test's cluster CA, and the node's trust, which chalkd would provide on a node.
 package registrytest
 
 import (
@@ -24,40 +24,38 @@ import (
 // Registry is a registry served over TLS on a loopback address.
 type Registry struct {
 	*registry.Server
-	// Host is the registry's address and port, as image references name it.
+	// Host is the registry's address and port, as used in image references.
 	Host string
 	// NodeIssuer issued the registry's node certificate.
 	NodeIssuer pki.CertKey
-	// Trust is the directory of the node's trust, which a test may write again.
+	// Trust is the directory of the node's trust. A test may rewrite its files.
 	Trust string
 
 	roots  *x509.CertPool
 	server *httptest.Server
 }
 
-// Start serves a registry until the test ends: on ::1 with ipv6, else on 127.0.0.1, with a node
-// certificate for both addresses and for ips from a node issuer of clusterCA, as a node serving the
-// cluster registry at those endpoints has. wrap, when not nil, wraps the registry's handler, as a
-// test that breaks or holds some requests does.
+// Start serves a registry until the test ends, on ::1 if ipv6 is set and on 127.0.0.1 otherwise.
+// Its node certificate, from a node issuer of clusterCA, is valid for both addresses and for ips.
+// If wrap is not nil it wraps the registry's handler, for tests that break or delay some requests.
 func Start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handler) http.Handler, ips ...net.IP) *Registry {
 	t.Helper()
 	return start(t, clusterCA, ipv6, wrap, trustlists.File{}, "", ips...)
 }
 
-// Options are what StartWith serves with.
+// Options are the options of StartWith.
 type Options struct {
-	// ReaderCAs is the registry's PEM bundle of reader CAs, as the unit loads it.
+	// ReaderCAs is the registry's PEM bundle of reader CAs.
 	ReaderCAs string
 }
 
-// StartWith is Start on 127.0.0.1 with o.
+// StartWith is Start on 127.0.0.1 with the options o.
 func StartWith(t testing.TB, clusterCA pki.CertKey, o Options) *Registry {
 	t.Helper()
 	return start(t, clusterCA, false, nil, trustlists.File{}, o.ReaderCAs)
 }
 
-// StartTrusting is Start on 127.0.0.1 with the lists of the node's trust, which refuse
-// certificates.
+// StartTrusting is Start on 127.0.0.1 with a revocation list and retired names in the node's trust.
 func StartTrusting(t testing.TB, clusterCA pki.CertKey, lists trustlists.File) *Registry {
 	t.Helper()
 	return start(t, clusterCA, false, nil, lists, "")
@@ -105,9 +103,8 @@ func start(t testing.TB, clusterCA pki.CertKey, ipv6 bool, wrap func(http.Handle
 	return r
 }
 
-// Files writes the node's credentials and trust below dir, as chalkd grants and keeps them for a
-// node of nodeIssuer with the certificate cert, and returns the registry's config of them, which
-// stores below dir too.
+// Files writes the credentials and trust of a node with the certificate cert, issued by nodeIssuer,
+// below dir. It returns a registry config that uses them and stores its images below dir as well.
 func Files(t testing.TB, dir string, clusterCA, nodeIssuer, cert pki.CertKey, lists trustlists.File) registry.Config {
 	t.Helper()
 	c := registry.Config{Storage: filepath.Join(dir, "storage"), Credentials: filepath.Join(dir, "credentials"), Trust: filepath.Join(dir, "trust")}
@@ -126,7 +123,8 @@ func Files(t testing.TB, dir string, clusterCA, nodeIssuer, cert pki.CertKey, li
 	return c
 }
 
-// Transport reaches the registry trusting the cluster CA, presenting client when it is not nil.
+// Transport returns a transport that trusts the registry's cluster CA. It presents client if that
+// is not nil.
 func (r *Registry) Transport(t testing.TB, client *pki.CertKey) *http.Transport {
 	t.Helper()
 	config := &tls.Config{RootCAs: r.roots}

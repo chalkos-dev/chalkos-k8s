@@ -1,8 +1,10 @@
-# BGP, while chalkos.k8s.bgp.enable is true: FRR, as chalkos-router's nixosModules.frr runs it, runs
-# the sessions of the node's BGPSpeaker with its BGPPeers, whose config the output k8s-frr renders
-# with chalkos-k8s render frr. FRR announces the addresses of the speaker's export interfaces, the
-# node's own and the VIP while the node holds it on one of them, and installs the default routes its
-# peers send. A node whose config holds no BGPSpeaker runs no FRR.
+# BGP with FRR, while chalkos.k8s.bgp.enable is true. FRR comes from chalkos-router's
+# nixosModules.frr. It runs the sessions of the node's BGPSpeaker with its BGPPeers. chalkos-k8s
+# render frr renders its config into the output k8s-frr.
+#
+# FRR announces the addresses of the speaker's export interfaces: the node's own and, while the node
+# holds it on one of them, the VIP. It installs the default routes its peers send. On a node without
+# a BGPSpeaker, FRR does not run.
 {
   chalkos-k8s,
   chalkosLib,
@@ -19,11 +21,11 @@ let
   exe = lib.getExe chalkos-k8s;
   nft = lib.getExe pkgs.nftables;
   firewall = config.networking.firewall.enable;
-  # The packet mark bit of BFD's port, which the table of the output k8s-bfd sets; see firewall.nix
-  # and registry.nix for the other marks.
+  # The packet mark bit for BFD's port, set by the table of the output k8s-bfd. firewall.nix and
+  # registry.nix define the other marks.
   mark = "0x08000000";
   bfdTable = "${config.chalkos.outputs.k8s-bfd.dir}/bfd.nft";
-  # Whether the config c holds a BGPSpeaker.
+  # Whether the config c has a BGPSpeaker.
   speaker = c: "size(${cel.documents c "${group.group}/${group.version}" "BGPSpeaker"}) > 0";
 in
 {
@@ -42,18 +44,18 @@ in
         chalkos.router.frr = {
           enable = true;
           rendered = "${config.chalkos.outputs.k8s-frr.dir}/frr.conf";
-          # The config of a node without a rendered one, as in maintenance mode: FRR runs no BGP.
+          # The config without any documents, for a node that has no rendered one, as in maintenance
+          # mode. FRR then runs no BGP.
           fallback = pkgs.runCommand "frr-fallback.conf" { } ''
             mkdir out
             echo '{"node": {"name": ""}, "documents": {}}' | OUT=$PWD/out ${exe} render frr
             cp out/frr.conf $out
           '';
-          # The output k8s-frr holds it with a BGPSpeaker alone.
+          # This file exists only when the config has a BGPSpeaker.
           marker = "${config.chalkos.outputs.k8s-frr.dir}/speaker";
         };
 
-        # The speaker and its peers, and the Node, whose IPv4 address is the router ID of a speaker
-        # that gives none.
+        # The Node is an input because its IPv4 address is the default router ID.
         chalkos.outputs.k8s-frr = {
           inputs = lib.attrNames kinds ++ [ "Node" ];
           render = [
@@ -63,7 +65,8 @@ in
           ];
           inherit (config.chalkos.router.frr) check;
         };
-        # A reload of a failed frr.service restarts it, which fills the config in as a reload does.
+        # If frr.service has failed, the reload restarts it instead, which also applies the new
+        # config.
         chalkos.effects.k8s-frr = {
           outputs = [ "k8s-frr" ] ++ lib.optional firewall "k8s-bfd";
           reload = [ "frr.service" ];
@@ -72,8 +75,8 @@ in
             "links"
           ];
         };
-        # A delivery that adds the first BGPSpeaker starts FRR, and one that removes the last stops
-        # it: the restart finds the marker, or not.
+        # Adding the BGPSpeaker starts FRR and removing it stops FRR. A restart does both, because
+        # the unit checks for the marker when it starts.
         chalkos.effects.k8s-bgp-speaker = {
           when = "(${speaker "config"}) != (${speaker "oldConfig"})";
           restart = [ "frr.service" ];
@@ -83,14 +86,15 @@ in
             "links"
           ];
         };
-        # chalkd loads the values the peers' password fields name as frr.service's credentials.
+        # Gives frr.service the Secret values that the peers' password fields refer to, as
+        # credentials.
         systemd.services.frr.chalkos.kinds = [ "BGPPeer" ];
       }
       (lib.mkIf firewall {
-        # BFD's control packets arrive on UDP port 3784, from a source port of the neighbour's
-        # choosing, so no connection the firewall tracks covers them. The NixOS firewall drops
-        # what its own input chain does not accept, so the table of the output k8s-bfd marks them
-        # from the BGPPeers with bfd alone, and the firewall accepts what carries the mark.
+        # BFD's control packets arrive on UDP port 3784 from a source port the neighbour chooses, so
+        # they belong to no connection the firewall tracks. The NixOS firewall drops whatever its
+        # own input chain does not accept. The table of the output k8s-bfd therefore marks the
+        # packets of BGPPeers with bfd, and the firewall accepts that mark.
         chalkos.outputs.k8s-bfd = {
           inputs = [
             "BGPPeer"
@@ -102,8 +106,8 @@ in
             "bfd"
             mark
           ];
-          # nft checks a table with the kernel, which takes CAP_NET_ADMIN; the check has it in a
-          # user and network namespace of its own. A node without a BGPSpeaker gets no table.
+          # nft checks a table with the kernel, which needs CAP_NET_ADMIN. The check gets it in its
+          # own user and network namespace. A node without a BGPSpeaker has no table.
           check = chalkosLib.check.each "bfd.nft" [
             "${pkgs.util-linux}/bin/unshare"
             "--map-root-user"
@@ -114,8 +118,8 @@ in
             "$FILE"
           ];
         };
-        # frr.service loads the table before FRR starts and on each reload, before FRR takes new
-        # peers, and deletes it when it stops; + runs the commands as root with every capability.
+        # Load the table before FRR starts and, on a reload, before FRR takes new peers. Delete it
+        # when FRR stops. The + runs these commands as root with every capability.
         systemd.services.frr = {
           after = [ "nftables.service" ];
           serviceConfig = {

@@ -14,8 +14,8 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// fakeAPIServer serves discovery for v1 ConfigMaps and Namespaces and, once a definition was
-// applied, example.com/v1 Widgets; it records the requests that apply objects.
+// fakeAPIServer serves discovery for v1 ConfigMaps and Namespaces. It serves example.com/v1 Widgets
+// too once their definition was applied. It records the requests that apply objects.
 type fakeAPIServer struct {
 	mu      sync.Mutex
 	applied []string
@@ -102,7 +102,7 @@ func TestApplyInOrderWithDefinitions(t *testing.T) {
 		{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "settings", "namespace": "apps"}},
 		{"apiVersion": "v1", "kind": "ConfigMap", "metadata": map[string]any{"name": "plain"}},
 		{"apiVersion": "apiextensions.k8s.io/v1", "kind": "CustomResourceDefinition", "metadata": map[string]any{"name": "widgets.example.com"}},
-		// The API server serves Widgets only once their definition is applied.
+		// The API server only serves Widgets after their definition is applied.
 		{"apiVersion": "example.com/v1", "kind": "Widget", "metadata": map[string]any{"name": "w", "namespace": "apps"}},
 	}
 	if err := a.Apply(context.Background(), objects); err != nil {
@@ -147,8 +147,8 @@ func TestWaitReady(t *testing.T) {
 	}
 }
 
-// Numbers decoded as json.Number, as config documents hold them, reach the API server with the
-// digits they were written with, even beyond float64's precision.
+// Numbers decoded as json.Number, as in config documents, reach the API server with their original
+// digits, even beyond float64's precision.
 func TestApplyKeepsNumbers(t *testing.T) {
 	f, cfg := startAPIServer(t)
 	a, err := NewApplier(cfg)

@@ -18,13 +18,13 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// TestWritesVerifiedPerRequest refuses a write of an admin whose cluster CA the node's trust no
-// longer holds, on the connection whose handshake the admin made before, and closes that
-// connection.
+// TestWritesVerifiedPerRequest proves that an admin's certificate is verified on every write. Once
+// the node's trust no longer has the admin's cluster CA, a write on the already open connection is
+// refused and the connection is closed.
 func TestWritesVerifiedPerRequest(t *testing.T) {
 	r := startRegistry(t)
-	// One connection: the transport returns the first request's connection to its pool after the
-	// response, and without the limit the second request may dial a new one before it is back.
+	// Force a single connection. The transport returns a connection to its pool only after the
+	// response, so without the limit the second request may open a new one.
 	client := r.clients["admin"].(*http.Transport).Clone()
 	client.MaxConnsPerHost = 1
 	collect := func() (status int, reused bool, closed bool) {
@@ -38,8 +38,7 @@ func TestWritesVerifiedPerRequest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// The transport keeps a connection for the next request only once its body was read to the
-		// end.
+		// The transport reuses a connection only if the body was read to the end.
 		if _, err := io.Copy(io.Discard, resp.Body); err != nil {
 			t.Fatal(err)
 		}
@@ -62,7 +61,8 @@ func TestWritesVerifiedPerRequest(t *testing.T) {
 	}
 }
 
-// TestNewNeedsCredentials refuses to start without the node's credential or its trust.
+// TestNewNeedsCredentials proves that the registry does not start without the node's credential or
+// its trust.
 func TestNewNeedsCredentials(t *testing.T) {
 	dir := t.TempDir()
 	c := registry.Config{Storage: filepath.Join(dir, "storage"), Credentials: filepath.Join(dir, "credentials"), Trust: filepath.Join(dir, "trust")}

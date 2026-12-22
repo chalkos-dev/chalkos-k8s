@@ -1,5 +1,5 @@
-# The nodes pull every image through the test's registry, which chalklab forwards 10.0.2.100:5000
-# to, and which serves plain HTTP.
+# The nodes pull every image through the test's registry, which serves plain HTTP. chalklab forwards
+# 10.0.2.100:5000 to it.
 apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
 metadata: {name: e2e}

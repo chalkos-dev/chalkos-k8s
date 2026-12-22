@@ -1,6 +1,6 @@
-# The cluster of TestKubernetesHA: three control planes of the e2e image behind the VIP, with the
-# registries and time of TestKubernetesCluster's cluster, without its cluster registry, and a
-# Cluster document of its own.
+# The cluster of TestKubernetesHA: three control planes of the e2e image behind the VIP. It shares
+# the registries and time documents of TestKubernetesCluster, but has its own Cluster document and
+# no cluster registry.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}
@@ -8,8 +8,8 @@ spec:
   flavor: k8s
   images:
     k8s-kvm: {source: {directory: images/k8s-kvm}}
-  # labtest.Setup links the test secrets, CHALKLAB_SECRETS, there, and the test writes a copy in
-  # its place; chalklab installs the cluster's nodes with it.
+  # labtest.Setup links the test secrets, CHALKLAB_SECRETS, there, and the test replaces the link
+  # with a copy. chalklab installs the cluster's nodes with it.
   secrets: {file: {path: secrets.json}}
   files: [cluster/registries.yaml, cluster/time.yaml, ha/k8s.yaml]
 ---

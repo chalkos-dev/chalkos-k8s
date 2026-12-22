@@ -1,7 +1,7 @@
-// Package agent is the k8s flavor's node agent, chalkos-k8s agent: on a control plane it runs the
-// control plane's loop, which applies chalkos's add-ons and the Addon documents and approves the
-// kubelets' serving certificates, renews the control plane's certificates and, until the node is
-// an etcd member, joins it to the cluster. chalkos-k8s vip runs the VIP election beside it.
+// Package agent is the k8s flavor's node agent, which runs as chalkos-k8s agent. On a control plane
+// it applies chalkos's add-ons and the Addon documents, approves the kubelets' serving certificates
+// and renews the control plane's certificates. Until a control-plane node is an etcd member, the
+// agent joins it to the cluster. The VIP election runs in a separate process, chalkos-k8s vip.
 package agent
 
 import (
@@ -15,13 +15,13 @@ import (
 // Agent is the node's Kubernetes side, as the flavor's service runs it.
 type Agent struct{ k *side }
 
-// New is the agent of the node with the options o.
+// New returns the agent of the node with the options o.
 func New(o Options) *Agent { return &Agent{k: newSide(o)} }
 
-// Run runs the agent's loops until ctx ends: the control plane's on a bootstrapped control plane,
-// the join on one that is neither bootstrapped nor left etcd, none on a worker. ready is called
-// once they started. Each value of reload starts the control plane's loop again with the
-// materials and documents the node holds now, as a delivery of new ones does.
+// Run runs the agent's loops until ctx ends. A bootstrapped control plane runs the control plane's
+// loop. One that is neither bootstrapped nor left etcd runs the join. A worker runs none. ready is
+// called once the loops started. Each value of reload restarts the control plane's loop, which then
+// reads the node's current materials and documents.
 func (a *Agent) Run(ctx context.Context, reload <-chan struct{}, ready func()) error {
 	a.k.startLoops()
 	if ready != nil {
@@ -38,9 +38,9 @@ func (a *Agent) Run(ctx context.Context, reload <-chan struct{}, ready func()) e
 	}
 }
 
-// RunVIP takes part in the cluster's VIP election until ctx ends, on a control plane of a cluster
-// with VIPs, and releases the VIPs before it returns; elsewhere it waits for ctx alone. ready is
-// called once it started.
+// RunVIP takes part in the cluster's VIP election until ctx ends and releases the VIPs before it
+// returns. On a worker, or in a cluster without VIPs, it only waits for ctx. ready is called once
+// it started.
 func (a *Agent) RunVIP(ctx context.Context, ready func()) error {
 	c, err := a.k.cluster()
 	switch {
@@ -60,5 +60,5 @@ func (a *Agent) RunVIP(ctx context.Context, ready func()) error {
 	return nil
 }
 
-// Status is the node's Kubernetes side as the agent sees it now.
+// Status returns the node's Kubernetes side as the agent sees it now.
 func (a *Agent) Status(ctx context.Context) (*Status, error) { return a.k.status(ctx) }

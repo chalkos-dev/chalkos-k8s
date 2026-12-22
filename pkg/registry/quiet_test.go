@@ -7,8 +7,8 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-// TestQuiet drops the lines of requests the registry did not fail, and keeps those it failed
-// and every line of no request.
+// TestQuiet proves that only log lines of requests are dropped, and only if the registry itself did
+// not fail.
 func TestQuiet(t *testing.T) {
 	var out bytes.Buffer
 	l := logrus.New()
@@ -24,7 +24,7 @@ func TestQuiet(t *testing.T) {
 	}
 }
 
-// TestErrorLog drops the server's lines of failed TLS handshakes alone.
+// TestErrorLog proves that only the lines of failed TLS handshakes are dropped.
 func TestErrorLog(t *testing.T) {
 	var out bytes.Buffer
 	l := ErrorLog(&out)

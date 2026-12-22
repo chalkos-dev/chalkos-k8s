@@ -1,8 +1,8 @@
-# The rotation of the cluster's CAs on two control planes and a worker: the control planes take
-# each phase one at a time, each counting once its components are current, and the last, cp-2,
-# restarts the add-ons in its turn; once every node applied the refresh, every kubelet, the
-# worker's included, renews its serving certificate. No pod started before the rotation, so the
-# finish follows at once. Its trail is rotate-cas.golden.
+# Rotates the cluster's CAs on two control planes and a worker. The control planes go one at a time
+# in each phase, and each counts once its components are current. The last one, cp-2, restarts the
+# add-ons in its turn. After the refresh every kubelet, including the worker's, renews its serving
+# certificate. No pod started before the rotation, so the finish follows at once. Expected trail:
+# rotate-cas.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: rotate-cas

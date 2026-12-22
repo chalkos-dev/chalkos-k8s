@@ -17,8 +17,8 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
-// rotating returns secrets in the accept phase of a rotation of kind, and, switched, the same
-// rotation after its switch.
+// rotating returns secrets in the accept phase of a rotation of kind, and the same rotation after
+// its switch.
 func rotating(t *testing.T, kind clustersecrets.Target) (accepting, switched *clustersecrets.Secrets) {
 	t.Helper()
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
@@ -47,9 +47,9 @@ func fingerprints(t *testing.T, bundle string) []string {
 	return fps
 }
 
-// TestSharesCarryWhatIsAccepted checks that control-plane shares carry every accepted value and
-// worker shares the Kubernetes and kubelet serving CAs alone, that both read back, and that their
-// bundles put the issuing value first.
+// TestSharesCarryWhatIsAccepted checks that control-plane shares have every accepted value, and
+// worker shares only the Kubernetes and kubelet serving CAs. Both can be read back, and their
+// bundles start with the issuing value.
 func TestSharesCarryWhatIsAccepted(t *testing.T) {
 	accepting, switched := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "cas"})
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": accepting, "switched": switched} {
@@ -148,9 +148,9 @@ func TestShareRefusesWhatItMustNotAccept(t *testing.T) {
 	}
 }
 
-// TestControlPlaneFilesHoldBundles checks that the control plane's components get every CA and
-// key accepted, the issuing one first, while their certificates come from the issuing CAs and
-// the controller-manager signs with the issuing CAs alone.
+// TestControlPlaneFilesHoldBundles checks that the control plane's components get every accepted CA
+// and key, starting with the issuing one. Their certificates come from the issuing CAs, and the
+// controller-manager signs only with these.
 func TestControlPlaneFilesHoldBundles(t *testing.T) {
 	accepting, switched := rotating(t, clustersecrets.Target{Cluster: "lab", Name: "cas"})
 	for name, s := range map[string]*clustersecrets.Secrets{"accepting": accepting, "switched": switched} {
@@ -230,10 +230,11 @@ func TestControlPlaneFilesHoldBundles(t *testing.T) {
 	}
 }
 
-// From the switch of a rotation of the Kubernetes CAs to its finish, the API server serves the new
-// Kubernetes CA cross-signed by the old one after its certificate: a client that trusts the old
-// CA alone verifies it. Before the switch the API server's certificate is the old CA's, and it
-// serves no cross certificate; after the finish neither.
+// While a rotation of the Kubernetes CAs is between its switch and its finish, the API server sends
+// a cross certificate after its own. This is the new Kubernetes CA, signed by the old one. A client
+// that trusts only the old CA can then verify the API server. Before the switch, the old CA issues
+// the API server's certificate, and no cross certificate is sent. After the finish there is none
+// either.
 func TestAPIServerServesTheCrossCertificate(t *testing.T) {
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
 	old := x509.NewCertPool()
@@ -242,7 +243,7 @@ func TestAPIServerServesTheCrossCertificate(t *testing.T) {
 	if err := s.BeginRotation(clustersecrets.Target{Cluster: "lab", Name: "cas"}, d, now); err != nil {
 		t.Fatal(err)
 	}
-	// served is the API server's chain, as the control plane cp1 issues it from s.
+	// served returns the API server's chain, as issued from s for the control plane cp1.
 	served := func(phase string) []*x509.Certificate {
 		t.Helper()
 		ms, err := sdkmaterials.Cut(s, d, sdkmaterials.Node{Name: "cp1", Role: sdkflavor.Role{Names: []string{kubernetes.KindControlPlane}, Coordinator: true}}, now)

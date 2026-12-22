@@ -13,10 +13,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/ociimage/ocitest"
 )
 
-// startRegistry serves the images CHALKLAB_K8S_IMAGES lists from memory and returns the host
-// address it listens on. Each image is served under its repository without the registry's host,
-// as containerd asks a mirror for it, and under the digest of the manifest upstream serves, which
-// a pinned reference names.
+// startRegistry serves the images listed in CHALKLAB_K8S_IMAGES from memory and returns its address
+// on the host. Each image has its repository without the registry's host, as containerd asks a
+// mirror for it, and the digest of the upstream manifest, which pinned references contain.
 func startRegistry(t *testing.T) string {
 	t.Helper()
 	data, err := os.ReadFile(os.Getenv("CHALKLAB_K8S_IMAGES"))
@@ -39,8 +38,8 @@ func startRegistry(t *testing.T) string {
 	return host
 }
 
-// pushLayout pushes the one image of the OCI layout dir to ref with its manifest's bytes, and
-// fails the test unless its digest is the digest given, when one is.
+// pushLayout pushes the only image of the OCI layout dir to ref with the original bytes of its
+// manifest. If digest is not empty, the test fails unless the image has that digest.
 func pushLayout(t *testing.T, dir, ref, digest string) {
 	t.Helper()
 	index, err := layout.ImageIndexFromPath(dir)

@@ -9,8 +9,8 @@ import (
 	"github.com/vishvananda/netlink"
 )
 
-// Complete retries the entire read if the kernel interrupted a dump.
-// Wait 10 ms and then 20 ms to let a burst of link changes settle.
+// Complete runs read again if the kernel interrupted a dump. It first waits 10 ms and then 20 ms,
+// so that a burst of link changes can settle.
 func Complete[T any](read func() ([]T, error)) ([]T, error) {
 	const attempts = 3
 	for i := 0; ; i++ {

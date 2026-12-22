@@ -18,7 +18,7 @@ func etcdPod(name, ip string, labels map[string]string) *corev1.Pod {
 	}
 }
 
-// The etcd static pods other than the node's own give the endpoints, sorted.
+// The endpoints come from the etcd static pods of the other nodes and are sorted.
 func TestEndpointsFromPods(t *testing.T) {
 	etcd := map[string]string{"component": "etcd", "tier": "control-plane"}
 	client := fake.NewClientset(

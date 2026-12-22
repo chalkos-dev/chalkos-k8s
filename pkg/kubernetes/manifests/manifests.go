@@ -1,5 +1,5 @@
-// Package manifests renders the static pods of a chalkos control-plane node: etcd, the API
-// server, the controller-manager and the scheduler, run by the kubelet from the upstream images.
+// Package manifests renders the static pods of a chalkos control-plane node: etcd, the API server,
+// the controller-manager and the scheduler. The kubelet runs them from the upstream images.
 package manifests
 
 import (
@@ -29,22 +29,22 @@ import (
 const (
 	// podPKIDir is where the pods see the control plane's certificates.
 	podPKIDir = "/etc/kubernetes/pki"
-	// CertificatesAnnotation carries a hash of the certificates a pod mounts, so the kubelet
-	// replaces the pod when they are issued again.
+	// CertificatesAnnotation has a hash of the certificates a pod mounts, so the kubelet replaces
+	// the pod when they are issued again.
 	CertificatesAnnotation = "chalkos.dev/certificates"
 )
 
 // StaticPods renders the static pods by file name.
-//   - pkiDir is where the control plane's certificates are on the node, kubernetes.PKIDir there.
+//   - pkiDir is where the control plane's certificates are, kubernetes.PKIDir on a node.
 //   - files are the certificates as pki.ControlPlane issues them.
-//   - initialCluster is etcd's --initial-cluster when the node joins an existing cluster; empty
-//     starts a new cluster of the node alone.
+//   - initialCluster is etcd's --initial-cluster when the node joins an existing cluster. Empty
+//     starts a new cluster with only this node.
 func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files map[string][]byte, initialCluster string) (map[string][]byte, error) {
 	if len(n.IPs) == 0 {
 		return nil, errors.New("the node has no address")
 	}
-	// etcd and the API server advertise the address of the primary family, and listen on its
-	// loopback address for their own node.
+	// etcd and the API server advertise the primary family's address. For their own node they
+	// listen on that family's loopback address.
 	ip := n.IPs[0]
 	loopback := c.Loopback()
 	pki := func(file string) string { return path.Join(podPKIDir, file) }
@@ -62,7 +62,8 @@ func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files ma
 			"advertise-client-urls":       kubernetes.EtcdClientURL(ip),
 			"initial-advertise-peer-urls": kubernetes.EtcdPeerURL(ip),
 			"initial-cluster":             initialCluster,
-			// A member with data ignores the initial cluster, so a restart never starts a new one.
+			// A member that has data ignores the initial cluster, so a restart never starts a new
+			// cluster.
 			"initial-cluster-state": state,
 			"listen-client-urls":    c.LocalEtcd() + "," + kubernetes.EtcdClientURL(ip),
 			"listen-peer-urls":      kubernetes.EtcdPeerURL(ip),
@@ -86,8 +87,8 @@ func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files ma
 	mount(etcd, path.Join(pkiDir, "etcd"), corev1.HostPathDirectory,
 		corev1.VolumeMount{Name: "etcd-certs", MountPath: path.Join(podPKIDir, "etcd"), ReadOnly: true})
 
-	// No --anonymous-auth: the authentication configuration limits anonymous requests, the flag
-	// would allow them everywhere, and the API server refuses both together.
+	// Do not set --anonymous-auth. The authentication configuration limits anonymous requests,
+	// while the flag would allow them everywhere. The API server refuses the two together.
 	apiServer := pod(component{name: "kube-apiserver", image: c.Images.KubeAPIServer, command: flags(c, "kube-apiserver", map[string]string{
 		"advertise-address":                  ip.String(),
 		"allow-privileged":                   "true",
@@ -115,8 +116,9 @@ func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files ma
 		"requestheader-username-headers":     "X-Remote-User",
 		"secure-port":                        strconv.Itoa(kubernetes.APIServerPort),
 		"service-account-issuer":             "https://kubernetes.default.svc." + c.Domain,
-		// Every token is capped, and none is extended past the cap, so every token the old
-		// service-account key signed has expired by the cap after a rotation's switch.
+		// Every token's lifetime is capped, and none is extended past the cap. After a rotation's
+		// switch, all tokens signed by the old service-account key have therefore expired once the
+		// cap has passed.
 		"service-account-extend-token-expiration": "false",
 		"service-account-key-file":                pki(kpki.FileServiceAccountPub),
 		"service-account-max-token-expiration":    strconv.FormatInt(c.ServiceAccount.MaxTokenExpirationSeconds, 10) + "s",
@@ -132,8 +134,8 @@ func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files ma
 	})
 	mount(apiServer, pkiDir, corev1.HostPathDirectory, corev1.VolumeMount{Name: "k8s-certs", MountPath: podPKIDir, ReadOnly: true})
 
-	// The controller-manager and the scheduler serve their health endpoints on IPv4's loopback
-	// address in every setup, as kubeadm's do: every node has it.
+	// Serve the health endpoints of the controller-manager and the scheduler on IPv4's loopback
+	// address in every setup, as kubeadm does. Every node has this address.
 	controllerManagerFlags := map[string]string{
 		"allocate-node-cidrs":       "true",
 		"authentication-kubeconfig": pki(kpki.FileControllerManagerConfig),
@@ -142,9 +144,9 @@ func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files ma
 		"client-ca-file":            pki(kpki.FileCA),
 		"cluster-cidr":              strs.Join(c.PodCIDRList(), ","),
 		"cluster-name":              "kubernetes",
-		// The kubelet serving CA signs serving certificates alone, so no client that trusts the
-		// Kubernetes CA accepts a kubelet as the API server; the controller-manager refuses
-		// cluster-signing-cert-file next to a signer's own flags, so every signer is named.
+		// The kubelet serving CA signs only serving certificates, so a client that trusts the
+		// Kubernetes CA never accepts a kubelet as the API server. The controller-manager refuses
+		// cluster-signing-cert-file next to a signer's own flags, so each signer needs its own.
 		"cluster-signing-kube-apiserver-client-cert-file": pki(kpki.FileCASigning),
 		"cluster-signing-kube-apiserver-client-key-file":  pki(kpki.FileCAKey),
 		"cluster-signing-kubelet-client-cert-file":        pki(kpki.FileCASigning),
@@ -205,8 +207,8 @@ func StaticPods(c kubernetes.Cluster, n kubernetes.Node, pkiDir string, files ma
 	return out, nil
 }
 
-// flags turns the component's flags, with the cluster's extra flags for it on top, into
-// arguments in name order.
+// flags returns the component's flags as arguments, sorted by name. The cluster's extra flags for
+// the component override base.
 func flags(c kubernetes.Cluster, component string, base map[string]string) []string {
 	merged := kubernetes.MergeFlags(component, base, c.ExtraArgs[component])
 	args := []string{component}
@@ -221,12 +223,13 @@ type component struct {
 	name, image string
 	command     []string
 	probe       probe
-	// cpu and memory are what the container requests; an empty memory requests none.
+	// cpu and memory are the container's requests. An empty memory requests none.
 	cpu, memory string
 }
 
 // probe is where the kubelet checks a component's health: an HTTP endpoint on the host's network
-// with a path each for liveness, readiness and startup. An empty ready path checks no readiness.
+// with one path each for liveness, readiness and startup. An empty ready path means no readiness
+// check.
 type probe struct {
 	host                 string
 	port                 int32
@@ -234,8 +237,8 @@ type probe struct {
 	live, ready, startup string
 }
 
-// get is the kubelet's check of the path, delay seconds after the start, every period seconds,
-// failing after failures attempts.
+// get returns the kubelet's check of the path. It begins delay seconds after the start, runs every
+// period seconds and fails after the given number of failures.
 func (pr probe) get(path string, delay, failures, period int32) *corev1.Probe {
 	return &corev1.Probe{
 		ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{
@@ -245,22 +248,22 @@ func (pr probe) get(path string, delay, failures, period int32) *corev1.Probe {
 	}
 }
 
-// The labels of the control plane's static pods, which their mirror pods carry.
+// Labels of the control plane's static pods. Their mirror pods have them too.
 const (
-	// LabelComponent names the component a pod runs, such as etcd or kube-apiserver.
+	// LabelComponent is the component a pod runs, such as etcd or kube-apiserver.
 	LabelComponent = "component"
 	// LabelTier is control-plane for every static pod.
 	LabelTier        = "tier"
 	tierControlPlane = "control-plane"
 )
 
-// Labels are the labels of the static pod of component.
+// Labels returns the labels of the component's static pod.
 func Labels(component string) map[string]string {
 	return map[string]string{LabelComponent: component, LabelTier: tierControlPlane}
 }
 
-// Selector selects the mirror pods of component's static pods, or of every static pod for an empty
-// component.
+// Selector returns the label selector for the mirror pods of the component's static pods. An empty
+// component selects those of every static pod.
 func Selector(component string) string {
 	if component == "" {
 		return labels.Set{LabelTier: tierControlPlane}.String()
@@ -268,7 +271,7 @@ func Selector(component string) string {
 	return labels.Set(Labels(component)).String()
 }
 
-// pod is the static pod that runs the component.
+// pod returns the static pod that runs the component.
 func pod(c component) *corev1.Pod {
 	requests := corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(c.cpu)}
 	if c.memory != "" {
@@ -282,7 +285,7 @@ func pod(c component) *corev1.Pod {
 		Ports:           []corev1.ContainerPort{{Name: "probe-port", ContainerPort: c.probe.port, Protocol: corev1.ProtocolTCP}},
 		Resources:       corev1.ResourceRequirements{Requests: requests},
 		LivenessProbe:   c.probe.get(c.probe.live, 10, 8, 10),
-		// Four minutes, as kubeadm allows: a node pulls the images on first start.
+		// Allow four minutes, as kubeadm does, because a node pulls the images on first start.
 		StartupProbe: c.probe.get(c.probe.startup, 10, 24, 10),
 	}
 	if c.probe.ready != "" {
@@ -304,8 +307,8 @@ func pod(c component) *corev1.Pod {
 	}
 }
 
-// mount adds the host path of the kind to the pod as the volume m names, and mounts it into the
-// pod's container as m says.
+// mount mounts hostPath, which is of the given kind, into the pod's container as described by m.
+// m.Name is also the name of the volume.
 func mount(p *corev1.Pod, hostPath string, kind corev1.HostPathType, m corev1.VolumeMount) {
 	p.Spec.Volumes = append(p.Spec.Volumes, corev1.Volume{
 		Name:         m.Name,
@@ -315,7 +318,7 @@ func mount(p *corev1.Pod, hostPath string, kind corev1.HostPathType, m corev1.Vo
 	c.VolumeMounts = append(c.VolumeMounts, m)
 }
 
-// certificatesHash hashes the files below pkiDir that the pod mounts, in name order.
+// certificatesHash hashes the files below pkiDir that the pod mounts, sorted by name.
 func certificatesHash(p *corev1.Pod, pkiDir string, files map[string][]byte) (string, error) {
 	var names []string
 	for _, v := range p.Spec.Volumes {

@@ -1,7 +1,5 @@
-# Builds the documentation site with Nix and publishes it on GitHub Pages at k8s.chalkos.dev, on
-# every push to main. The site is the flake's docs package, the same strict build as the docs
-# check. The actions are
-# pinned to commits, so a moved tag cannot change what runs with the Pages token.
+# Builds the documentation site and publishes it at k8s.chalkos.dev on every push to main. The
+# actions are pinned to commits, so a moved tag cannot change what runs with the Pages token.
 name: docs
 
 on:
@@ -9,7 +7,7 @@ on:
     branches: [main]
   workflow_dispatch:
 
-# One deployment at a time; one that runs finishes before the next starts.
+# Let a running deployment finish before the next one starts.
 concurrency:
   group: pages
   cancel-in-progress: false

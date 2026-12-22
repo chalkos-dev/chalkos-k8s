@@ -1,6 +1,6 @@
-# cp2: a control plane with one Ethernet port on the network. Replace the disk with the node's own,
-# by its path below /dev/disk/by-id, and the MAC address with its port's, which chalkctl disks and
-# the diagnostic addresses show while the machine waits in the installer.
+# cp2: a control plane with one Ethernet port. Replace the disk with the node's own path below
+# /dev/disk/by-id, and the MAC address with that of its port. While the machine waits in the
+# installer, chalkctl disks and the diagnostic addresses show them.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}
@@ -13,8 +13,8 @@ metadata: {name: system}
 spec:
   disk: {path: /dev/disk/by-id/nvme-EXAMPLE_SSD_cp2}
 ---
-# The port's static address, the one chalkos.yaml names for cp2, its gateway and its DNS server.
-# The node holds the VIP on this port while it is the VIP's holder.
+# The port's static address, its gateway and its DNS server. The address is cp2's address in
+# chalkos.yaml. While the node holds the VIP, the VIP is on this port too.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 10-lan}

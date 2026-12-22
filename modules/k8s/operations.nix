@@ -1,16 +1,18 @@
-# The flavor's operations, chalkctl k8s <operation> (or chalkctl kubernetes <operation>), which
-# chalkctl reads from the images' descriptor:
-#   - kubeconfig writes an admin kubeconfig: chalkctl issues a client certificate of --user in the
-#     group the built-in manifests bind to cluster-admin from the cluster's Kubernetes CA, which
-#     the secrets file holds, and renders kubeconfig.tmpl with it;
-#   - etcd-members lists the members of the cluster's etcd, as the first control plane by name
-#     that answers sees them;
-#   - etcd-leave takes the control plane --node out of etcd, as before it is removed for good;
-#   - etcd-remove-member removes the member --member, by name or ID, through another control
-#     plane, as for a control plane that is gone;
-#   - etcd-restart-lock shows etcd's restart reservation, which a renewal or a reboot of a control
-#     plane holds, and etcd-restart-unlock deletes it while the holder --holder, on the lease
-#     --lease when given, holds it, as after its holder was lost.
+# The flavor's operations, run as chalkctl k8s <operation> or chalkctl kubernetes <operation>.
+# chalkctl reads them from the images' descriptor.
+#
+#   - kubeconfig writes an admin kubeconfig from kubeconfig.tmpl. chalkctl issues a client
+#     certificate for --user from the Kubernetes CA in the secrets file. Its group is bound to
+#     cluster-admin by the built-in manifests.
+#   - etcd-members lists the members of the cluster's etcd, as seen by the first control plane by
+#     name that answers.
+#   - etcd-leave takes the control plane --node out of etcd before it is removed for good.
+#   - etcd-remove-member removes the member --member, by name or ID, through another control plane.
+#     Use it when the control plane is gone.
+#   - etcd-restart-lock shows etcd's restart reservation, which a control plane holds during a
+#     renewal or a reboot.
+#   - etcd-restart-unlock deletes that reservation after its holder was lost, if --holder still
+#     holds it, on the lease --lease when given.
 {
   chalkosLib,
   config,
@@ -45,8 +47,8 @@ in
     operations = {
       kubeconfig = chalkosLib.operation {
         help = "Write an admin kubeconfig of the cluster";
-        # The client certificate is issued from ca, and the file trusts ca's certificates: a
-        # rotation of the cas group makes the kubeconfig stale.
+        # The kubeconfig contains a client certificate issued from ca and trusts ca's certificates,
+        # so a rotation of the cas group makes it stale.
         derivesFrom = [ "ca" ];
         args = {
           user = lib.mkOption {
@@ -66,7 +68,8 @@ in
             from = "ca";
             subject = {
               commonName = cel "args.user";
-              # pkg/kubernetes/pki's ClusterAdminGroup, which RBAC can unbind, unlike system:masters.
+              # Same as ClusterAdminGroup in pkg/kubernetes/pki. Unlike system:masters, RBAC can
+              # unbind it.
               organizations = [ "chalkos:cluster-admins" ];
             };
             validity = cel "args.validity";
@@ -77,8 +80,8 @@ in
               cluster = cel "cluster.name";
               user = cel "args.user";
               endpoint = cel.endpointURL "config.documents.Cluster.spec.endpoint";
-              # Every certificate the nodes accept for the CA, which keeps the file working through
-              # a rotation of the CA.
+              # Trust every CA certificate the nodes accept, so that the file keeps working during a
+              # rotation of the CA.
               trust = cel "materials.ca.trust";
               credential = cel "steps.credential";
             };

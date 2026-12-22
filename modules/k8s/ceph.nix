@@ -1,5 +1,5 @@
-# Ceph CSI and Rook: the rbd, ceph and nbd modules load at boot, so ceph-csi, which checks
-# /sys/module before it runs modprobe, finds them loaded, and LVM stays for Rook's OSDs on
+# Host support for Ceph CSI and Rook. The rbd, ceph and nbd modules load at boot, because ceph-csi
+# looks for them in /sys/module before it tries modprobe. LVM stays in the image for Rook's OSDs on
 # encrypted or metadata devices.
 {
   config,

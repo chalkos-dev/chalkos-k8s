@@ -10,8 +10,8 @@ metadata: {name: system}
 spec:
   disk: {path: /dev/vda}
 ---
-# The card on the lab network, between the VMs. The other card reaches the internet and the
-# ports chalklab forwards from 127.0.0.1, configured by DHCP.
+# The card on the lab network, which connects the VMs. The other card is configured by DHCP. It
+# reaches the internet and receives the ports that chalklab forwards from 127.0.0.1.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
 metadata: {name: 10-lab}

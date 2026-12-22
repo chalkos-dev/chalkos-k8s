@@ -1,4 +1,4 @@
-# A glob names no interface: fabric-* may or may not match fabric-a.
+# A glob does not count as naming an interface: fabric-* may or may not match fabric-a.
 ---
 apiVersion: bgp.example.org/v1alpha1
 kind: Speaker

@@ -17,15 +17,14 @@ import (
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 )
 
-// noEtcd bounds the renewal's requests to the node's etcd member on a node where none runs, as
-// before etcd started after a boot.
+// noEtcd shortens the renewal's requests to the node's etcd member, for tests on a node without a
+// running etcd, as right after a boot.
 func noEtcd(k *side) {
 	k.timing.EtcdTimeout = time.Second
 	k.timing.EtcdStatusTimeout = time.Second
 }
 
-// renewLeaves renews n1's control-plane certificates once and reports whether they were issued
-// again.
+// renewLeaves renews n1's control-plane certificates once and reports whether new ones were issued.
 func renewLeaves(t *testing.T, s *testNode) (bool, error) {
 	t.Helper()
 	apiServer := filepath.Join(s.k.state.PKI, kpki.FileAPIServer)
@@ -47,9 +46,9 @@ func restartReserved(t *testing.T, cli *etcd.Client) string {
 	return holder
 }
 
-// A renewal restarts the node's etcd member only while etcd keeps its quorum without it, and
-// reserves the restart, so the other control planes and the rollout's etcd-quorum gate count the
-// member as down meanwhile.
+// A renewal restarts the node's etcd member only while etcd keeps its quorum without it. It also
+// reserves the restart, so that the other control planes and the rollout's etcd-quorum gate count
+// the member as down.
 func TestControlPlaneRenewalKeepsEtcdQuorum(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -59,7 +58,7 @@ func TestControlPlaneRenewalKeepsEtcdQuorum(t *testing.T) {
 	if got := restartReserved(t, cli); got != "n1" {
 		t.Errorf("restart reserved by %q, want n1", got)
 	}
-	// A renewal tried again while its reservation lasts goes ahead.
+	// A second renewal goes ahead while the node's own reservation lasts.
 	if renewed, err := renewLeaves(t, s); err != nil || !renewed {
 		t.Errorf("renewal again: renewed %v, %v", renewed, err)
 	}
@@ -74,7 +73,7 @@ func TestControlPlaneRenewalKeepsEtcdQuorum(t *testing.T) {
 	}
 }
 
-// While another control plane restarts its etcd member for a renewal, the node waits with its own.
+// While another control plane restarts its etcd member for a renewal, the node holds back its own.
 func TestControlPlaneRenewalWaitsForAnotherRestart(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -90,7 +89,7 @@ func TestControlPlaneRenewalWaitsForAnotherRestart(t *testing.T) {
 	}
 }
 
-// Without a healthy quorum of the other voters the node waits; a single member renews.
+// The node waits while the other voters have no healthy quorum. A single member renews.
 func TestControlPlaneRenewalWaitsForQuorum(t *testing.T) {
 	t.Parallel()
 	s, cli, members := memberNode(t, "cp2", "cp3")
@@ -110,8 +109,8 @@ func TestControlPlaneRenewalWaitsForQuorum(t *testing.T) {
 	}
 }
 
-// A node whose etcd member does not run, as before etcd started after a boot, renders its stale
-// static pods, as restarting its member takes nothing of the quorum down.
+// A node whose etcd member does not run, as right after a boot, renders its stale static pods.
+// Restarting that member costs the quorum nothing.
 func TestControlPlaneRenewalWithoutOwnEtcd(t *testing.T) {
 	t.Parallel()
 	s, _, members := memberNode(t, "cp2", "cp3")
@@ -126,7 +125,7 @@ func TestControlPlaneRenewalWithoutOwnEtcd(t *testing.T) {
 	}
 }
 
-// A renewal tried again while the node holds the reservation takes it afresh, for the full time.
+// A renewal that is retried while the node holds the reservation takes it again for the full time.
 func TestControlPlaneRenewalRenewsItsReservation(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2", "cp3")
@@ -150,7 +149,7 @@ func TestControlPlaneRenewalRenewsItsReservation(t *testing.T) {
 	}
 }
 
-// A node whose etcd member answers but cannot list the members, as without a quorum, waits.
+// A node waits when its etcd member answers but cannot list the members, as without a quorum.
 func TestControlPlaneRenewalWaitsForMembers(t *testing.T) {
 	t.Parallel()
 	s, _, members := memberNode(t, "cp2", "cp3")
@@ -163,8 +162,8 @@ func TestControlPlaneRenewalWaitsForMembers(t *testing.T) {
 	}
 }
 
-// A cluster of fewer than three voters loses its quorum with any member, so a renewal restarts
-// one without the reservation, which cannot hold it back.
+// A cluster of fewer than three voters loses its quorum with any member. A renewal there restarts
+// the member without a reservation, so a reservation cannot hold it back.
 func TestControlPlaneRenewalOfTwoVoters(t *testing.T) {
 	t.Parallel()
 	s, cli, _ := memberNode(t, "cp2")
@@ -176,7 +175,7 @@ func TestControlPlaneRenewalOfTwoVoters(t *testing.T) {
 	}
 }
 
-// reservations reads and takes etcd's restart reservation with the errors it was given.
+// reservations is a fake restart reservation that returns the errors it was given.
 type reservations struct {
 	readErr, writeErr error
 	holder            string
@@ -203,9 +202,9 @@ func voterMembers(names ...string) []etcd.Member {
 	return members
 }
 
-// A reservation that cannot be read holds a restart back, as a member restarting for a renewal
-// may then count as healthy; one that cannot be written holds back only a cluster of three voters
-// or more.
+// A reservation that cannot be read holds a restart back, because another member that is restarting
+// for a renewal might be counted as healthy. A reservation that cannot be written holds back only a
+// cluster of three voters or more.
 func TestReserveEtcdRestart(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -225,7 +224,7 @@ func TestReserveEtcdRestart(t *testing.T) {
 			t.Errorf("restart of %d voters without the reservation: %v, reserved %v", len(voters), err, r.written)
 		}
 	}
-	// A learner joins first, whatever the number of voters.
+	// A learner joins first, however many voters there are.
 	learner := append(voterMembers("cp2", "n1"), etcd.Member{ID: 9, Name: "cp3", Learner: true})
 	if _, err := reserveEtcdRestart(ctx, &reservations{}, learner, nil, "n1", etcdRestartTTL, ""); err == nil || !strings.Contains(err.Error(), "is a learner yet") {
 		t.Errorf("restart beside a learner: %v", err)

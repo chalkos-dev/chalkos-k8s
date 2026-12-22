@@ -1,4 +1,4 @@
-# Enumerate the flake exports without building the VM images.
+# Lists the names of the flake's VM and end-to-end checks without building the VM images.
 packages: {
   vmChecks = builtins.attrNames packages.vmChecks;
   e2e = builtins.attrNames packages.e2e;

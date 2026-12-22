@@ -1,10 +1,10 @@
-# The cluster's secrets in plain text. lab.pub.json, their public part, and bootstrap-ca.pem, its
-# cluster CA, belong to the repository: the flake reads bootstrap-ca.pem.
+# The cluster's secrets in plain text. Do commit lab.pub.json, their public part, and
+# bootstrap-ca.pem, the cluster CA. The flake reads bootstrap-ca.pem.
 lab.json
-# What nix build links, the image the cluster files point at, and the images chalklab sign --out
-# copies.
+# Outputs of nix build with the image the cluster files use, and the copies from chalklab sign
+# --out.
 result*
 images/
 *-image/
-# The run lock and record every command that changes nodes keeps beside the secrets file.
+# The run lock and the records of commands that change nodes.
 runs/

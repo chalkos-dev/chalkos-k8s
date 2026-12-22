@@ -30,7 +30,8 @@ func TestLoadWithoutConfigMap(t *testing.T) {
 	}
 }
 
-// TestAdd retires names once each and keeps them in name order, as {"names": [...]}.
+// TestAdd checks that each name is retired only once and that the names are stored in order, as
+// {"names": [...]}.
 func TestAdd(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()
@@ -54,8 +55,8 @@ func TestAdd(t *testing.T) {
 	}
 }
 
-// TestAddChecksRoom asks room about the list with the name, and adds nothing it refuses; a name
-// listed already needs no room.
+// TestAddChecksRoom checks that room is called with the list including the new name, and that
+// nothing is added if it refuses. A name that is already listed needs no room.
 func TestAddChecksRoom(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()
@@ -75,8 +76,8 @@ func TestAddChecksRoom(t *testing.T) {
 	}
 }
 
-// TestLoadSortsAndDedups reads a list written by hand in name order, each name once, and refuses
-// one it cannot parse.
+// TestLoadSortsAndDedups checks that a list written by hand is read in name order and without
+// duplicates. A list that cannot be parsed is refused.
 func TestLoadSortsAndDedups(t *testing.T) {
 	cs := fake.NewClientset(&corev1.ConfigMap{
 		ObjectMeta: metav1.ObjectMeta{Namespace: Namespace, Name: Name},
@@ -107,7 +108,7 @@ func TestAddRetriesConflicts(t *testing.T) {
 			return false, nil, nil
 		}
 		conflicts++
-		// Another control plane retires w3 between this one's read and its update.
+		// Another control plane retires w3 after this one read the list and before it updates it.
 		cm, err := cs.Tracker().Get(gvr, Namespace, Name)
 		if err != nil {
 			return true, nil, err
@@ -130,7 +131,8 @@ func TestAddRetriesConflicts(t *testing.T) {
 	}
 }
 
-// TestAddRetriesACreateRace adds again when another control plane created the list first.
+// TestAddRetriesACreateRace checks that Add tries again if another control plane created the list
+// first.
 func TestAddRetriesACreateRace(t *testing.T) {
 	ctx := context.Background()
 	cs := fake.NewClientset()

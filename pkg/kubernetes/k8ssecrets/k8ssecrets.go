@@ -1,6 +1,6 @@
-// Package k8ssecrets reads the k8s flavor's materials of a cluster from a secrets file as the
-// Kubernetes code reads them: its four CAs, the service account key and the encryption key, with
-// what each rotation still accepts besides.
+// Package k8ssecrets reads the k8s flavor's materials of a cluster from a secrets file, in the form
+// the Kubernetes code uses. They are its four CAs, the service account key and the encryption key,
+// together with the older or newer values that are still accepted during a rotation.
 package k8ssecrets
 
 import (
@@ -17,11 +17,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// EncryptionKeySize is the size of the key the API server encrypts secrets at rest with
-// (secretbox).
+// EncryptionKeySize is the size in bytes of the key with which the API server encrypts secrets at
+// rest (secretbox).
 const EncryptionKeySize = 32
 
-// flavorKubernetes is the flavor of the clusters whose materials the Kubernetes view reads.
+// flavorKubernetes is the flavor of the clusters whose materials this package reads.
 const flavorKubernetes = "k8s"
 
 // The Kubernetes flavor's materials, as its images declare them.
@@ -44,32 +44,29 @@ var kubernetesMaterials = map[string]materials.Type{
 	materialEncryptionKey:     materials.NamedSymmetricKey,
 }
 
-// KubernetesSecrets are the secrets of a Kubernetes cluster's control plane, as the Kubernetes
-// code reads them: a view over the cluster's materials, which Of reads and
-// k8ssecretstest.SetKubernetes writes back.
+// KubernetesSecrets are the secrets of a Kubernetes cluster's control plane, in the form the
+// Kubernetes code uses. They are a view of the cluster's materials: Of reads it, and
+// k8ssecretstest.SetKubernetes writes it back.
 type KubernetesSecrets struct {
-	// CA issues the API server's certificate, the kubelets' client certificates and the clients'
-	// certificates.
+	// CA issues the API server's certificate and the client certificates of kubelets and other
+	// clients.
 	CA pki.CertKey `json:"ca"`
 	// FrontProxyCA issues the certificate the API server presents to aggregated API servers.
 	FrontProxyCA pki.CertKey `json:"frontProxyCA"`
 	// EtcdCA issues etcd's certificates and those of its clients.
 	EtcdCA pki.CertKey `json:"etcdCA"`
-	// KubeletServingCA issues the kubelets' serving certificates, which the API server alone
-	// trusts.
+	// KubeletServingCA issues the kubelets' serving certificates. Only the API server trusts it.
 	KubeletServingCA pki.CertKey `json:"kubeletServingCA"`
 	// ServiceAccountKey signs service account tokens (ES256), PEM PKCS#8.
 	ServiceAccountKey string `json:"serviceAccountKey"`
-	// EncryptionKey encrypts secrets in etcd, under the name EncryptionKeyName, which ciphertexts
-	// carry.
+	// EncryptionKey encrypts secrets in etcd. Each ciphertext includes its name, EncryptionKeyName.
 	EncryptionKey     []byte `json:"encryptionKey"`
 	EncryptionKeyName string `json:"encryptionKeyName"`
-	// Accepted holds what the components still trust besides the values above while one of them
-	// rotates.
+	// Accepted holds what the components trust in addition to the values above during a rotation.
 	Accepted KubernetesAccepted `json:"accepted,omitzero"`
 }
 
-// String names the CAs and never prints a key, so logging the secrets does not leak them.
+// String lists the CAs and never prints a key, so logging the secrets does not leak them.
 func (k KubernetesSecrets) String() string {
 	return fmt.Sprintf("k8ssecrets.KubernetesSecrets{ca: %v, frontProxyCA: %v, etcdCA: %v, kubeletServingCA: %v, serviceAccountKey: redacted, encryptionKey: redacted}",
 		k.CA, k.FrontProxyCA, k.EtcdCA, k.KubeletServingCA)
@@ -80,15 +77,15 @@ func (k KubernetesSecrets) GoString() string {
 	return k.String()
 }
 
-// caSlot is one Kubernetes CA: the material that holds it, and where the CA and the certificates
-// accepted besides it are kept.
+// caSlot is one Kubernetes CA: the name of its material, and where the CA and the additionally
+// accepted certificates are kept.
 type caSlot struct {
 	field    string
 	ca       *pki.CertKey
 	accepted *[]string
 }
 
-// caSlots lists the Kubernetes CAs in the order the Kubernetes code names them.
+// caSlots lists the Kubernetes CAs in a fixed order.
 func (k *KubernetesSecrets) caSlots() []caSlot {
 	return []caSlot{
 		{materialCA, &k.CA, &k.Accepted.CA},
@@ -98,7 +95,7 @@ func (k *KubernetesSecrets) caSlots() []caSlot {
 	}
 }
 
-// cas names the Kubernetes CAs, each with the prefix.
+// cas returns the Kubernetes CAs with their names, each starting with prefix.
 func (k *KubernetesSecrets) cas(prefix string) []pki.NamedCA {
 	var cas []pki.NamedCA
 	for _, slot := range k.caSlots() {
@@ -107,8 +104,8 @@ func (k *KubernetesSecrets) cas(prefix string) []pki.NamedCA {
 	return cas
 }
 
-// Validate checks that every CA is a CA certificate with its key and a key of its own, and the
-// sizes of the keys, naming them as a Kubernetes share does.
+// Validate checks the sizes of the keys, and that every CA is a CA certificate with its key and
+// that no two CAs share a key. Errors use the names of a Kubernetes share.
 func (k *KubernetesSecrets) Validate() error {
 	return k.validate("kubernetes.")
 }
@@ -135,10 +132,10 @@ func (k *KubernetesSecrets) validate(prefix string) error {
 	return nil
 }
 
-// Of reads a Kubernetes cluster's materials as the Kubernetes code reads them.
+// Of returns the Kubernetes view of a cluster's materials.
 func Of(s clustersecrets.Secrets) (KubernetesSecrets, error) {
-	// Each material is read as the nodes receive it: a rotation's next value is accepted in its
-	// accept phase.
+	// Read each material as the nodes receive it: in the accept phase of a rotation, the next value
+	// is already accepted.
 	get := func(name string) (*clustersecrets.Material, error) {
 		if m, ok := s.Materials[name]; !ok || m == nil {
 			return nil, fmt.Errorf("cluster %s holds no Kubernetes materials; generate them with chalkctl secrets sync --cluster %s", s.Cluster, s.Cluster)
@@ -185,9 +182,9 @@ func Of(s clustersecrets.Secrets) (KubernetesSecrets, error) {
 	return k, nil
 }
 
-// KubernetesAccepted holds what the Kubernetes components still trust besides what issues or
-// signs: CA certificates, service-account public keys (PEM) and encryption keys, which decrypt
-// but no longer encrypt.
+// KubernetesAccepted holds what the Kubernetes components trust in addition to the current values:
+// CA certificates, service-account public keys (PEM), and encryption keys that decrypt but do not
+// encrypt.
 type KubernetesAccepted struct {
 	CA                 []string        `json:"ca,omitempty"`
 	FrontProxyCA       []string        `json:"frontProxyCA,omitempty"`
@@ -197,7 +194,7 @@ type KubernetesAccepted struct {
 	EncryptionKeys     []EncryptionKey `json:"encryptionKeys,omitempty"`
 }
 
-// String counts what is accepted and never prints an encryption key.
+// String prints how much is accepted, and never an encryption key.
 func (a KubernetesAccepted) String() string {
 	return fmt.Sprintf("k8ssecrets.KubernetesAccepted{ca: %d, frontProxyCA: %d, etcdCA: %d, kubeletServingCA: %d, serviceAccountKeys: %d, encryptionKeys: %v}",
 		len(a.CA), len(a.FrontProxyCA), len(a.EtcdCA), len(a.KubeletServingCA), len(a.ServiceAccountKeys), a.EncryptionKeys)
@@ -206,13 +203,13 @@ func (a KubernetesAccepted) String() string {
 // GoString redacts like String.
 func (a KubernetesAccepted) GoString() string { return a.String() }
 
-// EncryptionKey is a key the API server decrypts with, under the name its ciphertexts carry.
+// EncryptionKey is a key the API server decrypts with. Name is the name in its ciphertexts.
 type EncryptionKey struct {
 	Name string `json:"name"`
 	Key  []byte `json:"key"`
 }
 
-// String names the key and never prints it.
+// String returns the key's name and never prints the key.
 func (k EncryptionKey) String() string {
 	return fmt.Sprintf("k8ssecrets.EncryptionKey{name: %s, redacted}", k.Name)
 }
@@ -220,17 +217,17 @@ func (k EncryptionKey) String() string {
 // GoString redacts like String.
 func (k EncryptionKey) GoString() string { return k.String() }
 
-// Fingerprint identifies the key without revealing it: a hash of the key, apart from the hashes
-// of certificates.
+// Fingerprint identifies the key without revealing it. It is a hash of the key that cannot be
+// mistaken for a certificate's hash.
 func (k EncryptionKey) Fingerprint() string {
 	sum := sha256.Sum256(append([]byte("chalkos encryption key\x00"), k.Key...))
 	return hex.EncodeToString(sum[:])
 }
 
-// ValidateAccepted checks what the Kubernetes components accept besides what issues or signs:
-// certificates of CAs, P-256 public keys, and encryption keys of the right size under names of
-// their own that the API server can tell apart. Without a service-account and an encryption key,
-// as in a worker's share, it accepts CA certificates alone.
+// ValidateAccepted checks what the Kubernetes components accept in addition to the current values.
+// Certificates must be those of CAs, public keys must be P-256, and encryption keys must have the
+// right size and unique names that the API server can tell apart. Without a service-account key and
+// an encryption key, as in a worker's share, only CA certificates are allowed.
 func (k KubernetesSecrets) ValidateAccepted() error {
 	return k.validateAccepted("kubernetes.")
 }
@@ -280,8 +277,9 @@ func (k KubernetesSecrets) validateAccepted(prefix string) error {
 	return nil
 }
 
-// validKeyName checks a name the API server prefixes ciphertexts with,
-// k8s:enc:secretbox:v1:<name>:, and that chalkctl prints: no colon, space or control character.
+// validKeyName checks the name of an encryption key. The API server writes it before ciphertexts,
+// as k8s:enc:secretbox:v1:<name>:, and chalkctl prints it, so it must have no colon, space or
+// control character.
 func validKeyName(name string) error {
 	if name == "" || strings.ContainsFunc(name, func(r rune) bool { return r == ':' || unicode.IsSpace(r) || unicode.IsControl(r) }) {
 		return fmt.Errorf("the name %q is empty or holds a colon, space or control character", name)
@@ -289,13 +287,13 @@ func validKeyName(name string) error {
 	return nil
 }
 
-// EncryptionKeys are the keys the API server decrypts with, the one that encrypts first.
+// EncryptionKeys returns the keys the API server decrypts with. The first one also encrypts.
 func (k KubernetesSecrets) EncryptionKeys() []EncryptionKey {
 	return append([]EncryptionKey{{Name: k.EncryptionKeyName, Key: k.EncryptionKey}}, k.Accepted.EncryptionKeys...)
 }
 
-// ServiceAccountPublicKeys are the public keys the API server accepts tokens of, the signing
-// key's first.
+// ServiceAccountPublicKeys returns the public keys whose tokens the API server accepts, starting
+// with that of the signing key.
 func (k KubernetesSecrets) ServiceAccountPublicKeys() ([]string, error) {
 	pub, err := pki.ServiceAccountPublicKey(k.ServiceAccountKey)
 	if err != nil {
@@ -304,8 +302,8 @@ func (k KubernetesSecrets) ServiceAccountPublicKeys() ([]string, error) {
 	return append([]string{pub}, k.Accepted.ServiceAccountKeys...), nil
 }
 
-// CABundle is the Kubernetes CAs trusted, the one that issues first; FrontProxyCABundle,
-// EtcdCABundle and KubeletServingCABundle are those of the front-proxy, etcd and kubelet serving
+// CABundle returns the trusted Kubernetes CAs, starting with the issuing one. FrontProxyCABundle,
+// EtcdCABundle and KubeletServingCABundle do the same for the front-proxy, etcd and kubelet serving
 // CAs.
 func (k KubernetesSecrets) CABundle() string {
 	return trustBundle(k.CA, k.Accepted.CA)
@@ -323,8 +321,8 @@ func (k KubernetesSecrets) KubeletServingCABundle() string {
 	return trustBundle(k.KubeletServingCA, k.Accepted.KubeletServingCA)
 }
 
-// trustBundle is the bundle of a CA that issues and the certificates accepted besides it, the
-// issuing one first.
+// trustBundle returns the bundle of the issuing CA, followed by the additionally accepted
+// certificates.
 func trustBundle(ca pki.CertKey, accepted []string) string {
 	return pki.Bundle(append([]string{ca.Certificate}, accepted...)...)
 }

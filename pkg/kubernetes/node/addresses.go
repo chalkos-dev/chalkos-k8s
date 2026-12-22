@@ -18,7 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
 
-// addressesTarget is the systemd target that says the node's addresses have settled.
+// addressesTarget is the systemd target that is reached once the node's addresses have settled.
 const addressesTarget = "chalkos-node-addresses.target"
 
 // Resolver waits up to timeout for the addresses the selector picks.
@@ -44,9 +44,9 @@ func (s State) pickAddresses(c kubernetes.Cluster, n kubernetes.Node, resolve Re
 	timeout := time.Duration(c.NodeIP.Timeout) * time.Second
 	picked, err := resolve(sel, timeout)
 	if err != nil {
-		// Units that add the node's addresses, such as a routing daemon's, order themselves before
-		// the target, which the preparation runs after. The resolver returns an error only once
-		// its deadline passed (nodeip.Wait), so the whole timeout went by.
+		// Units that add the node's addresses, such as a routing daemon's, are ordered before the
+		// target, and the preparation runs after it. The resolver returns an error only after its
+		// deadline (nodeip.Wait), so the whole timeout has passed.
 		err = fmt.Errorf("%w, %v after %s", err, timeout, addressesTarget)
 	}
 	if _, ok := errors.AsType[*nodeip.PinnedError](err); ok {
@@ -66,12 +66,12 @@ func (s State) pickAddresses(c kubernetes.Cluster, n kubernetes.Node, resolve Re
 	return picked, nil
 }
 
-// checkFlannelLinks refuses node addresses on interfaces flannel's VXLAN cannot use as they are:
-//   - flannel takes its MTU from the interface holding the node's address unless one is set,
-//     which on a loopback interface is far beyond any network's;
-//   - flannel gives its VXLAN devices that MTU minus 50, and the kernel limits them to the
-//     interface's MTU minus the encapsulation, 50 for IPv4 and 70 for IPv6, without telling
-//     flannel, so a dummy interface needs room for the MTU set.
+// checkFlannelLinks refuses node addresses on interfaces that flannel's VXLAN cannot use:
+//   - Unless an MTU is set, flannel takes it from the interface with the node's address. The MTU
+//     of a loopback interface is far larger than that of any network.
+//   - flannel gives its VXLAN devices that MTU minus 50. The kernel limits them to the interface's
+//     MTU minus the encapsulation, which is 50 for IPv4 and 70 for IPv6, and does not tell flannel.
+//     A dummy interface therefore needs room for the MTU that is set.
 func checkFlannelLinks(c kubernetes.Cluster, picked []nodeip.Address) error {
 	if c.Flannel == nil {
 		return nil
@@ -93,12 +93,12 @@ func checkFlannelLinks(c kubernetes.Cluster, picked []nodeip.Address) error {
 	return nil
 }
 
-// ReadNodeIPs reads the addresses Prepare picked, the primary family's first.
+// ReadNodeIPs reads the addresses that Prepare picked, starting with the primary family's.
 func (s State) ReadNodeIPs() ([]netip.Addr, error) {
 	return readAddresses(s.NodeIP())
 }
 
-// WritePin pins the node to the addresses, the ones the preparation picked and etcd advertises.
+// WritePin pins the node to the addresses, which the preparation picked and etcd advertises.
 func (s State) WritePin(ips []netip.Addr) error {
 	if len(ips) == 0 {
 		return errors.New("pin the node's addresses: there are none")
@@ -106,7 +106,7 @@ func (s State) WritePin(ips []netip.Addr) error {
 	return atomicfile.WriteFile(s.Pin(), nodeIPFile(ips), 0o644)
 }
 
-// ReadPin returns the addresses the node is pinned to, nil when it is not pinned.
+// ReadPin returns the addresses the node is pinned to, or nil if it is not pinned.
 func (s State) ReadPin() ([]netip.Addr, error) {
 	pin, err := readAddresses(s.Pin())
 	if errors.Is(err, fs.ErrNotExist) {
@@ -115,8 +115,8 @@ func (s State) ReadPin() ([]netip.Addr, error) {
 	return pin, err
 }
 
-// readAddresses reads a file of addresses, one per line, as nodeIPFile writes it. IPv4-mapped
-// addresses are returned in their IPv4 form. A file without an address is refused.
+// readAddresses reads a file of addresses in the format of nodeIPFile, one per line. IPv4-mapped
+// addresses are converted to IPv4. A file without an address is refused.
 func readAddresses(path string) ([]netip.Addr, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -136,7 +136,7 @@ func readAddresses(path string) ([]netip.Addr, error) {
 	return ips, nil
 }
 
-// nodeIPFile is the content of the file holding the addresses: one per line.
+// nodeIPFile returns the content of an address file, one address per line.
 func nodeIPFile(ips []netip.Addr) []byte {
 	var b strings.Builder
 	for _, ip := range ips {
@@ -145,8 +145,9 @@ func nodeIPFile(ips []netip.Addr) []byte {
 	return []byte(b.String())
 }
 
-// nodeSelector is how the node picks its addresses: a control-plane node that is pinned waits
-// for exactly its pinned addresses, any other node selects them as its cluster and identity say.
+// nodeSelector returns how the node picks its addresses. A pinned control-plane node waits for
+// exactly its pinned addresses. Any other node selects them by the settings of its cluster and its
+// own.
 func (s State) nodeSelector(c kubernetes.Cluster, n kubernetes.Node) (nodeip.Selector, error) {
 	if c.Kind == kubernetes.KindControlPlane {
 		pin, err := s.ReadPin()
@@ -158,9 +159,9 @@ func (s State) nodeSelector(c kubernetes.Cluster, n kubernetes.Node) (nodeip.Sel
 			for _, ip := range pin {
 				sel.Families = append(sel.Families, nodeip.FamilyOf(ip))
 			}
-			// The pin holds an address of each family the cluster was created with, the primary
-			// one first. Other families, or another order, would change the cluster's addressing
-			// and the addresses etcd's peers know the node by.
+			// The pin has one address for each family the cluster was created with, starting with
+			// the primary one. Different families, or a different order, would change the cluster's
+			// addressing and the addresses by which etcd's peers know the node.
 			if families := c.Families(); !slices.Equal(sel.Families, families) {
 				return nodeip.Selector{}, fmt.Errorf("the cluster was created with families %v; ipFamilies is %v; changing the families of a running cluster is not supported",
 					sel.Families, families)
@@ -171,9 +172,9 @@ func (s State) nodeSelector(c kubernetes.Cluster, n kubernetes.Node) (nodeip.Sel
 	return c.NodeIPSelector(n)
 }
 
-// checkVXLANSources refuses picked addresses outside the ranges the other nodes take VXLAN from.
-// The node's config was checked against them already, but an address picked from the subnets at
-// boot is known only now.
+// checkVXLANSources refuses picked addresses outside the ranges from which the other nodes accept
+// VXLAN. The node's config was already checked, but an address picked from the subnets is known
+// only at boot.
 func checkVXLANSources(picked []nodeip.Address, sources []netip.Prefix) error {
 	addrs := make([]netip.Addr, len(picked))
 	for i, a := range picked {
@@ -182,7 +183,7 @@ func checkVXLANSources(picked []nodeip.Address, sources []netip.Prefix) error {
 	return kubernetes.CheckVXLANSources(sources, addrs)
 }
 
-// vxlanAccept is what the firewall's VXLAN rule accepts for the node's addresses.
+// vxlanAccept returns what the firewall's VXLAN rule accepts for the node's addresses.
 func vxlanAccept(picked []nodeip.Address, sources []netip.Prefix) vxlan.Accept {
 	a := vxlan.Accept{Sources: sources}
 	for _, p := range picked {
@@ -191,11 +192,11 @@ func vxlanAccept(picked []nodeip.Address, sources []netip.Prefix) vxlan.Accept {
 	return a
 }
 
-// Firewall accepts VXLAN as p.VXLAN() says, or none when the file does not exist.
+// Firewall accepts VXLAN as described in the file p.VXLAN(). Without the file it accepts none.
 type Firewall func(p Paths) error
 
-// VXLANRule is the Firewall that fills the table k8s-vxlan from p.VXLAN() with rule, which
-// prints the table to the journal; the error points there.
+// VXLANRule returns the Firewall that fills the table k8s-vxlan from p.VXLAN() with rule. rule
+// prints the table to the journal, and an error refers to it.
 func VXLANRule(rule vxlan.Rule) Firewall {
 	return func(p Paths) error {
 		if err := rule.Apply(p.VXLAN()); err != nil {

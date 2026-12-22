@@ -15,8 +15,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// NodeType is the spec.type of the Kubernetes Node document among docs: controlplane or worker;
-// empty without one.
+// NodeType returns the spec.type of the Kubernetes Node document in docs, controlplane or worker,
+// or "" without one.
 func NodeType(docs []config.Document) string {
 	kind := ""
 	for _, d := range docs {
@@ -28,9 +28,9 @@ func NodeType(docs []config.Document) string {
 	return kind
 }
 
-// NodeDocuments are the documents of a node's files that the node gets: all of them on a control
-// plane, and all but the Addon documents on any other node. An Addon's objects go to the
-// cluster's API, which only control planes apply.
+// NodeDocuments returns those of a node's documents that are sent to the node. A control plane gets
+// all of them, any other node all except the Addon documents. Only control planes apply an Addon's
+// objects to the cluster's API.
 func NodeDocuments(docs []config.Document) []config.Document {
 	if NodeType(docs) == kubernetes.KindControlPlane {
 		return docs
@@ -44,18 +44,21 @@ func NodeDocuments(docs []config.Document) []config.Document {
 	return out
 }
 
-// clusterKinds are the kinds every node of the cluster holds alike: each node builds the cluster
-// from its own documents, so nodes that differ would each run another one. Every node pulls from
-// the endpoints of the ClusterRegistry, and every control plane serves one of them.
+// clusterKinds are the kinds that must be the same on every node of the cluster. Each node builds
+// the cluster from its own documents, so different documents would result in different clusters.
+// Every node pulls from the endpoints of the ClusterRegistry, and every control plane serves one of
+// them.
 var clusterKinds = []string{"Cluster", "Flannel", clusterregistry.Kind}
 
-// Endpoint returns the API server URL that the nodes' Cluster documents share, resolved against
-// the Endpoint document their endpoint references, or "" when no node has a Cluster document or
-// it names no endpoint;
-// documents gives a node's documents. Nodes without a Cluster document are skipped. Nodes whose
-// Cluster, Flannel or ClusterRegistry specs, or the specs of the Endpoints their Cluster references,
-// differ as written, apart from the order of vxlanSourceSubnets, are refused, whatever the documents
-// are called; a field left to its default differs from one set to it.
+// Endpoint returns the API server URL that the nodes' Cluster documents share. It is resolved with
+// the Endpoint document that they reference. It is "" if no node has a Cluster document or if that
+// has no endpoint. documents returns a node's documents. Nodes without a Cluster document are
+// skipped.
+//
+// The nodes must have the same Cluster, Flannel and ClusterRegistry specs, and the same specs of
+// the Endpoints that their Cluster references. The specs are compared as written, so a missing
+// field differs from one set to its default. The names of the documents and the order of
+// vxlanSourceSubnets do not matter.
 func Endpoint(nodes []string, documents func(name string) ([]config.Document, error)) (string, error) {
 	var members []string
 	held := map[string]map[string]map[string]any{}
@@ -89,11 +92,11 @@ func Endpoint(nodes []string, documents func(name string) ([]config.Document, er
 	if err := kdoc.DecodeSpec(&k); err != nil {
 		return "", fmt.Errorf("node %s: %w", members[0], err)
 	}
-	// A Cluster document that names no endpoint, which its schema refuses, names no URL either.
+	// Without an endpoint, which the schema refuses, there is no URL.
 	if k.Endpoint.EndpointRef.Name == "" {
 		return "", nil
 	}
-	// The Cluster specs are alike, so every node references the same Endpoints.
+	// The Cluster specs are the same, so every node references the same Endpoints.
 	for _, name := range k.endpointNames() {
 		if err := alike("Endpoint", members, func(n string) map[string]any { return endpointSpec(docsOf[n], name) }); err != nil {
 			return "", err
@@ -106,7 +109,8 @@ func Endpoint(nodes []string, documents func(name string) ([]config.Document, er
 	return e.url, nil
 }
 
-// endpointNames are the names of the Endpoints the Cluster spec references, each once.
+// endpointNames returns the names of the Endpoints that the Cluster spec references, without
+// duplicates.
 func (k clusterSpec) endpointNames() []string {
 	names := []string{k.Endpoint.EndpointRef.Name}
 	if v := k.VIP.EndpointRef; v != nil && v.Name != names[0] {
@@ -115,7 +119,7 @@ func (k clusterSpec) endpointNames() []string {
 	return names
 }
 
-// endpointSpec is the spec of the Endpoint document of the name among docs; nil without one.
+// endpointSpec returns the spec of the Endpoint document with the name in docs, or nil without one.
 func endpointSpec(docs config.Documents, name string) map[string]any {
 	for _, d := range docs.Of(config.CoreAPI, "Endpoint") {
 		if d.Name == name {
@@ -129,7 +133,7 @@ func endpointSpec(docs config.Documents, name string) map[string]any {
 	return nil
 }
 
-// clusterSpecs returns the spec of each cluster kind among docs, nil for one they lack.
+// clusterSpecs returns the spec of each cluster kind in docs, or nil if there is no such document.
 func clusterSpecs(docs []config.Document) (map[string]map[string]any, error) {
 	found := map[string][]map[string]any{}
 	for _, d := range docs {
@@ -153,10 +157,12 @@ func clusterSpecs(docs []config.Document) (map[string]map[string]any, error) {
 	return out, nil
 }
 
-// alike refuses nodes whose specs of the kind, nil for none, differ. When some nodes hold none,
-// the message names the nodes of each spec in the order of their first node; otherwise it names
-// the first field whose values differ, in config.ComparePaths order, and the nodes of each of its
-// values. Flannel's vxlanSourceSubnets compare as a set.
+// alike returns an error if the nodes' specs of the kind differ. spec returns nil for a node
+// without one.
+//
+// If some nodes have no spec, the message lists the nodes of each spec, in the order of their first
+// node. Otherwise it has the first field that differs, in config.ComparePaths order, and the nodes
+// of each of its values. The order of Flannel's vxlanSourceSubnets does not matter.
 func alike(kind string, nodes []string, spec func(string) map[string]any) error {
 	specs := make([]any, len(nodes))
 	missing := false
@@ -200,8 +206,8 @@ func alike(kind string, nodes []string, spec func(string) map[string]any) error 
 	return fmt.Errorf("the nodes hold different %s specs: %s; every node of the cluster holds the same Cluster, Flannel, ClusterRegistry and Endpoint specs", kind, strings.Join(parts, ", "))
 }
 
-// normalized is a spec of the kind as alike compares it: Flannel's vxlanSourceSubnets sorted, as
-// their order makes no difference to the ranges flannel takes VXLAN from.
+// normalized returns a spec of the kind in the form that alike compares. It sorts Flannel's
+// vxlanSourceSubnets, because their order does not matter to flannel.
 func normalized(kind string, spec map[string]any) map[string]any {
 	subnets, ok := spec["vxlanSourceSubnets"].([]any)
 	if kind != "Flannel" || !ok {
@@ -214,9 +220,10 @@ func normalized(kind string, spec map[string]any) map[string]any {
 	return out
 }
 
-// firstDifference returns the first field whose leaves differ among the specs, as
-// spec.vip.addresses[0], with each spec's value as JSON or "unset"; the field is "" when the specs
-// are equal. Inside lists of different lengths it names the list, with each spec's whole list.
+// firstDifference returns the first field that differs among the specs, such as
+// spec.vip.addresses[0], and each spec's value as JSON or "unset". If the difference is in lists of
+// different lengths, the field is the list and the values are the whole lists. The field is "" if
+// the specs are equal.
 func firstDifference(specs []any) (string, []any) {
 	if !slices.ContainsFunc(specs, func(s any) bool { return !reflect.DeepEqual(s, specs[0]) }) {
 		return "", nil
@@ -239,8 +246,8 @@ func firstDifference(specs []any) (string, []any) {
 				empty = empty && (l.Value == "{}" || l.Value == "[]")
 			}
 		}
-		// An empty object or list in one spec is no field to name when another holds fields below
-		// it.
+		// Skip an empty object or list if another spec has fields below it. One of those fields is
+		// reported.
 		if empty && i+1 < len(paths) && len(paths[i+1].Path) > len(p.Path) && slices.Equal(paths[i+1].Path[:len(p.Path)], p.Path) {
 			continue
 		}
@@ -254,7 +261,7 @@ func firstDifference(specs []any) (string, []any) {
 		}
 		return "spec." + config.ShowPath(specs[holder], p.Path), values
 	}
-	// Specs that flatten alike but differ, such as {"0": 1} and [1].
+	// These specs differ although their fields look the same, for example {"0": 1} and [1].
 	whole := make([]any, len(specs))
 	for i, s := range specs {
 		whole[i] = show(s)
@@ -262,8 +269,8 @@ func firstDifference(specs []any) (string, []any) {
 	return "spec", whole
 }
 
-// listsOf reports whether the specs hold lists of different lengths at path, and if so each
-// spec's value there as JSON or "unset".
+// listsOf reports whether the specs have lists of different lengths at path. If so, it also returns
+// each spec's value there as JSON or "unset".
 func listsOf(specs []any, path []string) (bool, []any) {
 	values := make([]any, len(specs))
 	lengths := map[int]bool{}
@@ -300,7 +307,7 @@ func listsOf(specs []any, path []string) (bool, []any) {
 	return len(lengths) > 1, values
 }
 
-// show writes a value as JSON without HTML escaping.
+// show returns a value as JSON without HTML escaping.
 func show(v any) string {
 	var b strings.Builder
 	e := json.NewEncoder(&b)
@@ -311,13 +318,13 @@ func show(v any) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// valueGroup is the nodes of one value, in their order.
+// valueGroup is the nodes with the same value, in their order.
 type valueGroup struct {
 	value any
 	nodes []string
 }
 
-// groupNodes groups the nodes by their values, the group of the first node first.
+// groupNodes groups the nodes by their values. The groups are in the order of their first node.
 func groupNodes(nodes []string, values []any) []*valueGroup {
 	var groups []*valueGroup
 	for i, n := range nodes {

@@ -5,8 +5,8 @@ import (
 	"testing"
 )
 
-// skewCluster is clusterJSON's cluster with a kubelet of the version and the API server,
-// controller-manager, scheduler and kube-proxy of the versions given.
+// skewCluster returns clusterJSON's cluster with the given versions of the kubelet, API server,
+// controller-manager, scheduler and kube-proxy.
 func skewCluster(t *testing.T, kubelet, api, cm, sched, proxy string) Cluster {
 	t.Helper()
 	c, err := ReadCluster(writeFile(t, clusterJSON))
@@ -22,7 +22,7 @@ func skewCluster(t *testing.T, kubelet, api, cm, sched, proxy string) Cluster {
 	return c
 }
 
-// Kubernetes's version skew policy, at each boundary.
+// Checks each boundary of Kubernetes's version skew policy.
 func TestClusterVersionSkew(t *testing.T) {
 	for name, tc := range map[string]struct {
 		kubelet, api, cm, sched, proxy string
@@ -61,8 +61,9 @@ func TestClusterVersionSkew(t *testing.T) {
 	}
 }
 
-// A reference by digest alone carries no version; etcd, CoreDNS and the pause image need a
-// reference alone, and flannel's image goes with flannel.
+// A reference with only a digest has no version and is refused for the Kubernetes components. For
+// etcd, CoreDNS and the pause image any reference will do. flannel's image is needed only with
+// flannel.
 func TestClusterImages(t *testing.T) {
 	const digest = "@sha256:e190f914a6cc21cab9268485d1ae7282fdeab1315ac64b668aa42d732fd1061d"
 	for name, tc := range map[string]struct {
@@ -96,7 +97,7 @@ func TestClusterImages(t *testing.T) {
 	}
 }
 
-// The cluster fact's API server version is the one images.apiServer's tag names.
+// The API server version in the cluster fact comes from the tag of images.apiServer.
 func TestClusterAPIServerVersion(t *testing.T) {
 	for _, v := range []string{"1.37.0", ""} {
 		c := skewCluster(t, "1.37.1", "v1.37.1", "v1.37.1", "v1.37.1", "v1.37.1")

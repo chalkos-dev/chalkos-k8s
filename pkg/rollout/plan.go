@@ -13,28 +13,28 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/translate"
 )
 
-// PlanArgs are the plan hook's: every node of the cluster the run read, with the config and image
-// it runs and is given and its facts, and the run's flags.
+// PlanArgs are the arguments of the plan hook: every node of the cluster that the run read, with
+// its current and desired config and image and its facts, and the run's flags.
 type PlanArgs struct {
 	Nodes map[string]PlanNode `json:"nodes"`
 	Flags Flags               `json:"flags"`
 }
 
-// Flags are the k8s descriptor's flags, at the values the run's --set gave them.
+// Flags are the flags of the k8s descriptor, with the values from the run's --set.
 type Flags struct {
 	AllowDowngrade bool `json:"allowDowngrade"`
 	DeleteEmptyDir bool `json:"deleteEmptyDir"`
 }
 
-// PlanNode is a node of the plan's arguments. Its status is the facts hook's answer, of which
-// the plan reads NodeFacts.
+// PlanNode is a node in the plan's arguments. Its status is the answer of the facts hook; the plan
+// only reads the part in NodeFacts.
 type PlanNode struct {
 	Running PlanState      `json:"running"`
 	Desired PlanState      `json:"desired"`
 	Status  map[string]any `json:"status"`
 }
 
-// facts are what the plan reads of the node's facts.
+// facts returns the part of the node's facts that the plan reads.
 func (p PlanNode) facts() (NodeFacts, error) {
 	var f NodeFacts
 	data, err := json.Marshal(p.Status)
@@ -44,13 +44,13 @@ func (p PlanNode) facts() (NodeFacts, error) {
 	return f, err
 }
 
-// PlanState is a node's config and image: those it runs, or those the run gives it.
+// PlanState is a node's config and image, either the current or the desired ones.
 type PlanState struct {
 	Config PlanConfig `json:"config"`
 	Image  ImageFacts `json:"image"`
 }
 
-// PlanConfig is a node's config as a descriptor reads it.
+// PlanConfig is a node's config in the form a descriptor reads.
 type PlanConfig struct {
 	Version   string     `json:"version"`
 	Documents []Document `json:"documents"`
@@ -64,24 +64,24 @@ type Document struct {
 	Spec       map[string]any `json:"spec"`
 }
 
-// ImageFacts are an image's flavor facts as a descriptor reads them as node.image: the kubelet's
-// release, the pod network and whether the image is of the container platform; empty for an image
-// without them.
+// ImageFacts are an image's flavor facts, which a descriptor reads as node.image: the kubelet's
+// release, the pod network and whether the image is for the container platform. They are empty for
+// an image without them.
 type ImageFacts struct {
 	Kubernetes string `json:"kubernetes,omitempty"`
 	CNI        string `json:"cni,omitempty"`
 	Container  bool   `json:"container,omitempty"`
 }
 
-// NodeFacts are what the plan reads of a node's facts, node.status.k8s: its kind and the
+// NodeFacts is the part of a node's facts, node.status.k8s, that the plan reads: its type and the
 // releases it runs.
 type NodeFacts struct {
 	Kind     string   `json:"kind"`
 	Versions Versions `json:"versions"`
 }
 
-// Versions are the releases a node runs, as 1.37.3: the API server its running config names and
-// its image's kubelet.
+// Versions are the releases a node runs, such as 1.37.3: the API server of its running config and
+// the kubelet of its image.
 type Versions struct {
 	APIServer string `json:"apiServer"`
 	Kubelet   string `json:"kubelet"`
@@ -90,13 +90,13 @@ type Versions struct {
 // ControlPlane is the kind of a control plane in a node's facts.
 const ControlPlane = k8s.KindControlPlane
 
-// PlanFacts are the plan hook's answer: the stages, in the engine's stage format.
+// PlanFacts is the answer of the plan hook: the stages, in the engine's format.
 type PlanFacts struct {
 	Stages []PlanStage `json:"stages"`
 }
 
-// PlanStage is a stage of the plan: the nodes select holds for get the desired config and the
-// image named, once requires holds; a stage whose done holds is skipped.
+// PlanStage is a stage of the plan. It starts once requires is true and gives the nodes matched by
+// select the desired config and the named image. It is skipped if done is already true.
 type PlanStage struct {
 	Name     string         `json:"name"`
 	Select   string         `json:"select"`
@@ -107,35 +107,41 @@ type PlanStage struct {
 	Versions map[string]any `json:"versions,omitempty"`
 }
 
-// atNewAPIServer holds when every bootstrapped control plane's running config names the stage's
-// API server.
+// atNewAPIServer is true once the running config of every bootstrapped control plane names the
+// stage's API server.
 const atNewAPIServer = `cluster.nodes.filter(n, n.role.coordinator && n.status.k8s.phase == "bootstrapped").all(n, n.status.k8s.versions.apiServer == stage.versions.apiServer)`
 
-// planNode is what Plan reads of a node of the cluster.
+// planNode is what Plan needs to know about a node.
 type planNode struct {
 	name, kind string
-	// api and kubelet are what it runs; zero when unknown.
+	// api and kubelet are the running versions, zero if unknown.
 	api, kubelet imageref.Version
-	// wantAPI is the API server its desired config names, and wantsAPI whether it names one;
-	// newKubelet its desired image's kubelet when the image changes.
+	// wantAPI is the API server of the desired config, and wantsAPI says whether it has one.
+	// newKubelet is the kubelet of the desired image if the image changes.
 	wantAPI    imageref.Version
 	wantsAPI   bool
 	newKubelet *imageref.Version
 }
 
-// Plan splits a change of the cluster into stages when it changes the API server, patch releases
-// included: the control planes first, one at a time as the descriptor orders them, then the other
-// nodes once every control plane runs the new API server. When an upgrade's
-// kubelet would be newer than the API servers the control planes run, the control planes get the
-// config on the images they run first, and every node the image after. A change that leaves the
-// API server is no stage.
+// Plan splits a change of the cluster into stages if it changes the API server, including patch
+// releases. The control planes go first, one at a time in the descriptor's order. The other nodes
+// follow once every control plane runs the new API server.
 //
-// It denies, holding the API server the desired config names to Kubernetes's version skew policy
-// against what the nodes run: two versions named (VERSIONS_DIFFER); another major
-// (MAJOR_DIFFERS); a minor skipped either way (MINOR_SKIPPED); a minor downgrade
-// (DOWNGRADE_UNSUPPORTED) unless allowDowngrade is set and a control plane still runs the older
-// minor, as when a rollback of an upgrade some control planes have not reached is finished; a kubelet newer than the API server (KUBELET_NEWER) or
-// more than three minors older (KUBELET_TOO_OLD); and a version it cannot read (VERSION_UNKNOWN).
+// An upgrade's kubelet may be newer than the API servers the control planes run. The control planes
+// then first get only the config, on their current images, and every node gets the image
+// afterwards. A change that keeps the API server needs no stages.
+//
+// Plan compares the desired API server with what the nodes run and applies Kubernetes's version
+// skew policy. It denies:
+//   - two different versions in the desired configs (VERSIONS_DIFFER),
+//   - another major version (MAJOR_DIFFERS),
+//   - skipping a minor, up or down (MINOR_SKIPPED),
+//   - a downgrade by a minor (DOWNGRADE_UNSUPPORTED), unless allowDowngrade is set and a control
+//     plane still runs the older minor. That finishes the rollback of an upgrade that has not
+//     reached every control plane,
+//   - a kubelet newer than the API server (KUBELET_NEWER) or more than three minors older
+//     (KUBELET_TOO_OLD),
+//   - a version it cannot read (VERSION_UNKNOWN).
 func Plan(a PlanArgs) hook.Result[PlanFacts] {
 	var nodes []planNode
 	for _, name := range slices.Sorted(maps.Keys(a.Nodes)) {
@@ -171,7 +177,7 @@ func Plan(a PlanArgs) hook.Result[PlanFacts] {
 	return hook.OK(PlanFacts{Stages: stagesOf(nodes, next)}, "the API server goes to %s", next.Release())
 }
 
-// readPlanNode reads the versions of a node of the plan's arguments.
+// readPlanNode reads the versions of a node from the plan's arguments.
 func readPlanNode(name string, p PlanNode) (planNode, error) {
 	f, err := p.facts()
 	if err != nil {
@@ -201,8 +207,8 @@ func readPlanNode(name string, p PlanNode) (planNode, error) {
 	return n, nil
 }
 
-// apiServerIn is the version of the API server the Cluster document of docs names; false without
-// one.
+// apiServerIn returns the version of the API server in the Cluster document of docs, or false
+// without a Cluster document.
 func apiServerIn(docs []Document) (imageref.Version, bool, error) {
 	for _, d := range docs {
 		if d.APIVersion != translate.API || d.Kind != "Cluster" {
@@ -216,8 +222,9 @@ func apiServerIn(docs []Document) (imageref.Version, bool, error) {
 	return imageref.Version{}, false, nil
 }
 
-// extreme is the node of kind ("" for any) whose version of what pick reads is the oldest, or
-// with newest the newest, in name order on a tie; nil when none is of kind or knows it.
+// extreme returns the node with the oldest version, or with newest the newest, of what pick reads.
+// It only looks at nodes of the type kind, or at all if kind is "". On a tie the first name wins.
+// It returns nil if there is no such node with a known version.
 func extreme(nodes []planNode, kind string, pick func(planNode) imageref.Version, newest bool) *planNode {
 	var best *planNode
 	for i := range nodes {
@@ -239,14 +246,15 @@ func extreme(nodes []planNode, kind string, pick func(planNode) imageref.Version
 
 func apiServer(n planNode) imageref.Version { return n.api }
 
-// runsMinor reports whether a node of kind runs an API server of v's minor release.
+// runsMinor reports whether a node of the type kind runs an API server of the same minor release as
+// v.
 func runsMinor(nodes []planNode, kind string, v imageref.Version) bool {
 	return slices.ContainsFunc(nodes, func(n planNode) bool {
 		return n.kind == kind && n.api != (imageref.Version{}) && n.api.Major == v.Major && n.api.Minor == v.Minor
 	})
 }
 
-// kubeletAfter is the kubelet the node runs once the run gave it its image.
+// kubeletAfter returns the kubelet the node will have after the run.
 func kubeletAfter(n planNode) imageref.Version {
 	if n.newKubelet != nil {
 		return *n.newKubelet
@@ -254,8 +262,8 @@ func kubeletAfter(n planNode) imageref.Version {
 	return n.kubelet
 }
 
-// checkKubelets refuses an image whose kubelet would be newer than the oldest API server the
-// control planes run, minor releases compared, or of another major.
+// checkKubelets refuses an image whose kubelet has a newer minor release than the oldest API server
+// of the control planes, or another major version.
 func checkKubelets(nodes []planNode) hook.Result[PlanFacts] {
 	oldest := extreme(nodes, ControlPlane, apiServer, false)
 	if oldest == nil {
@@ -274,8 +282,8 @@ func checkKubelets(nodes []planNode) hook.Result[PlanFacts] {
 	return hook.OK(PlanFacts{Stages: []PlanStage{}}, "the API server stays")
 }
 
-// checkAPIServer holds the API server next to the version skew policy against what the nodes run
-// and the kubelets the run gives them; nil when it passes.
+// checkAPIServer checks the API server next against the version skew policy, using what the nodes
+// run and the kubelets they will get. It returns nil if next is allowed.
 func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool) *hook.Result[PlanFacts] {
 	deny := func(reason, format string, args ...any) *hook.Result[PlanFacts] {
 		r := hook.Denied[PlanFacts](reason, format, args...)
@@ -312,10 +320,10 @@ func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool
 	return nil
 }
 
-// stagesOf are the stages that take the cluster to the API server next: the control planes, then
-// the other nodes once every control plane runs it, as Kubernetes's version skew policy has
-// control planes go first; with kubelets that would be newer than the API servers the control
-// planes run, the control planes' config alone first, then every node's image.
+// stagesOf returns the stages that move the cluster to the API server next. Kubernetes's version
+// skew policy requires the control planes to go first and the other nodes to follow once every
+// control plane runs it. If the new kubelets would be newer than the running API servers, the
+// control planes first get only the config, and then every node gets its image.
 func stagesOf(nodes []planNode, next imageref.Version) []PlanStage {
 	image, ahead := "running", false
 	oldest := extreme(nodes, ControlPlane, apiServer, false)

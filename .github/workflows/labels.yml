@@ -1,5 +1,5 @@
-# Creates or updates the repository's labels from .github/labels.yml on a push to main that
-# changes it. Labels the file does not name stay.
+# Creates or updates the repository's labels from .github/labels.yml. Labels missing from the file
+# are left as they are.
 name: labels
 
 on:

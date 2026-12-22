@@ -75,7 +75,7 @@ func TestBootstrapRefusals(t *testing.T) {
 	write(t, filepath.Join(etcdData.k.state.EtcdData, "member", "snap", "db"), "")
 	noAddress := kubernetesNode(t, k8s.KindControlPlane, true)
 	kubernetestest.WithoutAddress(t, noAddress.k.state.Paths, "no node address matches validSubnets 192.168.100.0/24 (the node has 10.0.2.15 on eth0)")
-	// A preparation that picked the address and still writes the certificates.
+	// This preparation has picked the address but is still writing the certificates.
 	preparing := kubernetesNode(t, k8s.KindControlPlane, true)
 	if err := os.Remove(preparing.k.state.PreparedMarker()); err != nil {
 		t.Fatal(err)
@@ -145,16 +145,15 @@ func TestBootstrapReturnsBeforeManifestsApplied(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("err = %v, want deadline exceeded", err)
 		}
-		// The node stays committed: it never initialises a second cluster.
+		// The node stays committed, so it never initialises a second cluster.
 		if m, _, _ := s.k.state.ReadMembership(); m != knode.MembershipBootstrapped {
 			t.Error("the node lost its bootstrap marker")
 		}
 	})
 }
 
-// The restart action, as a delivery that changes the cluster's settings runs it, during a bootstrap
-// that waits for the add-ons leaves the bootstrap waiting for the loop started since, which applies
-// them.
+// A delivery that changes the cluster's settings runs the restart action. If a bootstrap is waiting
+// for the add-ons then, it keeps waiting, and the newly started loop applies them.
 func TestRestartDuringBootstrap(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -193,9 +192,9 @@ func TestRestartDuringBootstrap(t *testing.T) {
 	})
 }
 
-// The status says the add-ons are applied once the control plane's loop applied them: after a
-// restart of the loops or of chalkd, only once the loop started since applied them again. A
-// reload of the loop keeps them applied.
+// The status says that the add-ons are applied once the control plane's loop applied them. After a
+// restart of the loops or of chalkd, the new loop has to apply them first. A reload of the loop
+// does not reset the status.
 func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -247,9 +246,9 @@ func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 			t.Error("the add-ons are not applied once the loop applied them again")
 		}
 
-		// the agent starts again: a new one over the same files. It gets the hooks the test set
-		// alone, one by one: newSide fills the others with methods of the side it makes, and those of
-		// s.k would reach the stopped side's state.
+		// Restart the agent: a new one over the same files. Copy only the hooks the test set.
+		// newSide fills the others with methods of its own side, and those of s.k would use the
+		// stopped side's state.
 		s.Stop()
 		h := s.k.hooks
 		again := &testNode{k: newSide(Options{
@@ -276,7 +275,7 @@ func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 	})
 }
 
-// readyServer is an API server whose /readyz answers ok once ready is set.
+// readyServer returns an API server whose /readyz answers ok once ready is set.
 func readyServer(t *testing.T, ready *atomic.Bool) *rest.Config {
 	t.Helper()
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -311,7 +310,7 @@ func TestEtcdInitialisedAfterReadiness(t *testing.T) {
 	}
 
 	ready.Store(true)
-	// The objects fail, so applying fails after the API server answered ready.
+	// The objects fail, so applying fails after the API server is already ready.
 	if _, err := k.applyOnce(context.Background(), c, cfg); err == nil {
 		t.Fatal("applied objects that fail")
 	}
@@ -330,7 +329,7 @@ func TestStatusEtcdDataMissing(t *testing.T) {
 	}
 }
 
-// The control plane's loop starts again after an error, with the share as STATE holds it then.
+// The control plane's loop restarts after an error and reads the share from STATE again.
 func TestControlPlaneLoopRestarts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -366,7 +365,7 @@ func TestControlPlaneLoopRestarts(t *testing.T) {
 	})
 }
 
-// chalkd starts before the preparation at boot; the control plane's loop waits for it.
+// At boot chalkd starts before the preparation, and the control plane's loop waits for it.
 func TestControlPlaneLoopWaitsForPreparation(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -387,7 +386,7 @@ func TestControlPlaneLoopWaitsForPreparation(t *testing.T) {
 			return ctx.Err()
 		}
 		k.startLoops()
-		// The loop tries and fails several times meanwhile.
+		// Leave time for several failed attempts of the loop.
 		time.Sleep(time.Minute)
 		synctest.Wait()
 		select {
@@ -438,21 +437,21 @@ func TestCredentialIsShortLived(t *testing.T) {
 	}
 }
 
-// Once chalkd stops, a startLoops or reloadControlPlane that arrives meanwhile, as from
-// ApplyConfig, starts no loop again.
+// Once chalkd stops, a late startLoops or reloadControlPlane, for example from ApplyConfig, starts
+// no loop.
 func TestStartAfterStopDoesNothing(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
 	p := k.state
 	k.stop()
-	// Not bootstrapped, the node would join.
+	// The node is not bootstrapped, so this would start the join.
 	k.startLoops()
 	k.reloadControlPlane()
 	write(t, p.BootstrappedMarker(), "")
 	write(t, p.Pin(), "192.168.100.11\n")
 	k.startLoops()
 	k.reloadControlPlane()
-	// Each decides under k.mu, and a loop runs only in the group it makes.
+	// Both calls decide under k.mu, and a loop only runs in a group they create.
 	k.mu.Lock()
 	started, joining, group := k.started, k.joining, k.group
 	k.mu.Unlock()
@@ -461,7 +460,7 @@ func TestStartAfterStopDoesNothing(t *testing.T) {
 	}
 }
 
-// A reload starts the control plane's loop again once the one before ended.
+// A reload starts the control plane's loop again only after the previous one ended.
 func TestReloadWaitsForTheLoopToEnd(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -473,7 +472,7 @@ func TestReloadWaitsForTheLoopToEnd(t *testing.T) {
 			events <- "start"
 			applied(1)
 			<-ctx.Done()
-			// A loop that takes a while to end must have ended before the next starts.
+			// This loop takes a while to end. The next one must not start before that.
 			time.Sleep(50 * time.Millisecond)
 			events <- "end"
 			return ctx.Err()
@@ -509,7 +508,7 @@ func TestControlPlaneRenewsItsCertificates(t *testing.T) {
 	if err != nil || due {
 		t.Fatalf("due %v, %v with new certificates", due, err)
 	}
-	// Due once a third of a year remains.
+	// A renewal is due once a third of a year remains.
 	if due, _, _ := leaves.Due(expires.Add(-130 * 24 * time.Hour)); due {
 		t.Error("due with 130 days left")
 	}
@@ -530,8 +529,9 @@ func TestControlPlaneRenewsItsCertificates(t *testing.T) {
 	}
 }
 
-// staleStaticPod makes the API server's static pod name other certificates than the current
-// ones, as a renewal interrupted before it rendered the pods leaves it, and returns the manifest.
+// staleStaticPod makes the API server's static pod refer to other certificates than the current
+// ones, as after a renewal that was interrupted before it rendered the pods. It returns the
+// manifest.
 func staleStaticPod(t *testing.T, p knode.State) string {
 	t.Helper()
 	path := filepath.Join(p.Manifests(), "kube-apiserver.json")
@@ -581,7 +581,7 @@ func TestControlPlaneRendersStaleStaticPods(t *testing.T) {
 		t.Error("the renewal issued certificates again while the pods ran on the previous ones")
 	}
 
-	// The control plane's loop renders them as it starts.
+	// The control plane's loop renders the static pods when it starts.
 	k.stopLoops(context.Background())
 	staleStaticPod(t, p)
 	k.startLoops()
@@ -591,8 +591,8 @@ func TestControlPlaneRendersStaleStaticPods(t *testing.T) {
 	})
 }
 
-// Stopping the loops, as before the node leaves etcd, waits for a renewal of the control plane's
-// certificates that runs, which would render static pods.
+// Stopping the loops, as before the node leaves etcd, waits for a running renewal of the control
+// plane's certificates, because that would render static pods.
 func TestStopLoopsWaitsForTheCertificateRenewal(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -632,8 +632,8 @@ func TestStopLoopsWaitsForTheCertificateRenewal(t *testing.T) {
 	})
 }
 
-// TestObjectsAreTheAddOnsThenTheAddonDocuments: chalkd applies the add-ons it renders for the
-// cluster, then the objects of the stored Addon documents.
+// TestObjectsAreTheAddOnsThenTheAddonDocuments checks that chalkd applies the add-ons it renders
+// for the cluster first and then the objects of the stored Addon documents.
 func TestObjectsAreTheAddOnsThenTheAddonDocuments(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, false)
 	k := newSide(Options{Hooks: Hooks{Addons: func() ([]config.Document, error) { return s.addons, nil }}})
@@ -659,8 +659,8 @@ spec: {objects: [{apiVersion: v1, kind: Namespace, metadata: {name: apps}}]}
 	}
 }
 
-// Objects that fail to apply, such as a bad Addon document's, leave the approver of kubelet
-// serving certificates running while the apply retries.
+// When objects fail to apply, such as those of a bad Addon document, the approver of kubelet
+// serving certificates keeps running while the apply is retried.
 func TestApproverRunsWhileObjectsFail(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -693,9 +693,9 @@ func TestApproverRunsWhileObjectsFail(t *testing.T) {
 	}
 }
 
-// The add-ons are applied whether or not the retired names' admission policy can be: the
-// approver applies the policy and reports its failures apart, so an API server that refuses the
-// policy, here by answering nothing but its readiness, still gets the add-ons.
+// The add-ons are applied even when the admission policy for retired names cannot be. The approver
+// applies the policy and reports its failures separately. The API server of this test refuses the
+// policy by answering nothing but its readiness, and still gets the add-ons.
 func TestApplyOnceLeavesTheRevokedNodesToTheApprover(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	k := s.k
@@ -712,8 +712,8 @@ func TestApplyOnceLeavesTheRevokedNodesToTheApprover(t *testing.T) {
 	}
 }
 
-// After a reboot chalkd's loops start before the preparation wrote the control plane's
-// certificates: the renewal waits for them and issues none of its own.
+// After a reboot, chalkd's loops start before the preparation wrote the control plane's
+// certificates. The renewal waits for these and issues none itself.
 func TestControlPlaneRenewalWaitsForThePreparation(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -740,8 +740,8 @@ func TestControlPlaneRenewalWaitsForThePreparation(t *testing.T) {
 		if exists(p.PKI) {
 			t.Error("the renewal wrote the control plane's certificates before the preparation")
 		}
-		// The certificates the preparation writes are new: none are renewed, so no static pod
-		// starts again.
+		// The certificates from the preparation are new, so none is renewed and no static pod
+		// restarts.
 		if err := p.Prepare(time.Now(), kubernetestest.NodeIP("192.168.100.11"), nil); err != nil {
 			t.Fatal(err)
 		}

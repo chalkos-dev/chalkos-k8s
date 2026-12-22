@@ -11,14 +11,14 @@ import (
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 )
 
-// ErrBootstrappedAlready refuses a bootstrap of a node that is an etcd member already: it was
-// bootstrapped, or it joined the cluster.
+// ErrBootstrappedAlready refuses to bootstrap a node that is already an etcd member, because it was
+// bootstrapped or joined the cluster.
 var ErrBootstrappedAlready = errors.New("the node is bootstrapped already")
 
-// Bootstrap initialises the cluster's etcd on the node, a control plane, and starts its control
-// plane, then waits until the control plane applied chalkos's add-ons and the Addon documents and
-// returns how many objects that was. A node that is an etcd member already is refused with an
-// error wrapping ErrBootstrappedAlready.
+// Bootstrap initialises the cluster's etcd on the node, which must be a control plane, and starts
+// its control plane. It then waits until chalkos's add-ons and the Addon documents are applied and
+// returns how many objects that was. If the node is already an etcd member, the error wraps
+// ErrBootstrappedAlready.
 func (a *Agent) Bootstrap(ctx context.Context) (applied int, err error) {
 	k := a.k
 	c, err := k.cluster()
@@ -42,8 +42,8 @@ func (a *Agent) Bootstrap(ctx context.Context) (applied int, err error) {
 	return k.count, nil
 }
 
-// bootstrap commits the node to initialising etcd: the marker comes first, so a failure after
-// it is retried by the next boot and never initialises a second cluster.
+// bootstrap commits the node to initialising etcd. It writes the marker first. If a later step
+// fails, the next boot retries it and never initialises a second cluster.
 func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, error) {
 	m, leftovers, err := k.state.ReadMembership()
 	if err != nil {
@@ -61,8 +61,8 @@ func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, err
 	if err != nil {
 		return nil, fmt.Errorf("%w", err)
 	}
-	// The static pods advertise the node's address and read the certificates the preparation
-	// writes, which runs at boot while chalkd answers already.
+	// The static pods advertise the node's address and read the certificates that the preparation
+	// writes. It runs at boot and may not have finished, although chalkd already answers.
 	switch prep, err := readPreparation(k.state); {
 	case err != nil:
 		return nil, err
@@ -89,7 +89,7 @@ func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, err
 	case m == knode.MembershipLeft:
 		return nil, fmt.Errorf("the node left etcd; reinstall it to join the cluster again")
 	case m == knode.MembershipJoining:
-		// The node may be an etcd member of the cluster already, even when it never learned so.
+		// The node may already be an etcd member of the cluster without having learned so.
 		return nil, fmt.Errorf("the node started joining the cluster at %s; finish the join or remove its member and reinstall", c.Endpoint)
 	case leftovers.InitialCluster:
 		return nil, fmt.Errorf("the node is joining the cluster at %s; chalkctl status shows its progress", c.Endpoint)
@@ -105,7 +105,7 @@ func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, err
 	if answers {
 		return nil, fmt.Errorf("the cluster's API server answers at %s; this node joins it on its own", c.Endpoint)
 	}
-	// etcd's peers and the certificates know the node by its addresses from now on.
+	// From now on, etcd's peers and the certificates identify the node by its addresses.
 	if err := k.state.WritePin(ips); err != nil {
 		return nil, err
 	}

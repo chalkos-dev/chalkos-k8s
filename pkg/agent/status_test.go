@@ -49,8 +49,8 @@ func TestServesFile(t *testing.T) {
 	}
 }
 
-// withKubelet rewrites the node's cluster file to name the image's kubelet of the version, so a
-// status tells it apart from the API server's 1.37.1.
+// withKubelet sets the version of the image's kubelet in the node's cluster file, so a test can
+// tell it from the API server's 1.37.1.
 func withKubelet(t *testing.T, p *testNode, version string) {
 	t.Helper()
 	c, err := k8s.ReadCluster(p.k.state.Cluster)
@@ -62,8 +62,8 @@ func withKubelet(t *testing.T, p *testNode, version string) {
 }
 
 // TestStatusReportsTheVersions checks that every node reports its config's API server and its
-// image's kubelet, also while it prepares, and that only a bootstrapped control plane reports its
-// static pods.
+// image's kubelet, even while it prepares. Only a bootstrapped control plane reports its static
+// pods.
 func TestStatusReportsTheVersions(t *testing.T) {
 	for name, tc := range map[string]struct {
 		kind  string
@@ -87,9 +87,9 @@ func TestStatusReportsTheVersions(t *testing.T) {
 	}
 }
 
-// TestStatusReportsTheStaticPods checks that a bootstrapped control plane reports whether it runs
-// on its current certificates and whether its static pods run its config's images, through its own
-// API server.
+// TestStatusReportsTheStaticPods checks what a bootstrapped control plane reads from its own API
+// server: whether it runs on its current certificates, and whether its static pods run its config's
+// images.
 func TestStatusReportsTheStaticPods(t *testing.T) {
 	images := k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.1",
@@ -136,7 +136,7 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 				t.Errorf("static pods %v, want %d", st.ControlPlaneStaticPods, tc.pods)
 			}
 			for _, p := range st.ControlPlaneStaticPods {
-				// The test's client serves no etcd pod.
+				// The test's client has no etcd pod.
 				if p.Name != "etcd" && (!p.Ready || p.Message != "") {
 					t.Errorf("static pod %v, want Ready and current", p)
 				}
@@ -148,8 +148,8 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 	}
 }
 
-// TestStatusReportsWhyTheNodeIsNotReady checks that the status carries the reason and the message
-// of the Node's Ready condition, as the kubelet gives them on a cluster without a CNI.
+// TestStatusReportsWhyTheNodeIsNotReady checks that the status has the reason and the message of
+// the Node's Ready condition. The values are those the kubelet reports on a cluster without a CNI.
 func TestStatusReportsWhyTheNodeIsNotReady(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindWorker, true)
 	const message = "container runtime network not ready: NetworkReady=false reason:NetworkPluginNotReady message:Network plugin returns error: cni plugin not initialized"
@@ -164,9 +164,9 @@ func TestStatusReportsWhyTheNodeIsNotReady(t *testing.T) {
 	}
 }
 
-// TestStatusReportsPodsNotRunning lists the node's pods that do not run, read with the kubelet's
-// credentials: those neither running nor succeeded, other than a Job's failed ones, and running
-// ones with a waiting container, pending ones first.
+// TestStatusReportsPodsNotRunning checks which of the node's pods are listed as not running, with
+// pending ones first. These are pods that neither run nor succeeded, except a Job's failed ones,
+// and running pods with a waiting container. They are read with the kubelet's credentials.
 func TestStatusReportsPodsNotRunning(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindWorker, true)
 	waiting := func(reason string) []corev1.ContainerStatus {
@@ -220,8 +220,8 @@ func TestStatusReportsPodsNotRunning(t *testing.T) {
 	}
 }
 
-// TestStatusListsTwentyPodsNotRunning lists the first 20 of the pods that do not run, and counts
-// them all.
+// TestStatusListsTwentyPodsNotRunning checks that the status lists the first 20 pods that do not
+// run, but counts all of them.
 func TestStatusListsTwentyPodsNotRunning(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindWorker, true)
 	s.k.hooks.Pods = func(context.Context, string) ([]corev1.Pod, error) {
@@ -237,8 +237,8 @@ func TestStatusListsTwentyPodsNotRunning(t *testing.T) {
 	}
 }
 
-// TestStatusWithoutACluster reports a node whose config gives no cluster for its image as a state,
-// and refuses a request that needs the cluster as a failed precondition, not an internal error.
+// TestStatusWithoutACluster checks that a node whose config has no cluster for its image reports
+// this as a state. A request that needs the cluster fails with an error that says so.
 func TestStatusWithoutACluster(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindControlPlane, true)
 	if err := os.Remove(s.k.state.Cluster); err != nil {

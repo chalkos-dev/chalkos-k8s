@@ -11,8 +11,8 @@ import (
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
-// The agent's socket says a delivery should wait while the node adds its etcd member, and not
-// while it waits for the cluster or does not join.
+// A delivery should wait while the node adds its etcd member, but not while the join waits for the
+// cluster or no join runs.
 func TestBusy(t *testing.T) {
 	n := kubernetesNode(t, k8s.KindControlPlane, true)
 	a := &Agent{k: n.k}

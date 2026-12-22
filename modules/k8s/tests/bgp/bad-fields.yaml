@@ -1,6 +1,10 @@
-# A speaker and peers whose fields each break a rule: a router ID of 0.0.0.0, a peer with neither
-# address nor interfaces, one at a link-local address, one on an interface named like an IPv4
-# address, and one whose password's key is no credential's name.
+# A speaker and peers that each break one rule:
+#
+# - a router ID of 0.0.0.0,
+# - a peer with neither address nor interfaces,
+# - a peer at a link-local address,
+# - a peer on an interface named like an IPv4 address,
+# - a peer whose password key is not a valid credential name.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

@@ -1,5 +1,5 @@
-# w1's documents. A container has no disk of its own, so its SystemDisk encrypts nothing, and
-# Docker gives eth0, which the node leaves unmanaged, the addresses of the Node.
+# w1's documents. A container has no disk of its own, so the SystemDisk does not encrypt anything.
+# The node does not manage eth0, which gets the Node's addresses from Docker.
 apiVersion: storage.chalkos.dev/v1alpha1
 kind: SystemDisk
 metadata: {name: system}

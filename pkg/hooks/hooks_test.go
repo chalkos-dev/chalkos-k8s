@@ -26,7 +26,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// kubeletCert is a PEM certificate for the kubelet of node.
+// kubeletCert returns a PEM certificate for the kubelet of node.
 func kubeletCert(t *testing.T, node string) string {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -42,7 +42,7 @@ func kubeletCert(t *testing.T, node string) string {
 	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }
 
-// config is a delivered config whose Node document gives the node the type.
+// config returns a delivered config with a Node document of the type nodeType.
 func config(nodeType string) *hook.DeliveryConfig {
 	return &hook.DeliveryConfig{Documents: []map[string]any{{
 		"apiVersion": "k8s.chalkos.dev/v1alpha1", "kind": "Node", "metadata": map[string]any{"name": "default"},
@@ -50,7 +50,7 @@ func config(nodeType string) *hook.DeliveryConfig {
 	}}}
 }
 
-// serveBusy answers GET /busy on a socket with busy, as the agent does, and returns the socket.
+// serveBusy answers GET /busy on a socket with busy, like the agent, and returns the socket.
 func serveBusy(t *testing.T, busy string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.sock")
@@ -66,8 +66,7 @@ func serveBusy(t *testing.T, busy string) string {
 	return path
 }
 
-// check runs check-delivery on d on the node w1 with the agent at socket, as chalkd runs the
-// program.
+// check runs check-delivery for d on the node w1, with the agent at socket, the way chalkd runs it.
 func check(t *testing.T, socket string, d hook.Delivery) *hookv1.RunResponse {
 	t.Helper()
 	d.APIVersion = hook.DeliveryAPIVersion
@@ -99,15 +98,16 @@ func check(t *testing.T, socket string, d hook.Delivery) *hookv1.RunResponse {
 	return resp.GetRun()
 }
 
-// ok is whether r answers OK, and denied whether it answers DENIED with the reason.
+// ok reports whether r answers OK, and denied whether it answers DENIED with the reason.
 func ok(r *hookv1.RunResponse) bool { return r.GetResult() == hookv1.RunResponse_RESULT_OK }
 
 func denied(r *hookv1.RunResponse, reason string) bool {
 	return r.GetResult() == hookv1.RunResponse_RESULT_DENIED && r.GetReason().GetReason() == reason
 }
 
-// The check refuses materials of another kind than the Node document gives the node, and a
-// worker's kubelet certificate for another node, outside an install; it lets the rest through.
+// TestCheckDeliveryMaterials proves that the check refuses materials for another type of node than
+// the Node document's, and a worker's kubelet certificate for another node. An install and all
+// other deliveries pass.
 func TestCheckDeliveryMaterials(t *testing.T) {
 	none := filepath.Join(t.TempDir(), "none.sock")
 	worker := func(node string) *hook.DeliveryMaterials {
@@ -137,7 +137,8 @@ func TestCheckDeliveryMaterials(t *testing.T) {
 	}
 }
 
-// The check answers RETRY while the agent says the node is busy, and OK once it is not.
+// TestCheckDeliveryWaitsForTheAgent proves that the check answers RETRY while the agent reports the
+// node as busy, and OK afterwards.
 func TestCheckDeliveryWaitsForTheAgent(t *testing.T) {
 	d := hook.Delivery{Phase: hook.PhaseApply, Config: config("controlplane")}
 	if got := check(t, serveBusy(t, "the node is joining the cluster's etcd: promote the learner"), d); got.GetResult() != hookv1.RunResponse_RESULT_RETRY {
@@ -148,9 +149,9 @@ func TestCheckDeliveryWaitsForTheAgent(t *testing.T) {
 	}
 }
 
-// serveAgent answers the agent's endpoints on a socket with the JSON of answers, by "METHOD path",
-// a *agent.Refusal as the agent refuses, a func(body) with what it makes of the request's body,
-// and returns the socket.
+// serveAgent serves the agent's endpoints on a socket and returns the socket. The keys of answers
+// are "METHOD path". A value is sent as JSON, except that a *agent.Refusal is sent the way the
+// agent refuses, and a func(body) computes the answer from the request's body.
 func serveAgent(t *testing.T, answers map[string]any) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "agent.sock")
@@ -164,8 +165,6 @@ func serveAgent(t *testing.T, answers map[string]any) string {
 			http.Error(w, `{"error": "no such endpoint"}`, http.StatusInternalServerError)
 			return
 		}
-		// A refusal is answered as the agent answers one; a function answers what it makes of the
-		// request's body.
 		switch v := a.(type) {
 		case *agent.Refusal:
 			w.WriteHeader(http.StatusConflict)
@@ -181,19 +180,19 @@ func serveAgent(t *testing.T, answers map[string]any) string {
 	return path
 }
 
-// run runs the hook name without arguments on the node with the agent at socket.
+// run runs the hook name without arguments, with the agent at socket.
 func run(t *testing.T, socket, name string) *hookv1.RunResponse {
 	t.Helper()
 	return runWith(t, socket, name, nil)
 }
 
-// runWith runs the hook name with the arguments on the node cp1 with the agent at socket.
+// runWith runs the hook name with args on the node cp1, with the agent at socket.
 func runWith(t *testing.T, socket, name string, args map[string]any) *hookv1.RunResponse {
 	t.Helper()
 	return runOpts(t, Options{Socket: socket}, name, args)
 }
 
-// runOpts runs the hook name with the arguments on the node cp1 with the hooks' options o.
+// runOpts runs the hook name with args on the node cp1, with the options o.
 func runOpts(t *testing.T, o Options, name string, args map[string]any) *hookv1.RunResponse {
 	t.Helper()
 	in, err := structpb.NewStruct(args)
@@ -219,8 +218,9 @@ func runOpts(t *testing.T, o Options, name string, args map[string]any) *hookv1.
 	return resp.GetRun()
 }
 
-// facts answers the agent's facts; bootstrap the cluster's ID, also of a node bootstrapped
-// already; node-health OK unless the agent finds a problem, which it retries.
+// TestAgentHooks proves that facts returns the agent's facts, that bootstrap returns the cluster's
+// ID even on a node that is already bootstrapped, and that node-health answers OK, or RETRY if the
+// agent finds a problem.
 func TestAgentHooks(t *testing.T) {
 	socket := serveAgent(t, map[string]any{
 		"GET /facts":      map[string]any{"kind": "controlplane", "phase": "bootstrapped", "etcd": map[string]any{"voter": true, "clusterId": "8f3a1c62d0e94b17"}},
@@ -249,8 +249,8 @@ func TestAgentHooks(t *testing.T) {
 	}
 }
 
-// bootstrap answers RETRY until the bootstrapped node serves its cluster as the cluster's health
-// expects: its Node Ready, then its control-plane pods current and Ready.
+// TestBootstrapWaitsForTheControlPlane proves that bootstrap answers RETRY until the Node is Ready
+// and the control-plane pods are current and Ready.
 func TestBootstrapWaitsForTheControlPlane(t *testing.T) {
 	for status, want := range map[string]string{
 		`{"nodeReady": "False", "controlPlanePods": "kube-apiserver is not Ready"}`:   "etcd cluster 8f3a1c62d0e94b17; its Node is not Ready yet: False",

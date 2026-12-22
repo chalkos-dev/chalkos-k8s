@@ -1,5 +1,5 @@
-// Package kubetest holds the fixtures of the tests of a node's Kubernetes cluster: a cluster and
-// its images, a node, and the Cluster and Node documents of a config that describe them.
+// Package kubetest holds the fixtures for tests of a node's Kubernetes cluster: a cluster and its
+// images, a node, and the Cluster and Node documents that describe them.
 package kubetest
 
 import (
@@ -33,9 +33,9 @@ var (
 	DNSIPs       = kubernetes.ByFamily[netip.Addr]{IPv4: netip.MustParseAddr("10.96.0.10"), IPv6: netip.MustParseAddr("fd00:10:96::a")}
 )
 
-// Cluster is a cluster of the kind at https://10.0.0.10:6443 on Kubernetes 1.37.1, with the
-// ranges of both families, IPFamilies unset (ipv4), the domain cluster.local and Images, changed
-// by the edits in order.
+// Cluster returns a cluster of the kind at https://10.0.0.10:6443 on Kubernetes 1.37.1. It has the
+// ranges of both families, the domain cluster.local and Images. IPFamilies is unset, which means
+// ipv4. The edits are applied in order.
 func Cluster(kind string, edits ...func(c *kubernetes.Cluster)) kubernetes.Cluster {
 	c := kubernetes.Cluster{
 		Kind:              kind,
@@ -57,7 +57,7 @@ func Cluster(kind string, edits ...func(c *kubernetes.Cluster)) kubernetes.Clust
 	return c
 }
 
-// IPv4Only drops the IPv6 ranges, address and node mask size of c.
+// IPv4Only removes c's IPv6 ranges, DNS address and node mask size.
 func IPv4Only(c *kubernetes.Cluster) {
 	c.PodCIDRs.IPv6 = netip.Prefix{}
 	c.ServiceCIDRs.IPv6 = netip.Prefix{}
@@ -65,7 +65,7 @@ func IPv4Only(c *kubernetes.Cluster) {
 	c.NodeCIDRMaskSizes.IPv6 = 0
 }
 
-// JSON is c as a cluster file holds it.
+// JSON returns c as the content of a cluster file.
 func JSON(t testing.TB, c kubernetes.Cluster) string {
 	t.Helper()
 	data, err := json.Marshal(c)
@@ -75,7 +75,7 @@ func JSON(t testing.TB, c kubernetes.Cluster) string {
 	return string(data)
 }
 
-// Node is the node called name with the addresses ips.
+// Node returns the node called name with the addresses ips.
 func Node(name string, ips ...string) kubernetes.Node {
 	n := kubernetes.Node{Name: name}
 	for _, ip := range ips {
@@ -84,8 +84,8 @@ func Node(name string, ips ...string) kubernetes.Node {
 	return n
 }
 
-// DocumentImages are the images ClusterDoc names, by the fields of a Cluster document: those of
-// a flannel image, as the test schemas are.
+// DocumentImages are the images in ClusterDoc, by the field names of a Cluster document. They are
+// those of an image with flannel, like the test schemas.
 var DocumentImages = map[string]string{
 	"apiServer":         Images.KubeAPIServer,
 	"controllerManager": Images.KubeControllerManager,
@@ -97,15 +97,17 @@ var DocumentImages = map[string]string{
 	"flannel":           FlannelImage,
 }
 
-// NodeDoc is a Kubernetes Node document called name with the spec given as YAML.
+// NodeDoc returns a Kubernetes Node document called name with the spec given as YAML.
 func NodeDoc(name, spec string) string {
 	return "---\napiVersion: k8s.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-// ClusterDoc is a Kubernetes Cluster document called name with DocumentImages unless spec names
-// images, and the fields the YAML mapping spec gives. Unless spec names its endpoint, the
-// endpoint references the port apiserver of the Endpoint api, which follows the Cluster
-// document: EndpointDoc("api", APIEndpoint), https://10.0.0.10:6443.
+// ClusterDoc returns a Kubernetes Cluster document called name with the fields of spec, a YAML
+// mapping. Unless spec sets images, it uses DocumentImages.
+//
+// Unless spec sets the endpoint, it references the port apiserver of the Endpoint api at
+// https://10.0.0.10:6443. That Endpoint follows the Cluster document, as EndpointDoc("api",
+// APIEndpoint).
 func ClusterDoc(name, spec string) string {
 	fields := strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(spec), "{"), "}"))
 	if !strings.Contains(fields, "images:") {
@@ -122,17 +124,17 @@ func ClusterDoc(name, spec string) string {
 		"spec: {" + fields + "}\n" + endpoint
 }
 
-// APIEndpoint is the spec of the Endpoint ClusterDoc references: 10.0.0.10 with the ports
-// apiserver, 6443, and chalkd, 50000.
+// APIEndpoint is the spec of the Endpoint that ClusterDoc references: 10.0.0.10 with the ports
+// apiserver (6443) and chalkd (50000).
 const APIEndpoint = "{addresses: [10.0.0.10], ports: [{name: apiserver, port: 6443}, {name: chalkd, port: 50000}]}"
 
-// EndpointDoc is a core Endpoint document called name with the spec given as YAML.
+// EndpointDoc returns a core Endpoint document called name with the spec given as YAML.
 func EndpointDoc(name, spec string) string {
 	return "---\napiVersion: chalkos.dev/v1alpha1\nkind: Endpoint\nmetadata: {name: " + name + "}\nspec: " + spec + "\n"
 }
 
-// DocumentImagesWith is DocumentImages with the changes given, as a YAML flow mapping; a field
-// given as "" is left out.
+// DocumentImagesWith returns DocumentImages with the changes, as a YAML flow mapping. A field
+// changed to "" is left out.
 func DocumentImagesWith(t testing.TB, changes map[string]string) string {
 	t.Helper()
 	m := maps.Clone(DocumentImages)

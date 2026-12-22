@@ -28,8 +28,8 @@ import (
 // controlPlaneRenewal renews the control plane's certificates.
 func (k *side) controlPlaneRenewal() *renewal.Renewal {
 	return renewal.New("Kubernetes control-plane certificates", func(now time.Time) (bool, time.Time, error) {
-		// Until the preparation wrote the certificates, as right after boot, there are none to
-		// renew; those it writes are new.
+		// Right after boot the preparation may not have written the certificates yet. The ones it
+		// writes are new, so there is nothing to renew.
 		if prepared, err := k.state.Prepared(); err != nil || !prepared {
 			return false, time.Time{}, err
 		}
@@ -40,7 +40,7 @@ func (k *side) controlPlaneRenewal() *renewal.Renewal {
 		if err != nil {
 			return false, time.Time{}, err
 		}
-		// Static pods left on the certificates before the current ones are rendered at once.
+		// Static pods that still use the previous certificates are rendered at once.
 		stale, err := k.state.StaticPodsStale()
 		if err != nil {
 			return false, first.NotAfter, err
@@ -49,11 +49,11 @@ func (k *side) controlPlaneRenewal() *renewal.Renewal {
 	}, k.renewControlPlane)
 }
 
-// renewControlPlane renews the control plane's certificates. Once the renewal replaced the
-// certificates and the static pods, it hands its restart reservation to releaseRenewal with the
-// certificate etcd serves once the kubelet restarted it; not before, so the reservation stays
-// while the member still runs on the certificate before. A renewal that fails after it reserved
-// leaves its reservation to its lease.
+// renewControlPlane renews the control plane's certificates. After it replaced the certificates and
+// the static pods, it passes its restart reservation to releaseRenewal, with the certificate etcd
+// serves once the kubelet has restarted it. The reservation therefore stays while the member still
+// runs on the previous certificate. If a renewal fails after it reserved the restart, the
+// reservation ends with its lease.
 func (k *side) renewControlPlane(ctx context.Context, now time.Time) error {
 	var lease int64
 	err := k.state.RenewControlPlane(ctx, now, func(ctx context.Context) (err error) {
@@ -74,28 +74,34 @@ func (k *side) renewControlPlane(ctx context.Context, now time.Time) error {
 	return nil
 }
 
-// A renewal of a control plane's certificates restarts its etcd member, and reserves that restart
-// in etcd for etcdRestartTTL: meanwhile the other control planes wait with their renewals and
-// reboots, and the rollout's etcd-quorum gate counts the member as unhealthy. The renewal takes the
-// reservation while it holds the lock on the certificates, right before it writes them and the
-// static pods. After that the kubelet notices the changed manifest within its file check, 20
-// seconds by default, and stops etcd within its grace period, 30 seconds by default; five minutes
-// leave room for a node that is slow at both, and keep the others waiting no longer than that. A
-// rollout's reboot of a control plane takes the same reservation for longer (restart.go). A
-// renewal also puts its node's name at etcdRestartMark for etcdRestartTTL, also when its node
-// holds the reservation for a reboot already: until the mark is gone, the reboot's completion
-// leaves the reservation, as the renewal's restart may still be ahead.
+// Renewing a control plane's certificates restarts its etcd member, so the renewal reserves the
+// restart in etcd at etcdRestartKey for etcdRestartTTL. Meanwhile the other control planes hold
+// back their renewals and reboots, and the rollout's etcd-quorum gate counts the member as
+// unhealthy.
+//
+// The renewal takes the reservation while it holds the lock on the certificates, right before it
+// writes them and the static pods. The kubelet then notices the changed manifest within its file
+// check (20 seconds by default) and stops etcd within its grace period (30 seconds by default).
+// Five minutes leave room for a node that is slow at both, without holding up the others for
+// longer.
+//
+// A rollout's reboot of a control plane takes the same reservation for longer (restart.go). A
+// renewal therefore also writes its node's name to etcdRestartMark for etcdRestartTTL, even when
+// its node already holds the reservation for a reboot. While the mark exists, completing the reboot
+// keeps the reservation, because the renewal's restart may still be to come.
 const (
 	etcdRestartKey  = "/chalkos/k8s/etcd-restart"
 	etcdRestartMark = "/chalkos/k8s/etcd-restart-renewal"
 	etcdRestartTTL  = 5 * time.Minute
 )
 
-// mayRestartEtcd returns nil once a renewal may restart this node's etcd member: etcd keeps its
-// quorum without it, as the rollout's etcd-quorum gate checks before a reboot, and the node
-// reserved the restart; with the lease of the renewal's mark, 0 when it reserved nothing.
-// Otherwise the renewal fails, and is tried again later. A node that is no member, or whose member
-// does not answer at all, as before etcd started after a boot, takes nothing of the quorum down.
+// mayRestartEtcd returns nil once a renewal may restart this node's etcd member. etcd must keep its
+// quorum without the member, by the same check as the rollout's etcd-quorum gate before a reboot,
+// and the node must have reserved the restart. It returns the lease of the renewal's mark, or 0
+// when nothing was reserved. On an error the renewal fails and is tried again later.
+//
+// A node that is no member may go ahead, and so may one whose member does not answer at all, for
+// example because etcd has not started since the boot. Restarting it costs the quorum nothing.
 func (k *side) mayRestartEtcd(ctx context.Context) (int64, error) {
 	cp, err := k.etcdMember()
 	if _, ok := errors.AsType[*Refusal](err); ok {
@@ -112,7 +118,7 @@ func (k *side) mayRestartEtcd(ctx context.Context) (int64, error) {
 	defer cancel()
 	members, err := cli.Members(rctx)
 	if err != nil {
-		// The member may answer and still not list the members, as without a quorum.
+		// Without a quorum the member may answer and still fail to list the members.
 		local := k.localEtcd(cp.cluster)
 		sctx, cancel := context.WithTimeout(ctx, cmp.Or(cli.StatusTimeout, 3*time.Second))
 		defer cancel()
@@ -131,12 +137,14 @@ type restartReservations interface {
 	ReserveLease(ctx context.Context, key, value string, ttl time.Duration, mark string) (string, int64, error)
 }
 
-// reserveEtcdRestart returns nil once node may restart its etcd member: etcd keeps its quorum
-// without it, the members that reserved a restart counted as down, and node reserved its own for
-// ttl, with the mark unless that is "" (etcd.Client.ReserveLease). With fewer than three voters
-// the quorum goes with any member, so the restart needs no reservation; a reservation that cannot
-// be read holds the restart back. The lease is the one granted, 0 when none was, as when node
-// holds a longer reservation already and there is no mark.
+// reserveEtcdRestart returns nil once node may restart its etcd member. etcd must keep its quorum
+// without it, counting a member that reserved a restart as down. node then reserves its own restart
+// for ttl, and sets mark unless it is "" (etcd.Client.ReserveLease).
+//
+// With fewer than three voters the quorum is lost with any member, so the restart needs no
+// reservation. With more, a reservation that cannot be read holds the restart back. The returned
+// lease is 0 when none was granted, for example when node already holds a longer reservation and
+// there is no mark.
 func reserveEtcdRestart(ctx context.Context, r restartReservations, members []etcd.Member, unhealthy map[uint64]error, node string, ttl time.Duration, mark string) (int64, error) {
 	voters := 0
 	for _, m := range members {
@@ -171,9 +179,9 @@ func reserveEtcdRestart(ctx context.Context, r restartReservations, members []et
 // it doubles up to maxRestartBackoff.
 const restartBackoff, maxRestartBackoff = 5 * time.Second, time.Minute
 
-// superviseControlPlane runs the control plane's loop and starts it again with backoff when it
-// fails, and at once when reloadControlPlane asks for it. Each start reads the materials from STATE, so materials
-// delivered since takes effect.
+// superviseControlPlane runs the control plane's loop. It restarts the loop with backoff when it
+// fails, and at once when reloadControlPlane asks for it. Each start reads the materials from
+// STATE, so newly delivered materials take effect.
 func (k *side) superviseControlPlane(ctx context.Context, applied func(n int), reload <-chan struct{}) {
 	backoff := restartBackoff
 	for {
@@ -202,7 +210,7 @@ func (k *side) superviseControlPlane(ctx context.Context, applied func(n int), r
 		if err == nil {
 			return
 		}
-		// A loop that ran for a while failed afresh rather than again.
+		// After a long run this is a new failure, so the backoff starts over.
 		if time.Since(started) > maxRestartBackoff {
 			backoff = restartBackoff
 		}
@@ -223,8 +231,8 @@ func (k *side) runControlPlaneOnce(ctx context.Context, applied func(n int)) err
 	if err := k.state.CheckPrepared(); err != nil {
 		return err
 	}
-	// A renewal interrupted after it replaced the certificates left the static pods on the ones
-	// before; unchanged manifests are not written, so nothing starts again.
+	// A renewal that was interrupted after it replaced the certificates left the static pods on the
+	// previous ones. Unchanged manifests are not written, so this restarts nothing needlessly.
 	if err := k.state.RefreshStaticPods(); err != nil {
 		log.Printf("kubernetes: render the static pods: %v", err)
 	}
@@ -253,7 +261,7 @@ func (k *side) runControlPlane(ctx context.Context, share kpki.Secrets, applied 
 		return err
 	}
 	cred := newCredential(share, time.Now)
-	// Issuing once up front fails the loop early on materials that cannot issue.
+	// Issue one certificate up front, so that materials that cannot issue fail the loop early.
 	if _, err := cred.GetClientCertificate(nil); err != nil {
 		return fmt.Errorf("issue chalkd's client certificate: %w", err)
 	}
@@ -265,11 +273,12 @@ func (k *side) runControlPlane(ctx context.Context, share kpki.Secrets, applied 
 	return k.serveControlPlane(ctx, c, cfg, applied)
 }
 
-// serveControlPlane runs until ctx ends, approving kubelet serving certificates once the API server
-// is ready and, apart from that, applying the control plane's objects until that succeeds, so
-// objects that fail, such as an Addon document's, do not keep kubelets from their certificates.
+// serveControlPlane runs until ctx ends. Once the API server is ready it approves kubelet serving
+// certificates. Independently of that, it applies the control plane's objects until that succeeds.
+// Objects that fail, such as an Addon document's, therefore do not keep kubelets from their
+// certificates.
 func (k *side) serveControlPlane(ctx context.Context, c k8s.Cluster, cfg *rest.Config, applied func(n int)) error {
-	// It returns only once ctx ended, which ends the approver too.
+	// The function only returns once ctx ended, which also ends the approver.
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	wg.Go(func() {
@@ -299,8 +308,8 @@ func (k *side) serveControlPlane(ctx context.Context, c k8s.Cluster, cfg *rest.C
 	return ctx.Err()
 }
 
-// approveServing approves kubelet serving certificates of cluster c, enforces the retired names'
-// admission policy and labels the node's own Node until ctx ends.
+// approveServing runs until ctx ends. It approves kubelet serving certificates of cluster c,
+// enforces the admission policy for retired names and labels the node's own Node.
 func (k *side) approveServing(ctx context.Context, c k8s.Cluster, cfg *rest.Config) {
 	client, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
@@ -320,7 +329,7 @@ func (k *side) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Config) (
 	if err := kapply.WaitReady(ctx, cfg); err != nil {
 		return 0, err
 	}
-	// etcd holds the cluster's data now; from here on an empty data directory is a loss.
+	// etcd now holds the cluster's data. From here on, an empty data directory means data loss.
 	if err := k.state.MarkEtcdInitialised(time.Now()); err != nil {
 		return 0, fmt.Errorf("record that etcd is initialised: %w", err)
 	}
@@ -328,8 +337,9 @@ func (k *side) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Config) (
 	if err != nil {
 		return 0, err
 	}
-	// The retired names' admission policy is not among the objects: the approver applies it from
-	// the list as it changes and retries it apart, so a policy that fails holds back no add-on.
+	// The admission policy for retired names is not one of these objects. The approver applies it
+	// whenever the list changes and retries it separately, so a failing policy does not hold back
+	// the add-ons.
 	a, err := kapply.NewApplier(cfg)
 	if err != nil {
 		return 0, err
@@ -340,7 +350,8 @@ func (k *side) applyOnce(ctx context.Context, c k8s.Cluster, cfg *rest.Config) (
 	return len(objects), nil
 }
 
-// objects are chalkos's add-ons for the cluster, then the objects of the node's Addon documents.
+// objects returns chalkos's add-ons for the cluster, followed by the objects of the node's Addon
+// documents.
 func (k *side) objects(c k8s.Cluster) ([]map[string]any, error) {
 	objects, err := addons.Render(c)
 	if err != nil {
@@ -357,18 +368,17 @@ func (k *side) objects(c k8s.Cluster) ([]map[string]any, error) {
 	return append(objects, extra...), nil
 }
 
-// splitInterval is the time between two comparisons of the node's etcd cluster with the other
-// control planes'.
+// splitInterval is how often the node's etcd cluster is compared with the other control planes'.
 const splitInterval = time.Minute
 
-// watchSplit compares the cluster of the node's etcd member with the ones of the other control
-// planes' members until ctx ends, and reports in the node's status when they differ. It changes
-// nothing: which cluster's data to keep is the operator's decision. On the same tick it releases
-// the restart reservation of a renewal once the restart is over.
+// watchSplit checks until ctx ends whether the node's etcd member and the other control planes'
+// members belong to the same cluster, and reports a difference in the node's status. It does not
+// repair a split, because the operator has to decide which cluster's data to keep. On the same tick
+// it releases the restart reservation of a renewal once the restart is over.
 func (k *side) watchSplit(ctx context.Context, share kpki.Secrets) {
 	for {
 		split, err := k.checkSplit(ctx, share)
-		// A check that could not tell keeps what the last one found.
+		// A check that could not tell keeps the previous result.
 		if err == nil {
 			msg := ""
 			if split != nil {
@@ -391,8 +401,8 @@ func (k *side) watchSplit(ctx context.Context, share kpki.Secrets) {
 	}
 }
 
-// checkSplit asks the node's etcd member and the other control planes' which cluster they belong
-// to; the split is nil when they agree.
+// checkSplit asks the etcd members of this node and the other control planes which cluster they
+// belong to. The split is nil when they agree.
 func (k *side) checkSplit(ctx context.Context, share kpki.Secrets) (*etcd.SplitError, error) {
 	c, err := k.cluster()
 	if err != nil {

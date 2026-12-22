@@ -10,22 +10,22 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// testNode is an agent of a test node, whose Addon documents the test writes to addons.
+// testNode is an agent of a test node. The test writes the node's Addon documents to addons.
 type testNode struct {
 	k      *side
 	addons []config.Document
 }
 
-// bootstrapped is what a bootstrap answers: how many objects the control plane applied.
+// bootstrapped is the result of a bootstrap: how many objects the control plane applied.
 type bootstrapped struct{ Applied int }
 
-// Bootstrap bootstraps the node as the bootstrap hook asks the agent to.
+// Bootstrap bootstraps the node the way the bootstrap hook does.
 func (n *testNode) Bootstrap(ctx context.Context) (bootstrapped, error) {
 	applied, err := (&Agent{k: n.k}).Bootstrap(ctx)
 	return bootstrapped{applied}, err
 }
 
-// Status is the node's Kubernetes status, which the test fails without.
+// Status returns the node's Kubernetes status and fails the test without one.
 func (n *testNode) Status(t *testing.T) *Status {
 	t.Helper()
 	st, err := n.k.status(context.Background())
@@ -38,8 +38,8 @@ func (n *testNode) Status(t *testing.T) *Status {
 // Stop stops the agent's loops for good.
 func (n *testNode) Stop() { n.k.stop() }
 
-// kubernetesNode is the agent of a test node of the kind, with its materials when share is set,
-// and hooks that reach no cluster.
+// kubernetesNode returns the agent of a test node of the kind, with hooks that contact no cluster.
+// share gives it materials.
 func kubernetesNode(t *testing.T, kind string, share bool) *testNode {
 	t.Helper()
 	root := t.TempDir()

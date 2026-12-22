@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// Each hook owns its client. The catalog should reuse one connection for
-// listing repositories, tags and the manifest, then close it on return.
+// TestRegistryHookConnections proves that the catalog uses one connection for the repositories, the
+// tags and the manifest, and closes it on return. Each hook owns its client.
 func TestRegistryHookConnections(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

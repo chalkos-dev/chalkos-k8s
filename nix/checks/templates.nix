@@ -1,8 +1,6 @@
-# The evaluation of the templates and examples: each flake's outputs with this flake as its
-# chalkos-k8s, and the test secrets' Bootstrap CA in place of the bootstrap-ca.pem its user makes.
-# The check holds the derivations of every image the flakes build, so a template that no longer
-# evaluates against this flake fails nix flake check; building the images stays the images' own
-# checks.
+# Checks that the flakes of the templates and examples still evaluate against this flake. It
+# replaces their chalkos-k8s input with this flake, and the user's bootstrap-ca.pem with the test
+# secrets' one. It only evaluates the images and does not build them.
 {
   lib,
   pkgs,
@@ -12,7 +10,7 @@
 }:
 let
   bootstrapCA = ../../test/fixtures/secrets/bootstrap-ca.pem;
-  # This flake, whose chalkos builds the images with the test secrets' Bootstrap CA.
+  # This flake, but with a mkImages that always uses the test secrets' Bootstrap CA.
   chalkos-k8s = self // {
     inputs = self.inputs // {
       chalkos = chalkos // {

@@ -1,9 +1,11 @@
-# The check features: the storage and GPU features of an image that turns them all on, of one
-# that turns them all off, and of the container platform's, which turns those that need kernel
-# modules of their own off and records the platform in its flavor facts, against what each
-# feature adds to the image, at evaluation; each image's system evaluates whole, the container
-# image's with its assertion that it sets the network namespace's sysctls alone. The NVIDIA
-# driver is unfree, so the image with the features allows it; nothing builds it.
+# The check features. It evaluates three images and compares what the features add with the expected
+# result: one with all storage and GPU features on, one with them off, and one for the container
+# platform. There, features that need kernel modules must be off, and the flavor facts must record
+# the platform.
+#
+# Each image's whole system is evaluated, so the container image's assertion runs too: it may only
+# set sysctls of the network namespace. Nothing is built. The image with the features has to allow
+# the unfree NVIDIA driver.
 {
   pkgs,
   chalkos,
@@ -54,7 +56,7 @@ let
     ];
   };
   nixos = chalkos.lib.nixosOf images;
-  # What the features add, by feature, of an image's config.
+  # Which features are present in an image's config.
   summary =
     config:
     let

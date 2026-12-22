@@ -7,13 +7,13 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// EtcdHealth are etcd-health's facts, which cluster health's expect reads as facts.etcd.
+// EtcdHealth is the answer of etcd-health. The descriptor's health check reads it as facts.etcd.
 type EtcdHealth struct {
 	Etcd EtcdHealthFacts `json:"etcd"`
 }
 
-// EtcdHealthFacts are etcd's voters and learners with their health, the voter that leads ("" while
-// none does) and the cluster's ID as 16 hex digits.
+// EtcdHealthFacts are etcd's voters and learners with their health, the leader ("" without one) and
+// the cluster's ID as 16 hex digits.
 type EtcdHealthFacts struct {
 	Voters    []MemberHealth `json:"voters"`
 	Learners  []MemberHealth `json:"learners"`
@@ -21,14 +21,14 @@ type EtcdHealthFacts struct {
 	ClusterID string         `json:"clusterId"`
 }
 
-// MemberHealth is an etcd member's name and health; why it is unhealthy, "" when healthy.
+// MemberHealth is an etcd member's name and health, with the reason if it is unhealthy.
 type MemberHealth struct {
 	Name      string `json:"name"`
 	Healthy   bool   `json:"healthy"`
 	Unhealthy string `json:"unhealthy,omitempty"`
 }
 
-// NewEtcdHealth are the facts of the members, by health.
+// NewEtcdHealth returns the health of the members.
 func NewEtcdHealth(members []Member, clusterID string) EtcdHealth {
 	h := EtcdHealth{Etcd: EtcdHealthFacts{Voters: []MemberHealth{}, Learners: []MemberHealth{}, ClusterID: clusterID}}
 	for _, m := range members {
@@ -45,37 +45,37 @@ func NewEtcdHealth(members []Member, clusterID string) EtcdHealth {
 	return h
 }
 
-// APIServers are api-servers' facts: the API server of each control plane, as its mirror pod
-// shows it, and each Node's readiness.
+// APIServers is the answer of api-servers: the API server of each control plane, as seen in its
+// mirror pod, and each Node's readiness.
 type APIServers struct {
 	APIServers []APIServer `json:"apiServers"`
 	Nodes      []NodeReady `json:"nodes"`
 }
 
-// APIServer is a control plane's API server: whether its pod is Ready and the release its image
-// names.
+// APIServer is the API server of a control plane: whether its pod is Ready, and the release in its
+// image reference.
 type APIServer struct {
 	Node    string `json:"node"`
 	Ready   bool   `json:"ready"`
 	Version string `json:"version"`
 }
 
-// NodeReady is whether a Node's Ready condition is True.
+// NodeReady says whether a Node's Ready condition is True.
 type NodeReady struct {
 	Name  string `json:"name"`
 	Ready bool   `json:"ready"`
 }
 
-// DrainArgs are drain's: the Node, whether pods with emptyDir volumes are evicted too, and how
-// long to wait for the pods, as a Go duration; empty waits five minutes.
+// DrainArgs are the arguments of drain: the Node, whether to evict pods with emptyDir volumes too,
+// and how long to wait for the pods, as a Go duration. The default is five minutes.
 type DrainArgs struct {
 	Node           string `json:"node"`
 	DeleteEmptyDir bool   `json:"deleteEmptyDir,omitempty"`
 	Timeout        string `json:"timeout,omitempty"`
 }
 
-// Drained are drain's facts: whether the Node is marked as an upgrade's cordon, and its pods, as
-// namespace/name, evicted, kept and without a controller.
+// Drained is the answer of drain: whether the Node has the mark of an upgrade's cordon, and its
+// pods as namespace/name: those evicted, those kept, and those without a controller.
 type Drained struct {
 	Marked    bool     `json:"marked"`
 	Evicted   []string `json:"evicted"`
@@ -83,8 +83,8 @@ type Drained struct {
 	Unmanaged []string `json:"unmanaged"`
 }
 
-// DrainMessage is drain's message of a drain that went through: the cordon, the pods evicted and
-// kept, and the pods without a controller, which nothing starts elsewhere.
+// DrainMessage describes a successful drain: the cordon, the pods evicted and kept, and the pods
+// without a controller, which nothing starts on another node.
 func DrainMessage(d Drained) string {
 	cordon := "cordoned"
 	if !d.Marked {
@@ -102,27 +102,27 @@ type NodeArgs struct {
 	Node string `json:"node"`
 }
 
-// Uncordoned are uncordon's facts: whether the Node was an upgrade's cordon and is schedulable
-// again.
+// Uncordoned is the answer of uncordon: whether the Node had been cordoned by an upgrade and is now
+// schedulable again.
 type Uncordoned struct {
 	Uncordoned bool `json:"uncordoned"`
 }
 
-// MoveLeaderArgs are etcd-move-leader's: the member etcd's leadership moves away from, and the
-// member to hand it to; empty is the first healthy voter.
+// MoveLeaderArgs are the arguments of etcd-move-leader: the member that gives up etcd's leadership,
+// and the member that takes it. The default is the first healthy voter.
 type MoveLeaderArgs struct {
 	Away   string `json:"away"`
 	Leader string `json:"leader"`
 }
 
-// VIPReleased are vip-release's facts: whether the node held the VIPs, which another control plane
-// holds now unless none is healthy.
+// VIPReleased is the answer of vip-release: whether the node held the VIPs. If it did, another
+// control plane has them now, unless none is healthy.
 type VIPReleased struct {
 	Released bool `json:"released"`
 }
 
-// Moved are etcd-move-leader's facts: the member that leads after it, which is the one that led
-// when it led no more than Away.
+// Moved is the answer of etcd-move-leader: the current leader. If Away was not the leader, nothing
+// changed.
 type Moved struct {
 	Leader string `json:"leader"`
 }

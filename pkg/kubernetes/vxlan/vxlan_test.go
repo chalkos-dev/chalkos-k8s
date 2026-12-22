@@ -51,8 +51,8 @@ func TestAcceptRoundTrip(t *testing.T) {
 	}
 }
 
-// IPv6 addresses written out in full, with an IPv4 address at the end, and a last line without
-// a newline are read.
+// The parser accepts IPv6 addresses written in full or ending in an IPv4 address, and a last line
+// without a newline.
 func TestParseAccept(t *testing.T) {
 	for content, want := range map[string]string{
 		"destination fd00:0:0:0:0:0:0:11 interface\n": "fd00::11",
@@ -71,8 +71,9 @@ func TestParseAccept(t *testing.T) {
 	}
 }
 
-// Anything but a destination line per family, of a bare address and a mode, and source lines of
-// a range each, is refused: nft would read it as part of the ruleset, or resolve a name.
+// Only two kinds of lines are accepted: one destination line per family, with an address and a
+// mode, and source lines with one range each. nft would read anything else as part of the ruleset,
+// or resolve it as a name.
 func TestParseAcceptRefuses(t *testing.T) {
 	v4, v6 := "destination 10.0.0.11 interface\n", "destination fd00::11 interface\n"
 	for _, content := range []string{
@@ -131,8 +132,8 @@ table inet k8s-vxlan {
 		t.Errorf("ruleset() =\n%s\nwant\n%s", got, want)
 	}
 
-	// With source ranges VXLAN comes from them alone; a family without one takes none. Without
-	// forward rules there is no forward chain.
+	// With source ranges, VXLAN is accepted only from them, and a family without one accepts none.
+	// Without forward rules there is no forward chain.
 	accept.Sources = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/24"), netip.MustParsePrefix("192.168.0.0/16")}
 	got := ruleset(accept, nil)
 	if !strings.Contains(got, "    ip saddr { 10.0.0.0/24, 192.168.0.0/16 } ip daddr 10.0.0.11 udp dport 8472 fib daddr . iif type local meta mark set meta mark | 0x01000000\n") ||
@@ -165,7 +166,8 @@ func TestForward(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(rules, want) {
 		t.Errorf("dual stack: %q, %v", rules, err)
 	}
-	// A family without source ranges drops nothing, as without flannel or without any.
+	// For a family without source ranges nothing is dropped. The same applies without flannel or
+	// without any source ranges.
 	if rules, err := forwardRules(dual("10.0.0.0/24")); err != nil || !reflect.DeepEqual(rules, []string{"ip saddr { 10.244.0.0/16 } ip daddr { 10.0.0.0/24 } udp dport 8472 drop"}) {
 		t.Errorf("IPv4 sources: %q, %v", rules, err)
 	}
@@ -174,13 +176,14 @@ func TestForward(t *testing.T) {
 			t.Errorf("%s: %q, %v", name, rules, err)
 		}
 	}
-	// Sources of a family the cluster lacks are skipped; without ipFamilies it is IPv4's.
+	// Sources of a family that the cluster does not have are skipped. Without ipFamilies the
+	// cluster has only IPv4.
 	c := dual("10.0.0.0/24", "fd00::/64")
 	c.IPFamilies = nil
 	if rules, err := forwardRules(c); err != nil || !reflect.DeepEqual(rules, []string{"ip saddr { 10.244.0.0/16 } ip daddr { 10.0.0.0/24 } udp dport 8472 drop"}) {
 		t.Errorf("IPv4 cluster: %q, %v", rules, err)
 	}
-	// A family without a pod range of its own is an error.
+	// A family without its own pod range is an error.
 	for name, pods := range map[string]kubernetes.ByFamily[netip.Prefix]{
 		"no IPv6 range":      {IPv4: netip.MustParsePrefix("10.244.0.0/16")},
 		"IPv6 range as IPv4": {IPv4: netip.MustParsePrefix("fd00::/56"), IPv6: netip.MustParsePrefix("fd00::/56")},
@@ -191,7 +194,7 @@ func TestForward(t *testing.T) {
 			t.Errorf("%s: %q", name, rules)
 		}
 	}
-	// So is a source range that is not one, as the zero prefix JSON null decodes to.
+	// An invalid source range is an error too. JSON null decodes to such a range, the zero prefix.
 	c = dual("10.0.0.0/24", "fd00::/64")
 	c.Flannel.VXLANSourceSubnets = append(c.Flannel.VXLANSourceSubnets, netip.Prefix{})
 	if rules, err := forwardRules(c); err == nil {
@@ -199,8 +202,8 @@ func TestForward(t *testing.T) {
 	}
 }
 
-// nft records what a Rule runs: each ruleset given, and each other command; it refuses a ruleset
-// while refuse is above zero, counting down, and every command once fail is set.
+// nft records what a Rule runs: the rulesets and all other commands. It refuses the next refuse
+// rulesets, and every command if fail is set.
 type nft struct {
 	rulesets, commands []string
 	refuse             int
@@ -254,8 +257,8 @@ func TestApply(t *testing.T) {
 		t.Errorf("rulesets %q, commands %q", n.rulesets, n.commands)
 	}
 
-	// Without the file, or without one given, the input chain is emptied; the forward chain
-	// stands.
+	// If the file does not exist or none is given, the input chain is emptied. The forward chain
+	// keeps its rules.
 	for _, f := range []string{filepath.Join(t.TempDir(), "missing"), ""} {
 		r, n, _ := testRule(t)
 		if err := r.Apply(f); err != nil {
@@ -267,7 +270,8 @@ func TestApply(t *testing.T) {
 	}
 }
 
-// Ranges that cannot be read drop all VXLAN the node forwards, while the node still takes VXLAN.
+// If the ranges cannot be read, all VXLAN that the node forwards is dropped. The node itself still
+// accepts VXLAN.
 func TestApplyWithoutRanges(t *testing.T) {
 	for name, cluster := range map[string]string{
 		"missing":           "",
@@ -300,8 +304,8 @@ func TestApplyWithoutRanges(t *testing.T) {
 	}
 }
 
-// A file that holds anything else, or cannot be read, empties the input chain and fails; the
-// forward chain stands.
+// If the file has other content or cannot be read, Apply empties the input chain and fails. The
+// forward chain keeps its rules.
 func TestApplyRefusesFile(t *testing.T) {
 	r, n, file := testRule(t)
 	writeFile(t, file, "destination 10.0.0.11 eth0\n")
@@ -326,7 +330,7 @@ func TestApplyRefusesFile(t *testing.T) {
 	}
 }
 
-// A lock that cannot be taken empties the table, dropping all forwarded VXLAN, and fails.
+// If the lock cannot be taken, Apply empties the input chain, drops all forwarded VXLAN and fails.
 func TestApplyWithoutLock(t *testing.T) {
 	r, n, file := testRule(t)
 	if err := os.Mkdir(r.LockFile, 0o755); err != nil {
@@ -340,8 +344,8 @@ func TestApplyWithoutLock(t *testing.T) {
 	}
 }
 
-// A ruleset nft refuses changes nothing, so the input chain is emptied and forwarded VXLAN
-// dropped; should nft refuse that too, the table goes.
+// A ruleset that nft refuses changes nothing. Apply then empties the input chain and drops
+// forwarded VXLAN. If nft refuses that too, it deletes the table.
 func TestApplyRefusedByNFT(t *testing.T) {
 	r, n, file := testRule(t)
 	n.refuse = 1
@@ -362,7 +366,7 @@ func TestApplyRefusedByNFT(t *testing.T) {
 		t.Errorf("rulesets %q, commands %q", n.rulesets, n.commands)
 	}
 
-	// A refused file and a refused table both give their reason.
+	// If both the file and the table are refused, the error has both reasons.
 	r, n, file = testRule(t)
 	writeFile(t, file, "destination 10.0.0.11 eth0\n")
 	n.refuse = 1

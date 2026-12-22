@@ -18,8 +18,8 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 )
 
-// TestCountEncrypted checks the count of the objects etcd holds under each key against an etcd
-// member, over more objects than one page.
+// TestCountEncrypted counts the objects under each key in a real etcd member, with more objects
+// than fit on one page.
 func TestCountEncrypted(t *testing.T) {
 	s, cli, _ := memberNode(t)
 	ctx := context.Background()
@@ -48,7 +48,8 @@ func TestCountEncrypted(t *testing.T) {
 	}
 }
 
-// TestRewriteEncrypted checks that every Secret is updated unchanged and the counts follow.
+// TestRewriteEncrypted checks that every Secret is updated without a change and that the counts
+// follow.
 func TestRewriteEncrypted(t *testing.T) {
 	s, _, _ := memberNode(t)
 	var objects []runtime.Object
@@ -80,8 +81,8 @@ func TestRewriteEncrypted(t *testing.T) {
 	}
 }
 
-// TestRewriteEncryptedRetriesAndSkips checks that a Secret changed since it was listed is read
-// again and rewritten, and that one deleted since is skipped.
+// TestRewriteEncryptedRetriesAndSkips checks that a Secret that changed since it was listed is read
+// again and rewritten. One that was deleted since is skipped.
 func TestRewriteEncryptedRetriesAndSkips(t *testing.T) {
 	var objects []runtime.Object
 	for i := range 3 {
@@ -127,8 +128,8 @@ func TestRewriteEncryptedRetriesAndSkips(t *testing.T) {
 	}
 }
 
-// TestRewriteEncryptedPages checks that the rewrite lists Secrets in pages, and starts over when
-// the list it pages through expired, rewriting each Secret once.
+// TestRewriteEncryptedPages checks that the rewrite lists Secrets in pages. When the list expires
+// it starts over, but still rewrites each Secret only once.
 func TestRewriteEncryptedPages(t *testing.T) {
 	var objects []runtime.Object
 	var all []corev1.Secret
@@ -180,8 +181,8 @@ func TestRewriteEncryptedPages(t *testing.T) {
 	}
 }
 
-// TestRewriteEncryptedErrorsHoldNoData checks that a failed rewrite names the Secret and why,
-// never what the API server echoed of it.
+// TestRewriteEncryptedErrorsHoldNoData checks that the error of a failed rewrite has the Secret's
+// name and the reason, but nothing the API server echoed of its data.
 func TestRewriteEncryptedErrorsHoldNoData(t *testing.T) {
 	client := fake.NewClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "ns", Name: "s0"}, Data: map[string][]byte{"k": []byte("hunter2")}})
 	fail := apierrors.NewGenericServerResponse(500, "update", corev1.Resource("secrets"), "s0", "data.k: hunter2", 0, true)
@@ -200,8 +201,8 @@ func TestRewriteEncryptedErrorsHoldNoData(t *testing.T) {
 	}
 }
 
-// A canceled run reports only completed writes. A new run reads the full
-// list again and checks the resulting key counts in etcd.
+// A cancelled run reports only completed writes. A new run reads the full list again and checks the
+// resulting key counts in etcd.
 func TestReencryptAfterCancellation(t *testing.T) {
 	s, cli, _ := memberNode(t)
 	a := agentOf(s)

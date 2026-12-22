@@ -1,7 +1,7 @@
-# A cluster of two control planes and a worker brought up from nothing: cp-1, the first control
-# plane by name, gets its materials and bootstraps etcd, whose ID the secrets file records; cp-2
-# joins next and the worker last. A control plane counts as joined once it is an etcd voter, the
-# worker once its Node is Ready. Its trail is bring-up.golden.
+# Brings up a cluster of two control planes and a worker from nothing. cp-1, the first control plane
+# by name, gets its materials and bootstraps etcd, whose ID is recorded in the secrets file. cp-2
+# joins next and counts as joined once it is an etcd voter. The worker joins last and counts once
+# its Node is Ready. Expected trail: bring-up.golden.
 apiVersion: sim.chalkos.dev/v1alpha1
 kind: Scenario
 name: bring-up

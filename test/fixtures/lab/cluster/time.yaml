@@ -1,5 +1,5 @@
-# The test answers NTP on the host with labtest.StartNTP, which the user-mode NIC reaches at
-# 10.0.2.2, without NTS.
+# The test runs an NTP server without NTS on the host, labtest.StartNTP. The nodes reach it at
+# 10.0.2.2 over the user-mode NIC.
 apiVersion: time.chalkos.dev/v1alpha1
 kind: TimeSync
 metadata: {name: time}

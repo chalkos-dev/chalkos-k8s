@@ -9,8 +9,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 )
 
-// A healthy control plane's status shows its part, versions, VIP and etcd without a problem;
-// each thing wrong is a problem block of its own.
+// TestStatusBlocks proves that a healthy control plane shows its part in the cluster, versions, VIP
+// and etcd without a problem, and that everything wrong gets its own problem block.
 func TestStatusBlocks(t *testing.T) {
 	healthy := agent.StatusAnswer{
 		Status: agent.Status{Kind: "controlplane", Phase: agent.PhaseBootstrapped, State: "bootstrapped", NodeReady: "True",
@@ -79,8 +79,8 @@ func TestStatusBlocks(t *testing.T) {
 	}
 }
 
-// The status hook answers the agent's status as blocks, and an agent that does not answer as a
-// problem block.
+// TestStatusHook proves that the hook returns the agent's status as blocks, and a problem block if
+// the agent does not answer.
 func TestStatusHook(t *testing.T) {
 	socket := serveAgent(t, map[string]any{"GET /status": map[string]any{"kind": "worker", "phase": "joined", "state": "joined", "nodeReady": "True"}})
 	r := run(t, socket, "status")

@@ -1,21 +1,19 @@
 #!/usr/bin/env bash
-# Moves the dependency DEP, a repository of chalkos-dev such as chalkos, to REF, a release's tag
-# or, for a change of DEP that has no release yet, a commit:
+# Moves the dependency DEP to REF. DEP is a repository of chalkos-dev, such as chalkos. REF is a
+# release tag, or a commit if the change has no release yet.
 #
 #   bump-upstream.sh DEP REF
 #
-# The flake input of DEP takes REF first, so that the Go of the development shell is the one DEP
-# builds with. go get then sets go.mod's requirement of DEP and go mod tidy what follows from it.
-# Each other flake input of a chalkos-dev repository takes the version go.mod now requires of its
-# Go module, so the two move together: a release of DEP that requires a newer chalkos moves
-# chalkos's input too. vendor-hash.sh sets the vendor hash, and nix run .#generate, where the
-# flake has it, writes again what derives from the dependencies' Go packages.
+# The flake input is updated first, because the development shell takes its Go version from there.
+# go.mod follows. If the new release of DEP requires newer versions of other chalkos-dev
+# repositories, their flake inputs move to those versions as well. Last come the vendor hash and, if
+# the flake has a generate app, the generated files.
 set -euo pipefail
 
 dep=$1 ref=$2
 system=x86_64-linux
 
-# pin INPUT REF sets the flake input INPUT to REF and locks it.
+# pin INPUT REF points the flake input INPUT to REF and locks it.
 pin() {
   sed -i -E "s#(inputs\\.$1\\.url = \"github:chalkos-dev/$1/)[^\"]*\"#\\1$2\"#" flake.nix
   grep -q "inputs\\.$1\\.url = \"github:chalkos-dev/$1/$2\"" flake.nix || {

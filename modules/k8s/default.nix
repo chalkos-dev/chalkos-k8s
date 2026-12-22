@@ -1,8 +1,7 @@
-# The Kubernetes flavor: an image that imports this module carries the flavor k8s and accepts the
-# kinds of k8s.chalkos.dev. chalkos.k8s.version selects the Kubernetes release whose kubelet the
-# image is for, and chalkos.k8s.cni.provider the CNI; the image's flavor facts name both. The parts
-# that run the node in a cluster come with the ports that follow; kinds.nix declares the kinds,
-# releases.nix pins the releases and kubelet.nix builds a release's kubelet.
+# The Kubernetes flavor. An image that imports this module has the flavor k8s and accepts the kinds
+# of k8s.chalkos.dev, which kinds.nix declares. chalkos.k8s.version selects the Kubernetes release
+# of the kubelet: releases.nix pins the releases and kubelet.nix builds them.
+# chalkos.k8s.cni.provider selects the CNI. The image's flavor facts record both.
 {
   chalkosLib,
   config,
@@ -14,15 +13,14 @@ let
   cfg = config.chalkos.k8s;
   releases = import ./releases.nix;
   newest = lib.last (lib.sort lib.versionOlder (lib.attrNames releases));
-  # The option types the k8s kinds share: their API group and version, which the chalkos project
-  # keeps for chalkos-k8s.
+  # Shared by all k8s kinds: their API group and version. The chalkos project reserves the group for
+  # chalkos-k8s.
   k8sTypes.group = {
     group = "k8s.chalkos.dev";
     version = "v1alpha1";
   };
   refusalTests = import ./refusal-tests.nix { inherit lib pkgs; };
-  # chalkos-k8s's programs, built from the image's own nixpkgs, so an image of another architecture
-  # gets binaries of its own.
+  # Built with the image's own nixpkgs, so that an image gets binaries for its architecture.
   chalkos-k8s = pkgs.callPackage ../../nix/packages/chalkos-k8s.nix { };
 in
 {
@@ -72,16 +70,16 @@ in
 
     chalkos.flavor = "k8s";
     chalkos.forwarding.enable = true;
-    # What the image fixes about Kubernetes, which orchestration expressions read as node.image.
+    # The Kubernetes properties that are fixed in the image. Orchestration expressions read them as
+    # node.image.
     chalkos.flavorFacts = {
       kubernetes = cfg.package.version;
       cni = cfg.cni.provider;
     };
-    # The Kubernetes release on the image's OCI manifest, for registries and their users to read.
+    # Records the Kubernetes release on the image's OCI manifest, for registries and their users.
     chalkos.imageDirectory.annotations."dev.chalkos.k8s.version" = cfg.package.version;
 
-    # The examples' configs are accepted on the node r1; the refusal cases of tests/refusals.json
-    # are refused.
+    # The node r1 must accept the examples' configs and refuse the cases of tests/refusals.json.
     chalkos.tests =
       lib.mapAttrs (
         name: t:
@@ -91,7 +89,7 @@ in
         t
         // {
           node = "r1";
-          # The outputs' golden files, tests/<example>/<output>.
+          # The golden files of the outputs are in tests/<example>/<output>.
           outputs = lib.genAttrs [ "k8s-cluster" ] (
             output:
             let

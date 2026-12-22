@@ -1,7 +1,5 @@
-# Runs the OpenSSF Scorecard checks of the repository's supply-chain practices each week, on a
-# push to main and when a branch protection rule changes. The results go to api.scorecard.dev
-# and, as SARIF, to the repository's code scanning alerts. It
-# follows the example of ossf/scorecard-action, which runs on the default branch alone.
+# Runs the OpenSSF Scorecard checks weekly, on pushes to main and when branch protection changes.
+# The results go to api.scorecard.dev and the repository's code scanning alerts.
 name: scorecard
 
 on:
@@ -23,9 +21,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      # Uploads the SARIF file to code scanning.
+      # To upload the results to code scanning.
       security-events: write
-      # Signs the results that api.scorecard.dev publishes.
+      # To sign the results for api.scorecard.dev.
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

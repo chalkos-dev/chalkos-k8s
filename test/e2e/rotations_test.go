@@ -18,17 +18,17 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 )
 
-// rotations rotates the service-account key, then the Kubernetes CAs, with chalkctl rotate,
-// which runs every phase without a pause.
+// rotations rotates the service-account key and then the Kubernetes CAs with chalkctl rotate, which
+// runs all phases without a pause.
 func (c *kubernetesCluster) rotations(t *testing.T) {
 	c.rotateServiceAccountKey(t)
 	c.rotateCAs(t)
 }
 
-// rotateServiceAccountKey rotates the service-account key: cp1 takes the accept, switch and
-// refresh, the add-ons restart, and the finish waits for its guards, the token lifetime among
-// them; --finish-now removes the old key without waiting it out. A token the old key signed is
-// accepted until the finish and refused after it; one the new key signed is accepted.
+// rotateServiceAccountKey rotates the service-account key. cp1 goes through accept, switch and
+// refresh, and the add-ons restart. The finish waits for its guards, one of which is the token
+// lifetime. --finish-now removes the old key without that wait. A token signed by the old key is
+// accepted until the finish and refused after it. One signed by the new key is accepted.
 func (c *kubernetesCluster) rotateServiceAccountKey(t *testing.T) {
 	old := c.saToken(t)
 	if err := c.tokenAuthenticates(t, old); err != nil {
@@ -62,12 +62,14 @@ func (c *kubernetesCluster) rotateServiceAccountKey(t *testing.T) {
 	})
 }
 
-// rotateCAs rotates the Kubernetes CAs. A kubeconfig written before the rotation, which chalkctl
-// records as derived from the Kubernetes CA, trusts the old CA alone; from the switch on the API
-// server serves the new CA cross-signed by the old one, so the kubeconfig keeps reaching it. The
-// finish waits for the kubeconfig and for the server pod, which read the old CA when it started;
-// once the kubeconfig is written again and the pod deleted, --resume finishes the rotation, and
-// the new kubeconfig reaches the API server.
+// rotateCAs rotates the Kubernetes CAs. A kubeconfig written before the rotation trusts only the
+// old CA. It still reaches the API server after the switch, because the API server then serves the
+// new CA cross-signed by the old one.
+//
+// The finish waits for that kubeconfig, which chalkctl has recorded as derived from the Kubernetes
+// CA, and for the server pod, which read the old CA when it started. Once the kubeconfig is written
+// again and the pod is deleted, --resume finishes the rotation. The new kubeconfig then reaches the
+// API server.
 func (c *kubernetesCluster) rotateCAs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	c.cs = c.adminClient(t, path)
@@ -115,7 +117,8 @@ func (c *kubernetesCluster) saToken(t *testing.T) string {
 	return tr.Status.Token
 }
 
-// tokenAuthenticates asks the API server who the token is; an error is the API server's refusal.
+// tokenAuthenticates asks the API server whose token it is. It returns an error if the API server
+// refuses the token.
 func (c *kubernetesCluster) tokenAuthenticates(t *testing.T, token string) error {
 	t.Helper()
 	cfg := rest.AnonymousClientConfig(c.cfg)
@@ -128,12 +131,15 @@ func (c *kubernetesCluster) tokenAuthenticates(t *testing.T, token string) error
 	return err
 }
 
-// rotateCAs rotates the Kubernetes CAs of the three control planes. Only the leading
-// controller-manager publishes kube-root-ca.crt, so the add-ons restart in the last control
-// plane's turn alone, once in each of the accept, the switch and the finish, which is when every
-// controller-manager runs on the phase's CAs. No pod is left that started before the rotation and
-// mounts kube-root-ca.crt, so the rotation finishes without --finish-now. The add-ons' pods then
-// run, started during the rotation, and a kubeconfig of the new CA reaches every API server.
+// rotateCAs rotates the Kubernetes CAs of the three control planes and checks that every API server
+// accepts a kubeconfig of the new CA.
+//
+// Only the leading controller-manager publishes kube-root-ca.crt, so the add-ons may restart only
+// when every controller-manager runs on the phase's CAs. That is in the last control plane's turn,
+// once in each of the accept, the switch and the finish.
+//
+// No pod that mounts kube-root-ca.crt is left from before the rotation, so it finishes without
+// --finish-now. All the add-ons' pods have then started during the rotation.
 func (c *haCluster) rotateCAs(t *testing.T) {
 	ctx := t.Context()
 	target := clusterName + "/cas"
@@ -163,8 +169,8 @@ func (c *haCluster) rotateCAs(t *testing.T) {
 			return err
 		}
 		for _, p := range pods.Items {
-			// The control plane's static pods mount no kube-root-ca.crt; their mirror pods are
-			// owned by their Node.
+			// Skip the control plane's static pods, which do not mount kube-root-ca.crt. Their
+			// mirror pods are owned by their Node.
 			if len(p.OwnerReferences) == 0 || p.OwnerReferences[0].Kind == "Node" {
 				continue
 			}

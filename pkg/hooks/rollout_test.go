@@ -9,8 +9,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
-// The rollout's hooks answer from the agent: etcd's quorum and health, the API servers, a drain,
-// an uncordon, a hand-off of the leadership, the Node's readiness and the components.
+// TestRolloutHooks proves that the rollout's hooks turn the agent's answers into theirs: etcd's
+// quorum and health, the API servers, a drain, an uncordon, a move of the leadership, the Node's
+// readiness and the components.
 func TestRolloutHooks(t *testing.T) {
 	state := agent.EtcdState{ClusterID: "8f3a1c62d0e94b17", Members: []rollout.Member{
 		{ID: "a", Name: "cp1", Leader: true}, {ID: "b", Name: "cp2"}, {ID: "c", Name: "cp3", Unhealthy: "no answer"},
@@ -38,7 +39,7 @@ func TestRolloutHooks(t *testing.T) {
 			return agent.RestartReleased{Released: true}
 		},
 	})
-	// cp1 reboots: of three voters cp2 alone is healthy beside it, fewer than the two the quorum needs.
+	// Without cp1, only cp2 of the three voters is healthy, but the quorum needs two.
 	if r := runWith(t, socket, "etcd-quorum", map[string]any{"node": "cp1", "reboot": true}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY {
 		t.Errorf("etcd-quorum: %v", r)
 	}
@@ -72,8 +73,8 @@ func TestRolloutHooks(t *testing.T) {
 		t.Errorf("components-current: %v", r)
 	}
 
-	// The node's own etcd member and API server do not answer: each is unhealthy alone; a drain
-	// the agent refuses is DENIED.
+	// The node's own etcd member and API server do not answer, so each hook reports only that one,
+	// as unhealthy. A drain the agent refuses is DENIED.
 	down := serveAgent(t, map[string]any{
 		"POST /drain": &agent.Refusal{Reason: agent.ReasonDrainFailed, Message: "drain w1: pods default/guarded still run"},
 	})
@@ -91,8 +92,8 @@ func TestRolloutHooks(t *testing.T) {
 		t.Errorf("drain refused: %v", r)
 	}
 
-	// While etcd's restart reservation cannot be read, the quorum gate waits, and etcd-health
-	// still answers every member as its probes found it.
+	// The restart reservation cannot be read. The quorum gate waits, but etcd-health still reports
+	// every member as its probe found it.
 	unread := agent.EtcdState{ClusterID: "8f3a1c62d0e94b17", ReservationError: "etcdserver: request timed out", Members: []rollout.Member{
 		{ID: "a", Name: "cp1", Leader: true}, {ID: "b", Name: "cp2"}, {ID: "c", Name: "cp3"},
 	}}
@@ -105,8 +106,8 @@ func TestRolloutHooks(t *testing.T) {
 	}
 }
 
-// The plan hook takes the nodes as the engine gives them: their whole facts, and their running
-// and desired config and image, and the run's flags.
+// TestPlanHookArguments proves that the plan hook accepts the engine's arguments: the nodes with
+// all their facts, their running and desired config and image, and the run's flags.
 func TestPlanHookArguments(t *testing.T) {
 	node := func(apiServer string) map[string]any {
 		return map[string]any{
@@ -128,7 +129,8 @@ func TestPlanHookArguments(t *testing.T) {
 	}
 }
 
-// vip-release asks chalkos-k8s vip on its own socket, and says whether the node held the VIPs.
+// TestVIPRelease proves that vip-release asks chalkos-k8s vip on its own socket and reports whether
+// the node held the VIPs.
 func TestVIPRelease(t *testing.T) {
 	for _, tc := range []struct {
 		held bool

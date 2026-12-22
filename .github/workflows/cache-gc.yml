@@ -1,7 +1,5 @@
-# Collects the garbage of the Hestia binary cache in the GitHub Actions cache each day: paths no
-# branch's latest run used, once their grace period passed. It runs on main, whose cache scope
-# grows until it is collected; a pull request's scope goes with its branch. One collection runs
-# at a time.
+# Deletes unused paths from the Hestia binary cache every day: those no branch's latest run used,
+# after a grace period. It has to run on main because main's cache is never removed with a branch.
 name: cache-gc
 
 on:
@@ -25,11 +23,11 @@ jobs:
     if: github.repository == 'chalkos-dev/chalkos-k8s'
     runs-on: ubuntu-latest
     permissions:
-      # Deleting cache entries.
+      # Needed to delete cache entries.
       actions: write
     steps:
       - uses: cachix/install-nix-action@bb0495a1086c46893eee56f32fd192dfe4a15bb9 # v32.0.0
-      # Read-only: the daemon uploads nothing; the step exports the binary and the cache tokens.
+      # Read-only, because this job only needs the Hestia binary and the cache tokens.
       - uses: Mic92/hestia@dfed9ced335d28978ba74e513939a10db1f71025 # v3.1.0
         with:
           version: v3.1.0

@@ -15,7 +15,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/command"
 )
 
-// ReasonCatalogLimit means a complete listing cannot be returned within the hook's budgets.
+// ReasonCatalogLimit means that the hook cannot return a complete listing within its limits.
 const ReasonCatalogLimit = "CATALOG_LIMIT"
 
 var errCatalogLimit = errors.New("registry catalog limit")
@@ -29,7 +29,7 @@ const (
 	digestWorkers   = 4
 )
 
-// The catalog and every repository's tag listing share one budget.
+// catalogScan holds the limits that the catalog and all tag listings share.
 type catalogScan struct {
 	client       *http.Client
 	pages, bytes int

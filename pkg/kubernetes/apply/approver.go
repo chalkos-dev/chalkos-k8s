@@ -25,14 +25,19 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/revoked"
 )
 
-// Approvable returns nil when a kubelet serving certificate request may be approved: a node
-// asks for itself, in its own name, for server use only, and for addresses of its own. Otherwise
-// it says why not. An address of its own is one its Node object lists and no other Node in nodes
-// lists, outside the cluster's pod and service ranges and none of its virtual addresses; a name
-// of its own is the node's name or the host name its Node object lists, outside the cluster's
-// domain, below no .svc and no kubernetes service name. The cluster's endpoint is refused as
-// well, unless it is an address and the cluster has no virtual address: then it is a control
-// plane's own address, which that node's certificate holds.
+// Approvable returns nil if a kubelet serving certificate request may be approved, and otherwise
+// says why not. The node must ask for itself in its own name, for server use only, and only for its
+// own addresses and names.
+//
+// A node's own address is listed in its Node object and in no other Node in nodes. It lies outside
+// the cluster's pod and service ranges and is not one of its virtual addresses.
+//
+// A node's own name is its node name or the host name in its Node object. It must not be in the
+// cluster's domain, below .svc or a name of the kubernetes service.
+//
+// The cluster's endpoint is refused too, with one exception: if it is an address and the cluster
+// has no virtual address, it is a control plane's own address, and that node's certificate includes
+// it.
 func Approvable(csr *certificatesv1.CertificateSigningRequest, node *corev1.Node, nodes []corev1.Node, c k8s.Cluster) error {
 	if csr.Spec.SignerName != certificatesv1.KubeletServingSignerName {
 		return fmt.Errorf("signer %s is not the kubelet serving signer", csr.Spec.SignerName)
@@ -76,7 +81,7 @@ func Approvable(csr *certificatesv1.CertificateSigningRequest, node *corev1.Node
 	}
 	ips, names := nodeAddresses(node)
 	names = append(names, node.Name)
-	// What other nodes list, and what stands for the cluster itself, no node may hold.
+	// No node may claim what other nodes list or what stands for the cluster itself.
 	taken := map[string]string{}
 	for i := range nodes {
 		if nodes[i].Name == name {
@@ -90,7 +95,7 @@ func Approvable(csr *certificatesv1.CertificateSigningRequest, node *corev1.Node
 	for _, ip := range c.VIPAddresses() {
 		taken[ip.String()] = "the cluster's virtual addresses"
 	}
-	// The endpoint's name, and with a VIP its addresses, which no node holds as its own.
+	// The endpoint's name belongs to no node. With a VIP, neither do its addresses.
 	if name := c.EndpointName(); name != "" {
 		taken[strings.ToLower(name)] = "the cluster's endpoint"
 	}
@@ -129,7 +134,7 @@ func Approvable(csr *certificatesv1.CertificateSigningRequest, node *corev1.Node
 	return nil
 }
 
-// nodeAddresses returns the addresses and the host names node's Node object lists.
+// nodeAddresses returns the addresses and the host names in node's Node object.
 func nodeAddresses(node *corev1.Node) (ips, names []string) {
 	for _, a := range node.Status.Addresses {
 		switch a.Type {
@@ -144,7 +149,7 @@ func nodeAddresses(node *corev1.Node) (ips, names []string) {
 	return ips, names
 }
 
-// clusterName says why the lower-case name n stands for the cluster or a service in it, or
+// clusterName says why the lower-case name n stands for the cluster or one of its services, or
 // returns "" when it does not.
 func clusterName(n, domain string) string {
 	switch {
@@ -158,32 +163,33 @@ func clusterName(n, domain string) string {
 	return ""
 }
 
-// ControlPlaneLabel marks the Nodes of control planes, as kubeadm's are marked. The kubelet may not
-// set it itself: it refuses node-role.kubernetes.io labels among its --node-labels.
+// ControlPlaneLabel marks the Nodes of control planes, as in kubeadm. The kubelet cannot set it
+// itself, because it refuses node-role.kubernetes.io labels in its --node-labels.
 const ControlPlaneLabel = "node-role.kubernetes.io/control-plane"
 
-// Approver approves kubelet serving certificate requests that Approvable accepts and leaves
-// the others pending, as it does those of retired names. It also keeps the retired names'
-// admission policy in step with their ConfigMap and labels its control plane's Node.
+// Approver approves the kubelet serving certificate requests that Approvable accepts. It leaves the
+// others pending, and also those of retired names. It keeps the admission policy for retired names
+// in step with their ConfigMap, and labels its control plane's Node.
 type Approver struct {
 	Client kubernetes.Interface
-	// Cluster is the cluster whose ranges, virtual addresses, endpoint and domain no node's
-	// serving certificate may hold.
+	// Cluster is the node's cluster. No serving certificate may include its ranges, virtual
+	// addresses, endpoint or domain, apart from the exception in Approvable.
 	Cluster k8s.Cluster
-	// Node is the name of the control plane the approver runs on, whose Node it labels with
-	// ControlPlaneLabel; empty labels none.
+	// Node is the name of the control plane that the approver runs on. Its Node gets the label
+	// ControlPlaneLabel. Empty means that no Node is labelled.
 	Node string
-	// Revoked returns the retired names; nil reads them through Client. Tests replace it.
+	// Revoked returns the retired names. Nil means that they are read through Client. Tests replace
+	// it.
 	Revoked func(context.Context) (revoked.List, error)
-	// refused remembers the requests already logged as refused.
+	// refused has the requests that were already logged as refused.
 	refused map[string]bool
-	// enforced is the resource version of the retired names' ConfigMap the admission policy was
-	// last applied from, "" without the ConfigMap; nil before the first apply.
+	// enforced is the resource version of the retired names' ConfigMap that the admission policy
+	// was last applied from. It is "" if there was no ConfigMap, and nil before the first apply.
 	enforced *string
 }
 
-// Run approves requests, enforces the retired names' admission policy and labels the control
-// plane's Node every interval until ctx ends.
+// Run does three things every interval until ctx ends: it approves requests, enforces the admission
+// policy for retired names and labels the control plane's Node.
 func (a *Approver) Run(ctx context.Context, interval time.Duration) {
 	for {
 		if err := a.Once(ctx); err != nil && ctx.Err() == nil {
@@ -203,8 +209,8 @@ func (a *Approver) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// Once looks at the pending requests once. A request that fails does not stop the others;
-// the error names every one that failed.
+// Once looks at the pending requests once. A request that fails does not stop the others. The error
+// lists all that failed.
 func (a *Approver) Once(ctx context.Context) error {
 	if a.refused == nil {
 		a.refused = map[string]bool{}
@@ -213,14 +219,15 @@ func (a *Approver) Once(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The retired names are read once a pass, and only when a request awaits a decision.
+	// Read the retired names at most once per pass, and only if a request awaits a decision.
 	revokedNodes := sync.OnceValues(func() (revoked.List, error) {
 		if a.Revoked != nil {
 			return a.Revoked(ctx)
 		}
 		return revoked.Load(ctx, a.Client)
 	})
-	// So are the Nodes, whose addresses a request must not name unless they are its own node's.
+	// The same applies to the Nodes. They show whether an address in a request belongs to another
+	// node.
 	nodes := sync.OnceValues(func() ([]corev1.Node, error) {
 		list, err := a.Client.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 		if err != nil {
@@ -230,7 +237,7 @@ func (a *Approver) Once(ctx context.Context) error {
 	})
 	exists := map[string]bool{}
 	var errs []error
-	// Requests left pending because the retired names could not be read share one error.
+	// If the retired names cannot be read, all requests left pending share one error.
 	unread := 0
 	for i := range list.Items {
 		csr := &list.Items[i]
@@ -256,8 +263,8 @@ func (a *Approver) Once(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// review approves one request if Approvable accepts it and its node's name is not retired. While
-// the retired names cannot be read, it leaves the request pending and returns unreadRevoked.
+// review approves one request if Approvable accepts it and its node's name is not retired. If the
+// retired names cannot be read, it leaves the request pending and returns unreadRevoked.
 func (a *Approver) review(ctx context.Context, csr *certificatesv1.CertificateSigningRequest, revokedNodes func() (revoked.List, error), nodes func() ([]corev1.Node, error)) error {
 	if csr.Spec.SignerName != certificatesv1.KubeletServingSignerName || decided(csr) {
 		return nil
@@ -311,7 +318,7 @@ func decided(csr *certificatesv1.CertificateSigningRequest) bool {
 	return false
 }
 
-// leavePending logs, once for each request, why it stays pending.
+// leavePending logs why a request stays pending, once per request.
 func (a *Approver) leavePending(csr *certificatesv1.CertificateSigningRequest, why error) {
 	if !a.refused[csr.Name] {
 		log.Printf("leaving certificate request %s pending: %v", csr.Name, why)
@@ -319,16 +326,16 @@ func (a *Approver) leavePending(csr *certificatesv1.CertificateSigningRequest, w
 	}
 }
 
-// unreadRevoked is review's error for a request it left pending because the retired names could
-// not be read.
+// unreadRevoked is the error of review for a request that stays pending because the retired names
+// could not be read.
 type unreadRevoked struct{ error }
 
 func (u unreadRevoked) Unwrap() error { return u.error }
 
-// Enforce applies the retired names' admission policy when the ConfigMap of the retired names
-// changed since the policy was last applied from it, or at the first pass: so the policy follows
-// a change made past chalkctl, as with kubectl, or one whose apply was cancelled. A failed apply
-// is retried at the next pass.
+// Enforce applies the admission policy for retired names on the first pass and whenever their
+// ConfigMap changed since the last apply. The policy therefore also follows changes made without
+// chalkctl, for example with kubectl, and changes whose apply was cancelled. A failed apply is
+// retried on the next pass.
 func (a *Approver) Enforce(ctx context.Context) error {
 	version := ""
 	switch cm, err := a.Client.CoreV1().ConfigMaps(revoked.Namespace).Get(ctx, revoked.Name, metav1.GetOptions{}); {
@@ -347,7 +354,7 @@ func (a *Approver) Enforce(ctx context.Context) error {
 	return nil
 }
 
-// label gives the approver's control plane's Node the label ControlPlaneLabel, once the kubelet
+// label adds ControlPlaneLabel to the Node of the approver's control plane once the kubelet has
 // registered it.
 func (a *Approver) label(ctx context.Context) error {
 	if a.Node == "" {

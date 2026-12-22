@@ -1,27 +1,29 @@
-# The flavor's hooks, which chalkos-k8s-hooks serves as thin clients of the agent's socket:
-#   - check-delivery, the node's delivery check, which refuses materials of another kind of node
-#     than the Node document gives, and a worker's kubelet certificate for another node, and
-#     keeps a delivery waiting while the agent adds the node's etcd member;
-#   - facts, the node's facts the descriptor reads as node.status.k8s;
-#   - node-health, the boot's health check of the node's part in its cluster;
-#   - bootstrap, which initialises the cluster on its first control plane;
-#   - status, the node's section of chalkctl status and its tab on the console;
-#   - etcd-members, etcd-leave, etcd-remove-member, etcd-restart-lock and etcd-restart-unlock,
-#     which list the members of the node's etcd cluster, take the node out of it, remove another
-#     member, and show and delete etcd's restart reservation, as the operations of operations.nix
-#     run them;
-#   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current, which the
-#     rollout reads, and drain, uncordon, etcd-move-leader, etcd-restart-reserve,
-#     etcd-restart-release and vip-release, which it runs, as orchestration.nix names them;
-#     vip-release asks chalkos-k8s vip's socket;
-#   - revoke, which shuts a retired name out of the cluster: the API server's admission policy
-#     refuses it and its Node is deleted;
-#   - renew-kubelet-serving, restart-addons, reencrypt-secrets and token-secrets, the steps of the
-#     rotations of rotations.nix, and pods-trust-ca, tokens-current and encrypted-current, the
-#     guards their finishes wait for.
-# registry.nix declares the cluster registry's hooks, which ask the registry's socket.
-# The hooks run as root without capabilities, which reaches the socket, readable by root alone,
-# and hardened's sandbox allows Unix sockets.
+# The flavor's hooks. chalkos-k8s-hooks serves them, mostly by asking the agent over its socket:
+#
+#   - check-delivery checks a delivery to the node. It refuses materials that do not match the type
+#     in the Node document, and a worker's kubelet certificate for another node. The delivery waits
+#     while the agent adds the node's etcd member.
+#   - facts returns the node's facts, which the descriptor reads as node.status.k8s.
+#   - node-health checks the node's part in its cluster during the boot's health check.
+#   - bootstrap initialises the cluster on its first control plane.
+#   - status is the node's section of chalkctl status and its tab on the console.
+#   - etcd-members, etcd-leave, etcd-remove-member, etcd-restart-lock and etcd-restart-unlock are
+#     for the operations of operations.nix. They list etcd's members, take this node or another
+#     member out of etcd, and show or delete etcd's restart reservation.
+#   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current are what a
+#     rollout reads, see orchestration.nix.
+#   - drain, uncordon, etcd-move-leader, etcd-restart-reserve, etcd-restart-release and
+#     vip-release are a rollout's actions. vip-release uses the socket of chalkos-k8s vip.
+#   - revoke shuts a retired name out of the cluster: the API server's admission policy refuses it
+#     and its Node is deleted.
+#   - renew-kubelet-serving, restart-addons, reencrypt-secrets and token-secrets are steps of the
+#     rotations in rotations.nix. Their finishes wait for the guards pods-trust-ca, tokens-current
+#     and encrypted-current.
+#
+# registry.nix declares the cluster registry's hooks, which use the registry's socket.
+#
+# The hooks run as root without capabilities, because only root can use the agent's socket. The
+# hardened sandbox allows Unix sockets.
 {
   chalkosLib,
   config,
@@ -32,9 +34,9 @@
 let
   chalkos-k8s-hooks = pkgs.callPackage ../../nix/packages/chalkos-k8s-hooks.nix { };
   program = [ (lib.getExe chalkos-k8s-hooks) ];
-  # With BGP, the status asks FRR for the node's sessions through vtysh, as a member of frrvty, the
-  # group of FRR's sockets, while the output k8s-frr holds its speaker marker; the output's
-  # directory, below the hidden /run/chalkos, is bound back, and may be missing, as in maintenance
+  # With BGP, status also reads the node's sessions from FRR through vtysh, while the output k8s-frr
+  # has its speaker marker. The group frrvty gives access to FRR's sockets. The sandbox hides
+  # /run/chalkos, so the output's directory is bound back in. It may be missing, as in maintenance
   # mode.
   bgp = config.chalkos.k8s.bgp.enable;
   status = chalkosLib.hook {
@@ -66,7 +68,7 @@ in
       inherit program;
       role = "reader";
     };
-    # It starts a cluster, which the operator who brings it up does.
+    # Starting a cluster needs the role admin.
     bootstrap = chalkosLib.hook {
       inherit program;
       role = "admin";
@@ -76,7 +78,7 @@ in
       inherit program;
       role = "reader";
     };
-    # They change the cluster's etcd, which an admin does.
+    # Hooks that change the cluster's etcd need the role admin.
     etcd-leave = chalkosLib.hook {
       inherit program;
       role = "admin";
@@ -89,12 +91,12 @@ in
       inherit program;
       role = "reader";
     };
-    # It lets restarts of etcd's members go on that a lost node held back.
+    # Lets restarts of etcd members continue after a node was lost while it held the reservation.
     etcd-restart-unlock = chalkosLib.hook {
       inherit program;
       role = "admin";
     };
-    # It shuts a retired name out of the cluster, which an admin does.
+    # Shutting a name out of the cluster needs the role admin.
     revoke = chalkosLib.hook {
       inherit program;
       role = "admin";
@@ -109,7 +111,7 @@ in
           role = "reader";
         }
       )
-  # The rotations' reads.
+  # What the rotations read.
   //
     lib.genAttrs
       [
@@ -125,7 +127,7 @@ in
           role = "reader";
         }
       )
-  # The rotations' steps, which change the cluster as an admin does.
+  # The rotations' steps change the whole cluster, so they need the role admin.
   // lib.genAttrs [ "renew-kubelet-serving" "restart-addons" "reencrypt-secrets" ] (
     _:
     chalkosLib.hook {
@@ -133,7 +135,7 @@ in
       role = "admin";
     }
   )
-  # A rollout's steps, which an operator runs.
+  # A rollout's actions. The role operator is enough for them.
   //
     lib.genAttrs
       [

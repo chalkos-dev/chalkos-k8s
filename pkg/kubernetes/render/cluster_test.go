@@ -11,8 +11,8 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/schema"
 )
 
-// input is the renderer's input of the homelab's node, its documents with their schema defaults,
-// as chalkd hands them to a renderer.
+// input returns the renderer's input for a homelab node, as chalkd passes it. The documents include
+// their schema defaults.
 func input(t *testing.T, node string) []byte {
 	t.Helper()
 	f, err := os.Open("../../../test/fixtures/homelab/" + node + ".yaml")
@@ -52,7 +52,7 @@ func imageFacts(t *testing.T, facts string) string {
 	return path
 }
 
-// The homelab's control plane renders its cluster and its settings, which the check passes.
+// The homelab's control plane renders its cluster and its settings, and they pass the check.
 func TestCluster(t *testing.T) {
 	in, err := ReadInput(strings.NewReader(string(input(t, "cp1"))))
 	if err != nil {
@@ -72,7 +72,7 @@ func TestCluster(t *testing.T) {
 	if err := CheckCluster(out); err != nil {
 		t.Errorf("the check refuses what was rendered: %v", err)
 	}
-	// An image without Kubernetes facts, and a node without a name, render nothing.
+	// Rendering fails on an image without Kubernetes facts and for a node without a name.
 	if err := Cluster(in, imageFacts(t, `{}`), t.TempDir()); err == nil {
 		t.Error("rendered on an image without a Kubernetes release")
 	}
@@ -80,8 +80,8 @@ func TestCluster(t *testing.T) {
 	if err := Cluster(in, imageFacts(t, `{"kubernetes": "1.37.3", "cni": "flannel"}`), t.TempDir()); err == nil || !strings.Contains(err.Error(), "no name") {
 		t.Errorf("a node without a name: %v", err)
 	}
-	// Documents without a Node and a Cluster give no files, which the check passes; one without
-	// the other is refused.
+	// Without a Node and a Cluster document no files are written, and the check passes. Only one of
+	// the two is refused.
 	empty := t.TempDir()
 	if err := Cluster(Input{Node: "n1"}, imageFacts(t, `{}`), empty); err != nil {
 		t.Errorf("a node in no cluster: %v", err)
@@ -102,7 +102,7 @@ func TestCluster(t *testing.T) {
 	if err := Cluster(nodeOnly, imageFacts(t, `{"kubernetes": "1.37.3", "cni": "flannel"}`), t.TempDir()); err == nil || !strings.Contains(err.Error(), "Cluster") {
 		t.Errorf("a Node without a Cluster: %v", err)
 	}
-	// The check refuses a directory with one file without the other.
+	// The check refuses a directory with only one of the two files.
 	half := t.TempDir()
 	if err := os.WriteFile(filepath.Join(half, "node.json"), node, 0o644); err != nil {
 		t.Fatal(err)

@@ -1,7 +1,7 @@
-# The API server's endpoint: a free address of the nodes' network, which the VIP puts on one
-# control plane at a time. To reach the API server by a DNS name, add host: with a name that
-# resolves to this address; kubeconfigs then name it, and the API server's certificate holds the
-# name and the address.
+# The API server's endpoint: a free address of the nodes' network. It is the VIP, which one control
+# plane holds at a time. To reach the API server by a DNS name, add host: with a name that resolves
+# to this address. Kubeconfigs then use the name, and the API server's certificate is valid for
+# both.
 apiVersion: chalkos.dev/v1alpha1
 kind: Endpoint
 metadata: {name: api}

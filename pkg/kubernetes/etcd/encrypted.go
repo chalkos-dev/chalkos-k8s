@@ -8,10 +8,10 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 )
 
-// CountByKey counts the values below prefix by the key they are encrypted with, "" for those
-// stored unencrypted. It reads them in pages, so no response holds them all, every page at the
-// revision of the first, so writes meanwhile neither add to the count nor move a value past the
-// next page's start.
+// CountByKey counts the values below prefix by the name of the key they are encrypted with, or ""
+// for unencrypted ones. It reads them in pages, so that no response has to hold them all. All pages
+// are read at the revision of the first. Writes made in the meantime therefore neither change the
+// count nor move a value past the start of the next page.
 func CountByKey(ctx context.Context, kv clientv3.KV, prefix string) (map[string]uint64, error) {
 	counts := map[string]uint64{}
 	end := clientv3.GetPrefixRangeEnd(prefix)
@@ -39,8 +39,8 @@ func CountByKey(ctx context.Context, kv clientv3.KV, prefix string) (map[string]
 	}
 }
 
-// EncryptionKeyOf returns the name of the key a value etcd holds is encrypted with, "" for a
-// value stored unencrypted. The API server writes it before the ciphertext:
+// EncryptionKeyOf returns the name of the key that a value in etcd is encrypted with, or "" for an
+// unencrypted one. The API server writes the name before the ciphertext, as
 // k8s:enc:<provider>:v1:<name>:.
 func EncryptionKeyOf(value []byte) string {
 	if !bytes.HasPrefix(value, []byte("k8s:enc:")) {

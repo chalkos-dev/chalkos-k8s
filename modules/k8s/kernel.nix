@@ -1,7 +1,7 @@
-# The kernel modules of Kubernetes images beyond the base groups every image carries, which hold
-# netfilter, bridges, queueing disciplines, overlayfs and the tunnels and virtual devices of the
-# pod networks: SCTP, for SCTP services, and Open vSwitch, for the pod networks that run on it.
-# The features add the groups of their own: kubevirt KubeVirt's, nvidia the GPUs'.
+# Kernel modules for Kubernetes, in addition to the base groups of every image. Those already cover
+# netfilter, bridges, queueing disciplines, overlayfs, tunnels and virtual devices. SCTP is for SCTP
+# services, Open vSwitch for pod networks that use it. The kubevirt and nvidia features add their
+# own groups.
 {
   lib,
   pkgs,
@@ -12,9 +12,9 @@
     "net/sctp"
     "net/openvswitch"
   ];
-  # KubeVirt's virtual machines: KVM (built in on arm64), vhost for their network and vsock, VFIO
-  # and UIO for devices passed through. The kubevirt feature adds the group; the kernel loads the
-  # modules on demand, KVM's by the CPU's features and vhost's when /dev/vhost-net opens.
+  # Modules for KubeVirt's virtual machines: KVM (built in on arm64), vhost for network and vsock,
+  # VFIO and UIO for devices passed through. The kubevirt feature adds this group. The kernel loads
+  # the modules on demand: KVM's by the CPU's features, vhost's when /dev/vhost-net is opened.
   chalkos.kernel.groups.kubevirt.directories =
     lib.optional pkgs.stdenv.hostPlatform.isx86_64 "arch/x86/kvm"
     ++ [
@@ -22,7 +22,7 @@
       "drivers/vfio"
       "drivers/uio"
     ];
-  # GPUs, accelerators and their display drivers, which the nvidia feature adds.
+  # GPUs, accelerators and their display drivers. The nvidia feature adds this group.
   chalkos.kernel.groups.gpu.directories = [
     "drivers/gpu"
     "drivers/accel"

@@ -20,8 +20,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/revoked"
 )
 
-// revokeLab is a bootstrapped control plane whose API server is a fake holding w1's and w7's
-// Nodes.
+// revokeLab is a bootstrapped control plane with a fake API server that has the Nodes of w1 and w7.
 type revokeLab struct {
 	s  *testNode
 	cs *fake.Clientset
@@ -48,7 +47,7 @@ func (l *revokeLab) list(t *testing.T) revoked.List {
 	return list
 }
 
-// policyNames is the list of retired names the applied admission policy names.
+// policyNames returns the list of retired names in the applied admission policy.
 func (l *revokeLab) policyNames(t *testing.T) string {
 	t.Helper()
 	p, err := l.cs.AdmissionregistrationV1().ValidatingAdmissionPolicies().Get(context.Background(), revoked.Name, metav1.GetOptions{})
@@ -58,8 +57,8 @@ func (l *revokeLab) policyNames(t *testing.T) string {
 	return p.Spec.Variables[0].Expression
 }
 
-// Retire adds a name to the ConfigMap, applies the admission policy with it and deletes its Node;
-// a second call changes nothing; an invalid name is refused.
+// Retire adds a name to the ConfigMap, applies the admission policy with it and deletes its Node. A
+// second call changes nothing. An invalid name is refused.
 func TestRetire(t *testing.T) {
 	l := newRevokeLab(t)
 	a := agentOf(l.s)
@@ -94,8 +93,8 @@ func TestRetire(t *testing.T) {
 	}
 }
 
-// Retire is refused on a worker and on a control plane that was never bootstrapped, which keep no
-// list.
+// Retire is refused on a worker and on a control plane that was never bootstrapped, because neither
+// keeps the list.
 func TestRetireOnControlPlanesOnly(t *testing.T) {
 	for name, tc := range map[string]struct {
 		s      *testNode
@@ -110,8 +109,8 @@ func TestRetireOnControlPlanesOnly(t *testing.T) {
 	}
 }
 
-// A retirement whose policy failed keeps the name listed and fails, so its hook asks again; the
-// next call applies the policy.
+// When applying the policy fails, the retirement fails but the name stays listed. The hook asks
+// again, and the next call applies the policy.
 func TestRetireRepairs(t *testing.T) {
 	l := newRevokeLab(t)
 	failing := true
@@ -138,8 +137,8 @@ func TestRetireRepairs(t *testing.T) {
 	}
 }
 
-// A name that would make the admission policy's list longer than the API server compiles is
-// refused before it is listed; one listed already is retired again.
+// A name that would make the admission policy's list too long for the API server is refused before
+// it is listed. A name that is already listed can be retired again.
 func TestRetireRefusesPastThePolicysLimit(t *testing.T) {
 	l := newRevokeLab(t)
 	var names revoked.List
@@ -153,7 +152,7 @@ func TestRetireRefusesPastThePolicysLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := agentOf(l.s)
-	// A name of 246 characters, which alone takes the room left.
+	// A name of 246 characters, which uses up the remaining room by itself.
 	long := "w1." + strings.Repeat(strings.Repeat("x", 59)+".", 4) + "end"
 	if _, err := a.Retire(context.Background(), long); !refused(err, ReasonRevokedListFull) || !strings.Contains(err.Error(), fmt.Sprintf("past the %d chalkos-k8s allows", revoked.MaxLiteralLength)) {
 		t.Errorf("retiring the long name: %v", err)
@@ -169,8 +168,8 @@ func TestRetireRefusesPastThePolicysLimit(t *testing.T) {
 	}
 }
 
-// A bootstrapped control plane's report lists the retired names, and why they could not be read
-// in place of failing; a worker's lists none.
+// A bootstrapped control plane's report lists the retired names. If they cannot be read, it gives
+// the reason and does not fail. A worker's report lists none.
 func TestReportListsRetiredNames(t *testing.T) {
 	l := newRevokeLab(t)
 	for _, name := range []string{"w7", "w1"} {
@@ -178,7 +177,7 @@ func TestReportListsRetiredNames(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// No etcd answers, which the report's part in etcd waits out.
+	// No etcd answers here, and the etcd part of the report waits out this timeout.
 	l.s.k.timing.EtcdTimeout = 100 * time.Millisecond
 	a := agentOf(l.s)
 	r, err := a.Report(context.Background())

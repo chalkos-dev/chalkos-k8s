@@ -18,9 +18,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// superviseVIP takes part in the VIP election until ctx ends. An election that stops starts again
-// with the control plane's backoff, and a failure is logged when it differs from the one before,
-// so an etcd outage does not fill the log.
+// superviseVIP takes part in the VIP election until ctx ends. A stopped election starts again with
+// the control plane's backoff. A failure is logged only when it differs from the previous one, so
+// an etcd outage does not fill the log.
 func (k *side) superviseVIP(ctx context.Context) {
 	backoff, last := restartBackoff, ""
 	for {
@@ -33,7 +33,7 @@ func (k *side) superviseVIP(ctx context.Context) {
 			log.Print("kubernetes: the node's materials changed the etcd CAs; starting the VIP election again")
 			continue
 		}
-		// An election that ran for a while failed afresh rather than again.
+		// After a long run this is a new failure, so the backoff starts over.
 		if time.Since(started) > maxRestartBackoff {
 			backoff, last = restartBackoff, ""
 		}
@@ -74,8 +74,8 @@ func (k *side) runVIP(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// The materials are read for each check: while the Kubernetes CAs rotate, the API server may serve
-	// a certificate of a CA the materials this election started with does not hold.
+	// Read the materials for each check. While the Kubernetes CAs rotate, the API server's
+	// certificate may come from a CA that was not in the materials when this election started.
 	healthy := func(ctx context.Context) bool {
 		current, err := k.state.ReadSecrets()
 		if err != nil {
@@ -94,8 +94,8 @@ func (k *side) runVIP(ctx context.Context) error {
 		StandDown: &k.vipStandDown,
 	}
 	defer election.Close()
-	// The client verifies etcd and renews its credential with the CAs of the materials it was dialled
-	// with, which a rotation of the etcd CA replaces. On such a change the election ends as when
+	// The client keeps the CAs it was dialled with, both to verify etcd and to renew its
+	// credential. A rotation of the etcd CA replaces them. The election then ends as it does when
 	// chalkd stops, releasing the VIPs and resigning, and starts again with the new materials.
 	var wg sync.WaitGroup
 	defer wg.Wait()
@@ -109,13 +109,13 @@ func (k *side) runVIP(ctx context.Context) error {
 	return err
 }
 
-// errEtcdTrustChanged means the node's materials changed the etcd CAs it trusts or the one that
-// issues its credential.
+// errEtcdTrustChanged means that the node's materials have different trusted etcd CAs or a
+// different issuing one.
 var errEtcdTrustChanged = errors.New("the node's materials changed the etcd CAs")
 
-// watchEtcdTrust calls restart with errEtcdTrustChanged once the materials in STATE differ from
-// started in its etcd CAs or the issuing one, looking every interval until ctx ends. Materials that
-// cannot be read change nothing: the election keeps what it has.
+// watchEtcdTrust calls restart with errEtcdTrustChanged once the materials in STATE have other etcd
+// CAs than started, whether trusted or issuing. It checks every interval until ctx ends. Unreadable
+// materials are ignored, and the election goes on.
 func watchEtcdTrust(ctx context.Context, s knode.State, started kpki.Secrets, interval time.Duration, restart context.CancelCauseFunc) {
 	want := etcdTrust(started)
 	for {
@@ -131,7 +131,7 @@ func watchEtcdTrust(ctx context.Context, s knode.State, started kpki.Secrets, in
 	}
 }
 
-// etcdTrust is what chalkd's etcd client takes from the materials: the issuing etcd CA and the
+// etcdTrust returns what chalkd's etcd client uses of the materials: the issuing etcd CA and the
 // bundle it verifies etcd with.
 func etcdTrust(s kpki.Secrets) string {
 	if s.EtcdCA == nil {
@@ -140,7 +140,7 @@ func etcdTrust(s kpki.Secrets) string {
 	return s.EtcdCA.Certificate + "\n" + s.EtcdCABundle()
 }
 
-// apiServerReady reports whether the node's API server answers ready.
+// apiServerReady reports whether the node's API server is ready.
 func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool {
 	roots, err := pki.BundlePool(share.CABundle())
 	if err != nil {
@@ -166,9 +166,10 @@ func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
 	return resp.StatusCode == http.StatusOK
 }
 
-// vipState is whether the node holds the cluster's VIPs, "holder" or "standby": by the election
-// this process runs, or, with NoVIP, by the addresses chalkos-k8s vip adds to the node's
-// interfaces. A node that cannot tell is "unknown: " and why, and may hold them.
+// vipState returns "holder" or "standby", depending on whether the node holds the cluster's VIPs.
+// It asks the election this process runs. With NoVIP it looks for the addresses that chalkos-k8s
+// vip adds to the node's interfaces. If it cannot tell, it returns "unknown: " and the reason; the
+// node may then hold the VIPs.
 func (k *side) vipState(c k8s.Cluster) string {
 	held := k.vipHolder.Holds()
 	if k.o.NoVIP {
@@ -183,19 +184,21 @@ func (k *side) vipState(c k8s.Cluster) string {
 	return "standby"
 }
 
-// vipStandDown is how long a node stays out of the VIP election after vip-release: longer than a
-// reboot takes, after which chalkos-k8s vip starts afresh, and short enough that a node whose
-// reboot was called off campaigns again.
+// vipStandDown is how long a node stays out of the VIP election after vip-release. It is longer
+// than a reboot, after which chalkos-k8s vip starts anew. It is short enough that a node whose
+// reboot was called off soon takes part again.
 const vipStandDown = 10 * time.Minute
 
-// VIPReleaseTimeout bounds ReleaseVIP: a holder hands the VIPs off within the lifetime of its
-// lease, and one whose removal of them keeps failing answers why before the hook stops waiting.
+// VIPReleaseTimeout bounds ReleaseVIP. A holder hands the VIPs off within the lifetime of its
+// lease. If removing them keeps failing, ReleaseVIP can report the reason before the hook stops
+// waiting.
 const VIPReleaseTimeout = 45 * time.Second
 
-// ReleaseVIP makes the node stand down from the VIP election for vipStandDown, as before its
-// reboot: a holder releases the VIPs and resigns, so another control plane takes them over while
-// this node's API server still answers. It returns once the node no longer holds them, or when ctx
-// ends or VIPReleaseTimeout passed; a node whose removal of the VIPs fails holds them still.
+// ReleaseVIP makes the node stand down from the VIP election for vipStandDown, as before a reboot.
+// A holder releases the VIPs and resigns, so another control plane takes them over while this
+// node's API server still answers. It returns once the node no longer holds the VIPs, or with an
+// error when ctx ends or VIPReleaseTimeout passes. If removing the VIPs fails, the node may still
+// hold them.
 func (a *Agent) ReleaseVIP(ctx context.Context) (rollout.VIPReleased, error) {
 	k := a.k
 	ctx, cancel := context.WithTimeout(ctx, VIPReleaseTimeout)

@@ -1,5 +1,5 @@
-// Package k8ssecretstest builds secrets files for tests: those of a cluster whose materials are
-// those the k8s images declare, and the materials a node of it receives.
+// Package k8ssecretstest builds secrets files for tests. They have the materials that the k8s
+// images declare. It also builds the materials that a node of such a cluster receives.
 package k8ssecretstest
 
 import (
@@ -17,8 +17,8 @@ import (
 	sdkmaterials "github.com/chalkos-dev/chalkos/pkg/sdk/materials"
 )
 
-// KubernetesDeclarations are the k8s images' secrets.json, as modules/k8s/secrets.nix declares it;
-// the check declarations-fixture compares them with a built image's.
+// KubernetesDeclarations returns the k8s images' secrets.json, as declared in
+// modules/k8s/secrets.nix. The check declarations-fixture compares it with that of a built image.
 func KubernetesDeclarations() *materials.Declarations {
 	ca := func(commonName string) materials.Material {
 		return materials.Material{Type: materials.X509CA, Subject: &materials.Subject{CommonName: commonName}, Algorithm: "ecdsa-p256", Lifetime: "10y", Group: "cas"}
@@ -53,8 +53,8 @@ func KubernetesDeclarations() *materials.Declarations {
 	}
 }
 
-// Kubernetes is the secrets of a Kubernetes cluster of the name, with its node issuer and its six
-// materials as the Kubernetes images declare them, generated at now.
+// Kubernetes returns the secrets of a Kubernetes cluster with the name, generated at now: its node
+// issuer and the six materials that the Kubernetes images declare.
 func Kubernetes(t testing.TB, cluster string, now time.Time) clustersecrets.Secrets {
 	t.Helper()
 	s, err := clustersecrets.Generate(cluster, "k8s", now)
@@ -70,8 +70,8 @@ func Kubernetes(t testing.TB, cluster string, now time.Time) clustersecrets.Secr
 	return s
 }
 
-// KubernetesSecrets are the Kubernetes view of a cluster's materials generated at now, as a
-// Kubernetes share is cut from.
+// KubernetesSecrets returns the Kubernetes view of a cluster's materials generated at now. Shares
+// can be cut from it.
 func KubernetesSecrets(t testing.TB, now time.Time) *k8ssecrets.KubernetesSecrets {
 	t.Helper()
 	k, err := k8ssecrets.Of(Kubernetes(t, "test", now))
@@ -81,8 +81,9 @@ func KubernetesSecrets(t testing.TB, now time.Time) *k8ssecrets.KubernetesSecret
 	return &k
 }
 
-// KubernetesMaterials are the materials a node of the kind and name receives, cut at now as the
-// Kubernetes images' shares give them from the Kubernetes view k and the node issuer.
+// KubernetesMaterials returns the materials that a node of the kind and name receives. They are cut
+// at now from the Kubernetes view k and the node issuer, as declared by the Kubernetes images'
+// shares.
 func KubernetesMaterials(t testing.TB, k k8ssecrets.KubernetesSecrets, nodeIssuer pki.CertKey, kind, node string, now time.Time) *nodev1.Materials {
 	t.Helper()
 	s := clustersecrets.Secrets{
@@ -101,10 +102,11 @@ func KubernetesMaterials(t testing.TB, k k8ssecrets.KubernetesSecrets, nodeIssue
 	return ms
 }
 
-// SetKubernetes writes the Kubernetes view k back into the cluster's materials of s, keeping each
-// material's declaration digest and next value. A view read during a rotation's accept phase
-// accepts the next value; that projection is not written back as accepted, since the next value
-// still holds it. It changes the materials of s in place.
+// SetKubernetes writes the Kubernetes view k back into the cluster's materials of s, in place. Each
+// material keeps its declaration digest and next value.
+//
+// A view read during a rotation's accept phase accepts the next value. This is not written back as
+// an accepted value, because the material still has it as its next value.
 func SetKubernetes(s *clustersecrets.Secrets, k k8ssecrets.KubernetesSecrets) {
 	if s.Materials == nil {
 		s.Materials = map[string]*clustersecrets.Material{}

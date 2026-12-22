@@ -8,9 +8,9 @@ import (
 	k8s "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
-// Components is what ComponentsCurrent reads of a node's status: its kind and phase, its Node's
-// Ready condition with its reason and message, and on a control plane whether its static pods run
-// what its config names, with what they run in words.
+// Components is the part of a node's status that ComponentsCurrent reads: its type and phase, and
+// its Node's Ready condition with reason and message. For a control plane it also says whether the
+// static pods run what the config names, and describes what they run.
 type Components struct {
 	Kind, Phase                                  string
 	NodeReady, NodeReadyReason, NodeReadyMessage string
@@ -18,11 +18,11 @@ type Components struct {
 	ControlPlanePodsCurrent                      bool
 }
 
-// ComponentsCurrent checks that a node of the cluster has its Node Ready, or held back by its
-// container network alone, and on a control plane that its static pods run the images its config
-// names and are Ready. A node that is no part of the cluster yet, such as a control plane waiting
-// for the bootstrap, has nothing to check. The kubelet's own health is the node's: the trial's
-// confirmation waits for it.
+// ComponentsCurrent checks that a node's Node is Ready, or not Ready only because of its container
+// network. On a control plane it also checks that the static pods are Ready and run the images in
+// the config. It checks nothing on a node that is not part of the cluster yet, such as a control
+// plane waiting for the bootstrap. The kubelet's own health is checked elsewhere, before the trial
+// is confirmed.
 func ComponentsCurrent(c Components) error {
 	if c.Phase != "bootstrapped" && c.Phase != "joined" {
 		return nil
@@ -30,8 +30,8 @@ func ComponentsCurrent(c Components) error {
 	switch ready := c.NodeReady; {
 	case ready == "True":
 	case ready == "False" && networkOnly(c.NodeReadyReason, c.NodeReadyMessage):
-		// A cluster created without a CNI has its Nodes NotReady until one is installed; the static
-		// pods use the host's network and come up all the same.
+		// In a cluster without a CNI, Nodes stay NotReady until one is installed. The static pods
+		// use the host's network, so they come up anyway.
 	case c.NodeReadyMessage != "":
 		return fmt.Errorf("its Node is not Ready: %s: %s", ready, c.NodeReadyMessage)
 	default:
@@ -43,11 +43,10 @@ func ComponentsCurrent(c Components) error {
 	return nil
 }
 
-// networkOnly reports whether the reason and the message the kubelet gives a Node's Ready
-// condition of False hold the node back for its container network alone, as on a cluster without
-// a CNI yet. The kubelet's message names each cause, the network's with its NetworkReady=false
-// marker, and joins several causes in brackets, so one cause with that marker is the network's
-// alone.
+// networkOnly reports whether a Node is not Ready only because of its container network, as in a
+// cluster without a CNI. reason and message are those of the kubelet's Ready condition. The message
+// marks the network's cause with NetworkReady=false and puts several causes in brackets, so a
+// single cause with that marker means only the network.
 func networkOnly(reason, message string) bool {
 	return reason == "KubeletNotReady" && !strings.HasPrefix(message, "[") && strings.Contains(message, "NetworkReady=false")
 }

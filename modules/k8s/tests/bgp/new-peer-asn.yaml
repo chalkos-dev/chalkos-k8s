@@ -1,4 +1,4 @@
-# unnumbered.yaml with another AS number of the peer.
+# unnumbered.yaml with a different AS number for the peer.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

@@ -1,7 +1,6 @@
-# The cluster files of the lab: the cluster of the flavor k8s, its image and secrets file, whose
-# nodes all get cluster/, and its nodes, the address chalkctl reaches each at on the lab network
-# and each node's own file in nodes/. chalklab reaches the nodes at ports it forwards instead,
-# through the cluster files it writes into the lab's state directory.
+# The lab's cluster and its nodes. Every node gets the files in cluster/ and its own file in nodes/.
+# The addresses are those on the lab network. chalklab reaches the nodes at forwarded ports instead,
+# with the cluster files it writes into the lab's state directory.
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: Cluster
 metadata: {name: lab}

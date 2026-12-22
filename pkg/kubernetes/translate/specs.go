@@ -8,7 +8,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/config"
 )
 
-// nodeSpec is the Kubernetes Node's.
+// nodeSpec is the spec of the Kubernetes Node.
 type nodeSpec struct {
 	Type       string            `json:"type"`
 	ProviderID *string           `json:"providerID"`
@@ -19,24 +19,24 @@ type nodeSpec struct {
 		Effect string  `json:"effect"`
 	} `json:"taints"`
 	KubeletExtraArgs map[string]string `json:"kubeletExtraArgs"`
-	// NodeIP is how the node gets its addresses: nil Addresses take the static ones, nil
-	// ValidSubnets the Cluster's.
+	// NodeIP sets how the node gets its addresses. If Addresses is nil, the static ones are used.
+	// If ValidSubnets is nil, the Cluster's are used.
 	NodeIP struct {
 		Addresses    []string `json:"addresses"`
 		ValidSubnets []string `json:"validSubnets"`
 	} `json:"nodeIP"`
-	// VIP.Interface is the interface a control plane adds the Cluster's VIP to; nil takes the one
-	// holding the node's address of the VIP's family.
+	// VIP.Interface is the interface to which a control plane adds the Cluster's VIP. If it is nil,
+	// that is the interface with the node's address of the VIP's family.
 	VIP struct {
 		Interface *string `json:"interface"`
 	} `json:"vip"`
 }
 
-// clusterSpec is the Kubernetes Cluster's. The schema's enum and its formats ip and cidr have
-// checked the families, addresses and ranges, so they decode into their types; a value no schema
-// checked fails the decode.
+// clusterSpec is the spec of the Kubernetes Cluster. Families, addresses and ranges decode into
+// their types, because the schema's enum and its formats ip and cidr have checked them. A value
+// that no schema checked fails to decode.
 type clusterSpec struct {
-	// Endpoint and VIP.EndpointRef reference core Endpoint documents, which resolve names.
+	// Endpoint and VIP.EndpointRef reference core Endpoint documents.
 	Endpoint struct {
 		EndpointRef config.EndpointRef `json:"endpointRef"`
 	} `json:"endpoint"`
@@ -66,11 +66,11 @@ type clusterImages struct {
 	Etcd              string `json:"etcd"`
 	CoreDNS           string `json:"coredns"`
 	Pause             string `json:"pause"`
-	// Flannel is empty on an image without flannel, whose schema has no such field.
+	// Flannel is empty on an image without flannel, because its schema does not have this field.
 	Flannel string `json:"flannel"`
 }
 
-// images are the cluster's images as the cluster file names them.
+// images returns the cluster's images in the form of the cluster file.
 func (i clusterImages) images() kubernetes.Images {
 	return kubernetes.Images{
 		KubeAPIServer: i.APIServer, KubeControllerManager: i.ControllerManager, KubeScheduler: i.Scheduler,
@@ -78,7 +78,7 @@ func (i clusterImages) images() kubernetes.Images {
 	}
 }
 
-// flannelSpec is the Flannel document's, its ranges decoded as clusterSpec's are.
+// flannelSpec is the spec of the Flannel document. Its ranges decode like those of clusterSpec.
 type flannelSpec struct {
 	MTU                *int           `json:"mtu"`
 	VXLANSourceSubnets []netip.Prefix `json:"vxlanSourceSubnets"`

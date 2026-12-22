@@ -16,8 +16,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 )
 
-// ControlPlanePod is a static pod of the control plane as its mirror pod shows it: its component,
-// the image it runs, whether it is Ready, and what is not so of it, empty when nothing.
+// ControlPlanePod is a static pod of the control plane as seen through its mirror pod. Message says
+// what is wrong with it and is empty when nothing is.
 type ControlPlanePod struct {
 	Name    string `json:"name"`
 	Image   string `json:"image"`
@@ -25,19 +25,22 @@ type ControlPlanePod struct {
 	Message string `json:"message,omitempty"`
 }
 
-// controlPlanePods reads the mirror pods of the node's apiserver, controller-manager, scheduler
-// and etcd, and returns each with what is not so of it, in that order, and a summary of the first
-// three: controlPlaneCurrent once every one runs the cluster's image and is Ready, else the first
-// problem. A Ready mirror pod naming the new image is the new pod's, as the kubelet replaces it
-// with its static pod. etcd is left out of the summary: its image is no version the rollout
-// compares, and the API server answers only while etcd serves. When the pods cannot be listed,
-// there are none and the summary says why.
+// controlPlanePods reads the mirror pods of the node's API server, controller manager, scheduler
+// and etcd. It returns them in that order, each with what is wrong with it, and a summary.
+//
+// The summary covers the first three. It is controlPlaneCurrent once each runs the cluster's image
+// and is Ready, and the first problem otherwise. The kubelet replaces the mirror pod together with
+// its static pod, so a Ready mirror pod with the new image belongs to the new pod.
+//
+// etcd is not part of the summary: the rollout does not compare its version, and the API server
+// only answers while etcd serves. If the pods cannot be listed, the list is empty and the summary
+// says why.
 func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*ControlPlanePod, string) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
 		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
-		// The API server's watch cache serves the list, which reads etcd only for a list of the
-		// latest version.
+		// "0" serves the list from the API server's watch cache. A list of the latest version would
+		// read etcd.
 		ResourceVersion: "0",
 	})
 	if err != nil {
@@ -46,8 +49,8 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 	byComponent := map[string]*corev1.Pod{}
 	for i := range pods.Items {
 		p := &pods.Items[i]
-		// The field selector is checked again: a client that ignores it, as client-go's fake does,
-		// returns every node's pods.
+		// Check the field selector again, because a client that ignores it, such as client-go's
+		// fake, returns every node's pods.
 		if _, mirror := p.Annotations[corev1.MirrorPodAnnotationKey]; mirror && p.Spec.NodeName == node {
 			byComponent[p.Labels[manifests.LabelComponent]] = p
 		}
@@ -89,15 +92,19 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 	return list, summary
 }
 
-// staticPodsOnFiles checks that the mirror pod of each static pod written on the node carries the
-// hash its manifest names of the files in PKI the pod mounts, want by component, and is Ready: the
-// kubelet replaced the pod once those files changed, and the new one runs on them. The kubelet restarts a pod on a
-// new encryption config or trust bundle too, which leaves the certificates it serves as they are.
+// staticPodsOnFiles checks that each static pod written on the node runs with the node's current
+// files in PKI. want maps each component to the hash of the files its pod mounts, as in its
+// manifest. The mirror pod must carry this hash and be Ready, which shows that the kubelet replaced
+// the pod after the files changed.
+//
+// The kubelet also restarts a pod for a new encryption config or trust bundle. Checking the served
+// certificates alone would miss that.
 func staticPodsOnFiles(ctx context.Context, cs kubernetes.Interface, node string, want map[string]string) error {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
 		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
-		// The watch cache lags etcd at most by an older state of the pods, which waits longer.
+		// The watch cache may return an older state of the pods. This only makes the check wait
+		// longer.
 		ResourceVersion: "0",
 	})
 	if err != nil {
@@ -133,10 +140,10 @@ func podReady(p *corev1.Pod) bool {
 	return false
 }
 
-// maxPodsNotRunning is how many of the pods that do not run the status lists.
+// maxPodsNotRunning is how many pods that do not run the status lists at most.
 const maxPodsNotRunning = 20
 
-// NodePod is a pod bound to the node that does not run: its namespace, name, phase and why.
+// NodePod is a pod bound to the node that does not run, with the reason.
 type NodePod struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
@@ -144,8 +151,8 @@ type NodePod struct {
 	Reason    string `json:"reason,omitempty"`
 }
 
-// podsNotRunning are the pods that do not run, as notRunning tells: the first maxPodsNotRunning
-// in phaseOrder, then namespace and name order, and how many there are.
+// podsNotRunning returns the first maxPodsNotRunning pods that do not run (see notRunning), and how
+// many there are in total. They are sorted by phaseOrder, namespace and name.
 func podsNotRunning(pods []corev1.Pod) ([]*NodePod, int) {
 	var list []*NodePod
 	for _, p := range pods {
@@ -159,8 +166,8 @@ func podsNotRunning(pods []corev1.Pod) ([]*NodePod, int) {
 	return list[:min(len(list), maxPodsNotRunning)], len(list)
 }
 
-// phaseOrder orders the pods that do not run: pending ones first, as they wait to start, then
-// running ones with a problem, then failed ones and the rest.
+// phaseOrder sorts pods that do not run: pending pods first, then running ones with a problem, then
+// failed ones, then the rest.
 func phaseOrder(phase string) int {
 	switch corev1.PodPhase(phase) {
 	case corev1.PodPending:
@@ -173,10 +180,10 @@ func phaseOrder(phase string) int {
 	return 3
 }
 
-// notRunning reports whether a pod does not run, and why: its phase is neither Running nor
-// Succeeded, or it runs with a container that waits. A failed pod of a Job runs no more, as the
-// Job's record of a run, and counts as neither. The reason is containerProblem's, else the pod's
-// own.
+// notRunning reports whether a pod does not run, and why. This is the case when its phase is
+// neither Running nor Succeeded, or when it is Running and a container is waiting. A failed pod of
+// a Job is not reported, because it is only the record of a finished run. The reason comes from
+// containerProblem, or else from the pod itself.
 func notRunning(p corev1.Pod) (reason string, ok bool) {
 	reason, waits := containerProblem(p.Status)
 	switch p.Status.Phase {
@@ -192,9 +199,9 @@ func notRunning(p corev1.Pod) (reason string, ok bool) {
 	return cmp.Or(reason, p.Status.Reason), true
 }
 
-// containerProblem is the reason of the first init container that waits with a reason or ended
-// with an error, prefixed Init:, as kubectl shows it, else of the first container that waits;
-// waits is set when a container waits.
+// containerProblem returns why a container of the pod does not run. The first init container that
+// is waiting with a reason or ended with an error comes first, with the prefix Init: as in kubectl.
+// Otherwise it is the first waiting container. waits is set when the container found is waiting.
 func containerProblem(s corev1.PodStatus) (reason string, waits bool) {
 	for _, c := range s.InitContainerStatuses {
 		switch {

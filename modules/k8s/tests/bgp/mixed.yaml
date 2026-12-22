@@ -1,5 +1,5 @@
-# A node with an unnumbered session on fabric0, a session bound to enp1s0 at a router's address,
-# and a session to a switch on enp2s0's subnet, which carries IPv6 alone.
+# A node with an unnumbered session on fabric0, a session to a router's address bound to enp1s0, and
+# an IPv6-only session to a switch on enp2s0's subnet.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

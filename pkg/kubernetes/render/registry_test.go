@@ -14,8 +14,8 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/clusterregistry"
 )
 
-// registryInput is the input of the output k8s-registry: a ClusterRegistry of the spec, none when
-// it is nil, and the Network 10-lan of the addresses.
+// registryInput returns the input of the output k8s-registry. It has a ClusterRegistry with the
+// spec, unless spec is nil, and the Network 10-lan with the addresses.
 func registryInput(spec map[string]any, addresses ...any) Input {
 	docs := config.Documents{config.FromObject(map[string]any{
 		"apiVersion": "networkd.chalkos.dev/v1alpha1", "kind": "Network", "metadata": map[string]any{"name": "10-lan"},
@@ -29,8 +29,8 @@ func registryInput(spec map[string]any, addresses ...any) Input {
 	return Input{Node: "n1", Documents: docs}
 }
 
-// A node whose static address is an endpoint, spelled otherwise, gets the unit's port, its
-// firewall table and the reader CAs, an empty file without any.
+// A node with a static address that is an endpoint, even in another spelling, gets the unit's port,
+// its firewall table and the reader CAs. Without reader CAs that file is empty.
 func TestRegistryServing(t *testing.T) {
 	edge, err := pki.NewClusterCA("edge", time.Now())
 	if err != nil {
@@ -64,8 +64,8 @@ func TestRegistryServing(t *testing.T) {
 	}
 }
 
-// A node that serves no endpoint, and one without a ClusterRegistry, get no file, so the unit
-// does not start.
+// A node that serves no endpoint gets no file, and neither does one without a ClusterRegistry. The
+// unit then does not start.
 func TestRegistryElsewhere(t *testing.T) {
 	for name, in := range map[string]Input{
 		"elsewhere": registryInput(map[string]any{"mirrors": []any{"docker.io"}, "endpoints": []any{"fd00::11"}, "port": 5000}, "fd00::12/64"),
@@ -81,8 +81,8 @@ func TestRegistryElsewhere(t *testing.T) {
 	}
 }
 
-// A host a repository path cannot start with, which the schema lets through, is refused as the
-// ClusterRegistry's.
+// The schema accepts hosts that a repository path cannot start with. The renderer refuses them, and
+// the error refers to the ClusterRegistry.
 func TestRegistryRefuses(t *testing.T) {
 	in := registryInput(map[string]any{"mirrors": []any{"a.-b"}, "endpoints": []any{"fd00::11"}, "port": 5000}, "fd00::11/64")
 	err := Registry(in, "0x04000000", t.TempDir())

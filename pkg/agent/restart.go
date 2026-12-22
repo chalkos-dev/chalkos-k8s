@@ -11,32 +11,35 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 )
 
-// A rollout's reboot of a control plane whose etcd member is a voter or learner takes etcd's
-// restart reservation in the node's name before its drain, as a renewal does before it restarts
-// the member, and releases it once the node is back with a healthy voter. The other control planes
-// wait with their renewals and reboots meanwhile. rebootRestartTTL bounds the reservation of a node
-// that never comes back: the longest drain, MaxDrainTimeout, then a minute or two for the hand-off
-// of etcd's leadership and the release of the VIPs, then the shutdown, the firmware and the boot of
-// a real machine, etcd catching up and the Node Ready, which twenty minutes leave room for.
+// rebootRestartTTL bounds etcd's restart reservation for a rollout's reboot. Before the drain of a
+// control plane whose etcd member is a voter or learner, the rollout reserves the restart in the
+// node's name, as a renewal does before it restarts the member. The reservation is released once
+// the node is back with a healthy voter. Meanwhile the other control planes hold back their
+// renewals and reboots.
+//
+// The limit matters for a node that never comes back. It covers the longest drain, MaxDrainTimeout,
+// and twenty minutes for the rest: a minute or two to hand off etcd's leadership and release the
+// VIPs, then the shutdown, the firmware and the boot of a real machine, until etcd has caught up
+// and the Node is Ready.
 const rebootRestartTTL = MaxDrainTimeout + 20*time.Minute
 
-// RestartArgs name the node whose etcd member a reboot restarts.
+// RestartArgs has the name of the node whose etcd member a reboot restarts.
 type RestartArgs struct {
 	Node string `json:"node"`
 }
 
-// RestartReserved is what ReserveRestart did: whether it holds the reservation for the node, for
-// how long, and why it needs none.
+// RestartReserved is the result of ReserveRestart: whether the node holds the reservation and for
+// how long, or why it needs none.
 type RestartReserved struct {
 	Reserved bool   `json:"reserved"`
 	TTL      string `json:"ttl,omitempty"`
 	Message  string `json:"message"`
 }
 
-// ReserveRestart reserves the restart of node's etcd member for its reboot, for rebootRestartTTL,
-// once etcd keeps its quorum without it. A node that is no etcd member, or one of fewer than three
-// voters, needs no reservation. While another node holds the reservation, or etcd would lose its
-// quorum, it fails, and the rollout's action asks again.
+// ReserveRestart reserves the restart of node's etcd member for its reboot, for rebootRestartTTL. A
+// node that is no etcd member, or belongs to a cluster of fewer than three voters, needs no
+// reservation. It fails while another node holds the reservation or etcd would lose its quorum, and
+// the rollout's action retries.
 func (a *Agent) ReserveRestart(ctx context.Context, node string) (RestartReserved, error) {
 	k := a.k
 	ctx, cancel := k.etcdRequest(ctx)
@@ -53,23 +56,25 @@ func (a *Agent) ReserveRestart(ctx context.Context, node string) (RestartReserve
 		return RestartReserved{}, err
 	}
 	if holder, err := cli.Reserved(ctx, etcdRestartKey); err != nil || holder != node {
-		// Fewer than three voters reserve nothing.
+		// A cluster with fewer than three voters uses no reservation.
 		return RestartReserved{Message: fmt.Sprintf("etcd has fewer than three voters; %s reboots without the restart reservation", node)}, err
 	}
 	log.Printf("kubernetes: %s reserved the restart of its etcd member for its reboot", node)
 	return RestartReserved{Reserved: true, TTL: rebootRestartTTL.String(), Message: fmt.Sprintf("%s holds etcd's restart reservation for %s at most", node, rebootRestartTTL)}, nil
 }
 
-// RestartReleased is what ReleaseRestart did: whether it deleted node's reservation.
+// RestartReleased is the result of ReleaseRestart: whether it deleted node's reservation.
 type RestartReleased struct {
 	Released bool `json:"released"`
 }
 
-// ReleaseRestart deletes etcd's restart reservation while node holds it, once node's etcd member,
-// if it has one, is a healthy voter again, and no renewal of node's certificates marked a restart
-// that may still be ahead (etcdRestartMark); until then it fails, and the rollout's action asks
-// again. The renewal's watcher deletes the mark once the member restarted on the renewed
-// certificate, and its lease within etcdRestartTTL. A reservation another node holds stays.
+// ReleaseRestart deletes etcd's restart reservation if node holds it. A reservation of another node
+// stays. It fails, and the rollout's action retries, until two conditions are met:
+// - node's etcd member, if it has one, is a healthy voter again
+// - there is no etcdRestartMark, with which a renewal of node's certificates announces a restart
+//
+// The renewal's watcher deletes the mark once the member restarted on the renewed certificate.
+// Otherwise the mark's lease ends it within etcdRestartTTL.
 func (a *Agent) ReleaseRestart(ctx context.Context, node string) (bool, error) {
 	k := a.k
 	ctx, cancel := k.etcdRequest(ctx)
@@ -103,20 +108,21 @@ func (a *Agent) ReleaseRestart(ctx context.Context, node string) (bool, error) {
 	return false, fmt.Errorf("waiting for the renewal of %s's certificates to restart its etcd member, for %s at most", node, etcdRestartTTL)
 }
 
-// renewalRestart is a restart a renewal of the control plane's certificates reserved after it
-// wrote them: the lease of its mark, and of the reservation unless the node held a longer one
-// already, and the certificate etcd's member serves once it restarted on them.
+// renewalRestart is an etcd restart that a renewal of the control plane's certificates reserved.
+// lease is the lease of its mark, and also of the reservation unless the node already held a longer
+// one. cert is the certificate that the etcd member serves after the restart.
 type renewalRestart struct {
 	lease int64
 	cert  *x509.Certificate
 }
 
-// releaseRenewal releases the restart reservation the last renewal took once the restart is
-// over: the node's etcd member serves the certificate the renewal wrote and is a healthy voter. It
-// deletes the renewal's mark, and the reservation while it is still on the renewal's lease, so one
-// a reboot took in the node's name, which moved it to a longer lease, stays until
-// etcd-restart-release. A reservation it cannot release yet, or that etcd does not answer for, is
-// tried again on the next tick; its lease ends it at the latest.
+// releaseRenewal releases the restart reservation of the last renewal once the restart is over. The
+// node's etcd member must then serve the certificate the renewal wrote and be a healthy voter.
+//
+// It deletes the renewal's mark, and also the reservation if that is still on the renewal's lease.
+// If a reboot took the reservation in the node's name, it moved it to a longer lease, and the
+// reservation stays until etcd-restart-release. When the release is not possible yet or etcd does
+// not answer, the next tick tries again. At the latest, the lease ends the reservation.
 func (k *side) releaseRenewal(ctx context.Context) {
 	k.mu.Lock()
 	r := k.renewal
@@ -135,8 +141,8 @@ func (k *side) releaseRenewal(ctx context.Context) {
 	k.mu.Unlock()
 }
 
-// renewalRestarted releases the renewal's reservation once the node's member restarted on the
-// renewed certificate and is a healthy voter; until then it fails.
+// renewalRestarted releases the renewal's reservation once the node's member has restarted on the
+// renewed certificate and is a healthy voter. Until then it returns an error.
 func (k *side) renewalRestarted(ctx context.Context, r renewalRestart) error {
 	cp, err := k.etcdMember()
 	if err != nil {
@@ -175,7 +181,7 @@ func (k *side) renewalRestarted(ctx context.Context, r renewalRestart) error {
 	return err
 }
 
-// memberNamed is the member of the name.
+// memberNamed returns the member with the name.
 func memberNamed(members []etcd.Member, name string) (etcd.Member, bool) {
 	for _, m := range members {
 		if m.Name != "" && m.Name == name {

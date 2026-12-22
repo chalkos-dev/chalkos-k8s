@@ -1,6 +1,6 @@
-// Package nodeip picks the addresses a Kubernetes node registers with and its control plane
-// advertises, one of each address family: a fixed address once an interface holds it, or else
-// the first of the node's addresses of the family that a filter of subnets selects.
+// Package nodeip picks the addresses that a Kubernetes node registers with and its control plane
+// advertises, one per address family. This is a fixed address, once an interface has it. Without
+// one, it is the first of the node's addresses of the family that match a filter of subnets.
 package nodeip
 
 import (
@@ -15,11 +15,11 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
-// Address is an address an interface of the node holds.
+// Address is an address on an interface of the node.
 type Address struct {
 	Interface string
 	IP        netip.Addr
-	// Link is the interface holding the address, as SystemAddresses finds it.
+	// Link is the interface with the address. SystemAddresses sets it.
 	Link Link
 }
 
@@ -28,30 +28,30 @@ type Link struct {
 	Name string
 	// Loopback is set on loopback interfaces, such as lo.
 	Loopback bool
-	// Kind is the kind of a virtual interface as netlink reports it, such as dummy, vlan or
-	// bridge; empty for a physical one.
+	// Kind is the kind of a virtual interface as netlink reports it, such as dummy, vlan or bridge.
+	// It is empty for a physical one.
 	Kind string
 	MTU  int
 }
 
 func (a Address) String() string { return a.IP.String() + " on " + a.Interface }
 
-// kubernetesInterfaces are name prefixes of the interfaces the pod network and kube-proxy
-// create, such as flannel.1 and flannel-v6.1; their addresses are never the node's.
+// kubernetesInterfaces are name prefixes of the interfaces that the pod network and kube-proxy
+// create, such as flannel.1 and flannel-v6.1. Their addresses are never the node's.
 var kubernetesInterfaces = []string{"flannel", "cni", "veth", "kube-"}
 
-// KubernetesInterfaces returns the name prefixes of the interfaces the pod network and
-// kube-proxy create, on which pods could send packets to the node.
+// KubernetesInterfaces returns the name prefixes of the interfaces that the pod network and
+// kube-proxy create. Pods could send packets to the node through them.
 func KubernetesInterfaces() []string { return slices.Clone(kubernetesInterfaces) }
 
-// Filter selects addresses by subnet: an address matches when an included subnet holds it, or
-// no subnet is included, and no excluded subnet holds it.
+// Filter selects addresses by subnet. An address matches if it is in an included subnet, or none is
+// included, and it is in no excluded subnet.
 type Filter struct {
 	subnets          []string
 	include, exclude []netip.Prefix
 }
 
-// ParseFilter reads subnets in CIDR notation; a leading "!" excludes a subnet.
+// ParseFilter reads subnets in CIDR notation. A leading "!" excludes a subnet.
 func ParseFilter(subnets []string) (Filter, error) {
 	f := Filter{subnets: slices.Clone(subnets)}
 	for _, s := range subnets {
@@ -60,7 +60,7 @@ func ParseFilter(subnets []string) (Filter, error) {
 		if err != nil {
 			return Filter{}, fmt.Errorf("validSubnets: %q is not a subnet in CIDR notation", s)
 		}
-		// Select compares addresses in their IPv4 form, which such a subnet never holds.
+		// Select compares addresses in their IPv4 form, which is never in an IPv4-mapped subnet.
 		if prefix.Addr().Is4In6() {
 			return Filter{}, fmt.Errorf("validSubnets: %q is an IPv4-mapped IPv6 subnet; write the IPv4 form, such as 10.0.0.0/8", s)
 		}
@@ -135,31 +135,32 @@ func FamilyOf(ip netip.Addr) Family {
 	return IPv6
 }
 
-// Selector picks the node's addresses, one of each family, among the addresses of its
-// interfaces.
+// Selector picks the node's addresses, one per family, from the addresses of its interfaces.
 type Selector struct {
-	// Families are the families the node has an address of, the primary one first. Empty means
-	// IPv4 alone.
+	// Families are the families in which the node has an address, the primary one first. Empty
+	// means only IPv4.
 	Families []Family
-	// Fixed are addresses set for the node, at most one per family. A family with a fixed
-	// address picks only that address, once an interface holds it.
+	// Fixed are addresses set for the node, at most one per family. For a family with a fixed
+	// address only that address is picked, once an interface has it.
 	Fixed []netip.Addr
-	// Pinned marks Fixed as the addresses the node was pinned to when it became an etcd member.
+	// Pinned means that Fixed are the addresses the node was pinned to when it became an etcd
+	// member.
 	Pinned bool
-	// Filter selects among the node's addresses of the families without a fixed address.
+	// Filter applies to the families without a fixed address.
 	Filter Filter
-	// Reserved are ranges that never hold the node's addresses: the pod and service ranges.
+	// Reserved are ranges that never contain the node's addresses: the pod and service ranges.
 	Reserved []netip.Prefix
-	// Last are addresses picked only when no other address of their family matches: the API
-	// server endpoint's and the virtual IPs, which move between control-plane nodes.
+	// Last are addresses that are picked only if no other address of their family matches. They are
+	// the API server endpoint's addresses and the virtual IPs, which move between control-plane
+	// nodes.
 	Last []netip.Addr
-	// SameInterface picks the addresses of all families on one interface, as flannel needs
-	// them: the first address of the primary family that has an address of every other family
-	// on its interface, with those.
+	// SameInterface picks the addresses of all families on one interface, as flannel needs them. It
+	// takes the first address of the primary family whose interface has an address of every other
+	// family.
 	SameInterface bool
 }
 
-// families returns the families in order, IPv4 alone when none are listed.
+// families returns the families in order, or only IPv4 if none are listed.
 func (s Selector) families() []Family {
 	if len(s.Families) == 0 {
 		return []Family{IPv4}
@@ -197,12 +198,15 @@ func (s Selector) String() string {
 	return strings.Join(parts, ", ")
 }
 
-// Select returns one address of each family, in the order of Families. A family's fixed address
-// is taken once an interface holds it. Otherwise it is the first global unicast address of the
-// family outside the reserved ranges and the interfaces of Kubernetes that the filter matches,
-// by interface name and by address, so the choice does not depend on the order the kernel lists
-// them in, and the Last addresses after all others. With SameInterface the addresses are on one
-// interface, or Select fails with an *InterfaceError.
+// Select returns one address of each family, in the order of Families. A family's fixed address is
+// taken once an interface has it.
+//
+// Without a fixed address, it takes the family's first global unicast address that the filter
+// matches and that is neither in a reserved range nor on an interface of Kubernetes. The addresses
+// are sorted by interface name and address, so the choice does not depend on the order in which the
+// kernel lists them. The Last addresses come after all others.
+//
+// With SameInterface all addresses are on one interface, or Select fails with an *InterfaceError.
 func (s Selector) Select(addrs []Address) ([]Address, error) {
 	sorted := make([]Address, 0, len(addrs))
 	for _, a := range addrs {
@@ -235,8 +239,8 @@ func (s Selector) Select(addrs []Address) ([]Address, error) {
 	if !s.SameInterface || len(picked) < 2 {
 		return picked, nil
 	}
-	// Pairs of the node's own addresses come first, so a Last address pairs only when no other
-	// address of its family does.
+	// Try the node's own addresses first. A Last address is paired only if no other address of its
+	// family can be.
 	for _, withLast := range []bool{false, true} {
 		usable := func(a Address) bool { return withLast || !last(a.IP) }
 		for _, first := range candidates[0] {
@@ -257,8 +261,8 @@ func (s Selector) Select(addrs []Address) ([]Address, error) {
 	return nil, &InterfaceError{Addresses: picked}
 }
 
-// candidates returns the addresses of family f the selector may pick, in order: the fixed
-// address, or the eligible ones the filter matches.
+// candidates returns the addresses of family f that may be picked, in order. This is the fixed
+// address, or else the eligible addresses that the filter matches.
 func (s Selector) candidates(f Family, sorted []Address) ([]Address, error) {
 	fixed, isFixed := s.fixed(f)
 	var seen, matching []Address
@@ -314,8 +318,8 @@ func compare(a, b Address) int {
 	return a.IP.Compare(b.IP)
 }
 
-// NoMatchError means no address of the node of a family matches the selector. Addresses are the
-// node's global unicast addresses of that family, in the order Select considered them.
+// NoMatchError means that none of the node's addresses of a family matches the selector. Addresses
+// are the node's global unicast addresses of that family, in the order Select considered them.
 type NoMatchError struct {
 	Family    Family
 	Selector  string
@@ -330,8 +334,8 @@ func (e *NoMatchError) Error() string {
 	return fmt.Sprintf("no %s node address matches %s (%s)", e.Family, e.Selector, have)
 }
 
-// InterfaceError means the node has no addresses of all families on one interface. Addresses
-// are the ones picked without that condition.
+// InterfaceError means that no interface of the node has addresses of all families. Addresses are
+// the ones that would be picked without this condition.
 type InterfaceError struct {
 	Addresses []Address
 }
@@ -348,7 +352,7 @@ func (e *InterfaceError) Error() string {
 	return "flannel needs the node's IPv4 and IPv6 addresses on one interface; " + strings.Join(where, ", ")
 }
 
-// PinnedError means an address the node was pinned to is on none of its interfaces.
+// PinnedError means that an address the node was pinned to is on none of its interfaces.
 type PinnedError struct {
 	Address netip.Addr
 }
@@ -357,14 +361,14 @@ func (e *PinnedError) Error() string {
 	return fmt.Sprintf("pinned address %s is not present", e.Address)
 }
 
-// Wait returns the addresses s selects among the node's as soon as there are all of them: a DHCP
-// lease or an address a routing daemon adds may arrive after the node started. It looks every
-// second, at least once, and returns the last error once timeout passed or ctx ended.
+// Wait returns the addresses that s selects among the node's, as soon as all of them exist. A DHCP
+// lease or an address from a routing daemon may arrive after the node started. It checks at least
+// once, and then every second. When timeout has passed or ctx has ended, it returns the last error.
 func Wait(ctx context.Context, s Selector, timeout time.Duration) ([]Address, error) {
 	return wait(ctx, SystemAddresses, s, timeout)
 }
 
-// wait is Wait among the addresses list returns.
+// wait is Wait for the addresses that list returns.
 func wait(ctx context.Context, list func() ([]Address, error), s Selector, timeout time.Duration) ([]Address, error) {
 	var picked []Address
 	err := poll.Until(ctx, "", timeout, time.Second, func(context.Context) error {

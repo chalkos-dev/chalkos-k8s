@@ -1,4 +1,4 @@
-# A reader CA that is a name rather than a PEM certificate.
+# A reader CA that is a name instead of a PEM certificate.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
 metadata: {name: default}

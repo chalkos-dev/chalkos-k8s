@@ -1,7 +1,7 @@
-// materials writes, for the VM check node, the materials a control plane of a new cluster holds,
-// as chalkd grants them to k8s-prepare: the files of its credentials directory, each
-// material_<name>.<file>. It generates the secrets file of a cluster lab with the k8s images'
-// declarations and cuts the share of the node named on the command line, a coordinator.
+// Command materials writes the materials of a control plane of a new cluster for the VM check node.
+// The files are those of the credentials directory that chalkd provides to k8s-prepare, each
+// material_<name>.<file>. It generates the secrets file of a cluster lab with the declarations of
+// the k8s images and extracts the materials of NODE, a coordinator.
 //
 //	materials NODE DIR
 package main

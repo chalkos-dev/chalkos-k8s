@@ -1,14 +1,13 @@
-# The page docs/reference/image-options.md, generated from the options chalkos.k8s.* of the newest
-# minor's KVM image: each option with its type, default and description. The check image-options
-# fails when the page differs; copy it again with
-# nix build .#image-options-doc && cp result docs/reference/image-options.md.
+# Generates docs/reference/image-options.md from the options chalkos.k8s.* of the newest minor's KVM
+# image. The check image-options fails when the page is outdated. Update it with
+# nix build .#image-options-doc && cp result docs/reference/image-options.md
 { pkgs, nixos }:
 let
   inherit (pkgs) lib;
   options = lib.filter (o: o.visible && !o.internal) (
     lib.optionAttrSetToDocList nixos.options.chalkos.k8s
   );
-  # A value of a table's cell: one line, without a column separator.
+  # Makes a value fit in a table cell: one line, with column separators escaped.
   cell = s: lib.replaceStrings [ "\n" "|" ] [ " " "\\|" ] s;
   default =
     o:

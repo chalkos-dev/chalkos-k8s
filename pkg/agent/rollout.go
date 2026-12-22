@@ -15,13 +15,13 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
-// EtcdState is what the rollout's etcd hooks read: etcd's members with their health and the one
-// that leads, and the cluster's ID as 16 hex digits.
+// EtcdState is what the rollout's etcd hooks read: etcd's members with their health, the leader,
+// and the cluster's ID as 16 hex digits.
 type EtcdState struct {
 	Members   []rollout.Member `json:"members"`
 	ClusterID string           `json:"clusterId"`
-	// ReservationError says why etcd's restart reservation could not be read, so a member that
-	// restarts for a renewal of its certificates or a reboot may count as healthy.
+	// ReservationError says why etcd's restart reservation could not be read. In that case, a
+	// member that is about to restart for a renewal or a reboot may count as healthy.
 	ReservationError string `json:"reservationError,omitempty"`
 }
 
@@ -45,9 +45,9 @@ func (k *side) etcdState(ctx context.Context) (*etcd.Client, []etcd.Member, map[
 	return cli, members, unhealthy, leader, nil
 }
 
-// EtcdState is etcd's members with their health and the leader, as the node's own member sees
-// them. The node must be an etcd member; an error that is no *Refusal means its member did not
-// answer.
+// EtcdState returns etcd's members with their health and the leader, as the node's own member sees
+// them. The node must be an etcd member. An error that is not a *Refusal means that its member did
+// not answer.
 func (a *Agent) EtcdState(ctx context.Context) (EtcdState, error) {
 	k := a.k
 	ctx, cancel := k.etcdRequest(ctx)
@@ -68,9 +68,9 @@ func (a *Agent) EtcdState(ctx context.Context) (EtcdState, error) {
 	return st, nil
 }
 
-// rolloutMembers are the members as the rollout's etcd hooks give them. The member of the control
-// plane restarting, which reserved etcd's restart for a renewal of its certificates or a reboot,
-// counts as unhealthy, as it goes down any moment.
+// rolloutMembers converts the members for the rollout's etcd hooks. The member of the control plane
+// restarting counts as unhealthy: it reserved etcd's restart for a renewal or a reboot and may go
+// down at any moment.
 func rolloutMembers(members []etcd.Member, unhealthy map[uint64]error, leader etcd.Member, restarting string) []rollout.Member {
 	list := []rollout.Member{}
 	for _, m := range members {
@@ -89,9 +89,9 @@ func rolloutMembers(members []etcd.Member, unhealthy map[uint64]error, leader et
 	return list
 }
 
-// MoveLeader moves etcd's leadership away from the member away to the member leader, or the first
-// healthy voter when leader is empty, and returns the member that leads after. A leadership that
-// is not away's stays where it is.
+// MoveLeader moves etcd's leadership from the member away to the member leader, or to the first
+// healthy voter when leader is empty. If away does not lead, nothing changes. It returns the member
+// that leads afterwards.
 func (a *Agent) MoveLeader(ctx context.Context, away, leader string) (string, error) {
 	k := a.k
 	ctx, cancel := k.etcdRequest(ctx)
@@ -114,9 +114,9 @@ func (a *Agent) MoveLeader(ctx context.Context, away, leader string) (string, er
 	return to.Name, nil
 }
 
-// APIServers are each control plane's API server, as its mirror pod shows it, and each Node's
-// readiness, through the node's own API server. The node must be an etcd member; an error that is
-// no *Refusal means its API server did not answer.
+// APIServers returns each control plane's API server, as seen through its mirror pod, and each
+// Node's readiness. It asks the node's own API server, so the node must be an etcd member. An error
+// that is not a *Refusal means that this API server did not answer.
 func (a *Agent) APIServers(ctx context.Context) (rollout.APIServers, error) {
 	cs, _, err := a.k.apiClient(a.k.etcdMember)
 	if err != nil {
@@ -157,8 +157,8 @@ func (a *Agent) APIServers(ctx context.Context) (rollout.APIServers, error) {
 // MaxDrainTimeout bounds how long a drain waits for pods.
 const MaxDrainTimeout = 2 * defaultDrainTimeout
 
-// Drain cordons the Node, marking it as an upgrade's, and evicts its pods through the node's own
-// API server; the node must be an etcd member.
+// Drain cordons the Node, marks the cordon as an upgrade's, and evicts the Node's pods through the
+// node's own API server. The node must be an etcd member.
 func (a *Agent) Drain(ctx context.Context, args rollout.DrainArgs) (rollout.Drained, error) {
 	var timeout time.Duration
 	if args.Timeout != "" {
@@ -174,8 +174,7 @@ func (a *Agent) Drain(ctx context.Context, args rollout.DrainArgs) (rollout.Drai
 	return rollout.Drained{Marked: d.marked, Evicted: orEmpty(d.evicted), Kept: orEmpty(d.kept), Unmanaged: orEmpty(d.unmanaged)}, nil
 }
 
-// Uncordon makes the Node schedulable again when an upgrade cordoned it, and reports whether it
-// did.
+// Uncordon makes the Node schedulable again if an upgrade cordoned it, and reports whether it did.
 func (a *Agent) Uncordon(ctx context.Context, node string) (bool, error) {
 	return a.k.uncordon(ctx, node)
 }

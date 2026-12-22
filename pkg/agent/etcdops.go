@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
-// Reasons of the agent's refusals, which the hooks answer as DENIED.
+// Reasons of the agent's refusals. The hooks answer them as DENIED.
 const (
 	// ReasonNotControlPlane: the node is a worker, which runs no etcd member.
 	ReasonNotControlPlane = "NOT_CONTROL_PLANE"
@@ -25,38 +25,38 @@ const (
 	ReasonNotEtcdMember = "NOT_ETCD_MEMBER"
 	// ReasonLeftEtcd: the node left etcd already.
 	ReasonLeftEtcd = "LEFT_ETCD"
-	// ReasonUnknownMember: etcd has no member of the name or ID.
+	// ReasonUnknownMember: etcd has no member with that name or ID.
 	ReasonUnknownMember = "UNKNOWN_MEMBER"
-	// ReasonOwnMember: a removal names the node's own member, which a leave takes out.
+	// ReasonOwnMember: the member to remove is the node's own, which only a leave can remove.
 	ReasonOwnMember = "OWN_MEMBER"
-	// ReasonQuorum: the voters left would not keep a healthy quorum.
+	// ReasonQuorum: the remaining voters would have no healthy quorum.
 	ReasonQuorum = "QUORUM"
-	// ReasonEtcdSplit: the members the node reaches are of more than one etcd cluster.
+	// ReasonEtcdSplit: the members the node reaches belong to more than one etcd cluster.
 	ReasonEtcdSplit = "ETCD_SPLIT"
-	// ReasonMemberSilent: the node's own member does not answer, and the leave was not asked to
-	// go through the other members.
+	// ReasonMemberSilent: the node's own member does not answer, and the request did not allow
+	// leaving through the other members.
 	ReasonMemberSilent = "MEMBER_SILENT"
 	// ReasonRefused: etcd refused the change.
 	ReasonRefused = "REFUSED"
-	// ReasonOtherHolder: etcd's restart reservation is not the one an unlock names.
+	// ReasonOtherHolder: the holder given to an unlock does not hold etcd's restart reservation.
 	ReasonOtherHolder = "OTHER_HOLDER"
-	// ReasonNoNode: the cluster has no Node of the name, or the name is none.
+	// ReasonNoNode: the cluster has no Node with that name, or the name is invalid.
 	ReasonNoNode = "NO_NODE"
-	// ReasonEmptyDirVolumes: a drain would delete the data of pods' emptyDir volumes.
+	// ReasonEmptyDirVolumes: a drain would delete the data in pods' emptyDir volumes.
 	ReasonEmptyDirVolumes = rollout.EmptyDirVolumes
-	// ReasonDrainFailed: a drain's pods did not stop, or their evictions were refused.
+	// ReasonDrainFailed: the pods of a drain did not stop, or their evictions were refused.
 	ReasonDrainFailed = rollout.DrainFailed
 )
 
-// Reasons are the reasons of the agent's refusals.
+// Reasons lists the reasons of the agent's refusals.
 var Reasons = []string{
 	ReasonNotControlPlane, ReasonNotEtcdMember, ReasonLeftEtcd, ReasonUnknownMember, ReasonOwnMember,
 	ReasonQuorum, ReasonEtcdSplit, ReasonMemberSilent, ReasonRefused, ReasonNoNode, ReasonEmptyDirVolumes,
 	ReasonDrainFailed, ReasonRevokedListFull, ReasonOtherHolder,
 }
 
-// Refusal is an answer of the agent that asking again does not change, which the hooks answer
-// as DENIED with its Reason. Other errors, such as etcd that does not answer, may pass.
+// Refusal is an error that a retry does not change. The hooks answer it as DENIED with its Reason.
+// Other errors, for example when etcd does not answer, may be temporary.
 type Refusal struct {
 	Reason  string `json:"reason"`
 	Message string `json:"error"`
@@ -64,13 +64,13 @@ type Refusal struct {
 
 func (r *Refusal) Error() string { return r.Message }
 
-// refuse is a Refusal of the reason.
+// refuse returns a Refusal with the reason.
 func refuse(reason, format string, args ...any) *Refusal {
 	return &Refusal{Reason: reason, Message: fmt.Sprintf(format, args...)}
 }
 
-// EtcdMember is a member of the node's etcd cluster: its name, ID in hex, peer URLs, whether it
-// is a learner, whether it leads, and why it is unhealthy, empty when it is not.
+// EtcdMember is a member of the node's etcd cluster. ID is in hex. Unhealthy says why the member is
+// unhealthy and is empty for a healthy one.
 type EtcdMember struct {
 	Name      string   `json:"name"`
 	ID        string   `json:"id"`
@@ -91,7 +91,7 @@ func memberOf(m etcd.Member, unhealthy error, leader uint64) EtcdMember {
 	return e
 }
 
-// EtcdMembers lists the members of the node's etcd cluster, as its own member sees them, with
+// EtcdMembers lists the members of the node's etcd cluster as the node's own member sees them, with
 // their health and the leader. The node must be an etcd member.
 func (a *Agent) EtcdMembers(ctx context.Context) ([]EtcdMember, error) {
 	k := a.k
@@ -123,10 +123,10 @@ func (a *Agent) EtcdMembers(ctx context.Context) ([]EtcdMember, error) {
 	return list, nil
 }
 
-// EtcdRemoveMember removes the member of the name or ID from the node's etcd cluster, as for a
-// control plane that is gone. ignoreQuorum removes it although the voters left would not keep a
-// healthy quorum; leader names the member to hand etcd's leadership to when the removed one
-// leads. The node's own member is refused: EtcdLeave takes it out.
+// EtcdRemoveMember removes the member with the given name or ID from the node's etcd cluster, for
+// example for a control plane that is gone. ignoreQuorum removes it even when the remaining voters
+// would have no healthy quorum. leader is the name of the member that takes over the leadership if
+// the removed one leads. It refuses to remove the node's own member; use EtcdLeave for that.
 func (a *Agent) EtcdRemoveMember(ctx context.Context, member string, ignoreQuorum bool, leader string) (EtcdMember, error) {
 	k := a.k
 	cp, err := k.etcdMember()
@@ -166,8 +166,8 @@ func (a *Agent) EtcdRemoveMember(ctx context.Context, member string, ignoreQuoru
 	return memberOf(m, nil, 0), nil
 }
 
-// removeError is a failed removal of a member: etcd that does not answer, or not in time, may
-// remove it when asked again; etcd that refuses does not.
+// removeError classifies a failed removal of a member. When etcd did not answer in time, a retry
+// may succeed, so the error is returned as it is. When etcd refused, it becomes a Refusal.
 func removeError(err error) error {
 	code := status.Code(err)
 	if e, ok := errors.AsType[rpctypes.EtcdError](err); ok {
@@ -180,11 +180,13 @@ func removeError(err error) error {
 	return refuse(ReasonRefused, "%v", err)
 }
 
-// EtcdLeave takes the node out of etcd: it removes its member through the other members while
-// the voters left keep a healthy quorum, stops its control plane and etcd and deletes what the
-// membership left behind. throughOthers removes the member through the other members although
-// it does not answer itself; leader names the member to hand etcd's leadership to. A node that
-// etcd removed already finishes the leave on its own.
+// EtcdLeave takes the node out of etcd. It removes the node's member through the other members,
+// provided that the remaining voters keep a healthy quorum. It then stops the node's control plane
+// and etcd and deletes what the membership left behind.
+//
+// throughOthers allows this even when the node's own member does not answer. leader is the name of
+// the member that takes over etcd's leadership. If the node's member is already removed and the
+// node is marked as left, only the local steps are finished.
 func (a *Agent) EtcdLeave(ctx context.Context, throughOthers bool, leader string) error {
 	k := a.k
 	cp, err := k.controlPlane()
@@ -196,7 +198,7 @@ func (a *Agent) EtcdLeave(ctx context.Context, throughOthers bool, leader string
 	case err != nil:
 		return err
 	case m == knode.MembershipLeft && holdsMembership(leftovers):
-		// etcd removed the member already: what is left is local, and the cluster need not answer.
+		// etcd already removed the member. Only local steps remain, so the cluster need not answer.
 		k.membership.Lock()
 		defer k.membership.Unlock()
 		return k.finishLeave(ctx, cp.cluster, cp.name)

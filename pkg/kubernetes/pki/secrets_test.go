@@ -79,8 +79,8 @@ func TestShareByKind(t *testing.T) {
 	}
 }
 
-// TestReadSecretsFromTheNode writes the materials of a control plane and a worker as chalkd keeps
-// them and reads them back.
+// TestReadSecretsFromTheNode writes the materials of a control plane and a worker the way chalkd
+// stores them, and reads them back.
 func TestReadSecretsFromTheNode(t *testing.T) {
 	k := secrets(t)
 	for kind, node := range map[string]string{kubernetes.KindControlPlane: "cp1", kubernetes.KindWorker: "w1"} {
@@ -207,7 +207,7 @@ func TestKubeconfig(t *testing.T) {
 	c := kc.Clusters[0].Cluster
 	if c.Server != "https://127.0.0.1:16443" || c.TLSServerName != "10.0.0.10" || string(c.CertificateAuthorityData) != k.CA.Certificate ||
 		string(kc.Users[0].User.ClientCertificateData) != admin.Certificate || string(kc.Users[0].User.ClientKeyData) != admin.Key || kc.CurrentContext != "lab" {
-		// The kubeconfig embeds the client key, so describe it rather than print it.
+		// The kubeconfig embeds the client key, so describe the difference and do not print it.
 		t.Errorf("kubeconfig: server %q, tls-server-name %q, context %q, or its CA, certificate or key differ",
 			c.Server, c.TLSServerName, kc.CurrentContext)
 	}
@@ -345,7 +345,7 @@ func TestShareValidateFor(t *testing.T) {
 	}
 }
 
-// withNodeIssuer returns secrets with the Kubernetes secrets and a node issuer.
+// withNodeIssuer returns cluster secrets with k and a node issuer.
 func withNodeIssuer(t *testing.T, k *k8ssecrets.KubernetesSecrets) *clustersecrets.Secrets {
 	t.Helper()
 	s := k8ssecretstest.Kubernetes(t, "lab", now)
@@ -353,7 +353,7 @@ func withNodeIssuer(t *testing.T, k *k8ssecrets.KubernetesSecrets) *clustersecre
 	return &s
 }
 
-// kubeOf is the Kubernetes view of s.
+// kubeOf returns the Kubernetes view of s.
 func kubeOf(t *testing.T, s *clustersecrets.Secrets) k8ssecrets.KubernetesSecrets {
 	t.Helper()
 	k, err := k8ssecrets.Of(*s)

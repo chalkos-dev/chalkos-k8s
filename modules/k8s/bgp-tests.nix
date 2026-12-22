@@ -1,8 +1,9 @@
-# The tests of BGP: the frr.conf each config renders, with the marker of a speaker, and with the
-# firewall the table that marks BFD, the refusals of the kinds' rules, the reload a new password
-# takes and the restart of FRR a delivery that adds or removes the speaker takes. firewall tells
-# whether the image has the output k8s-bfd. A config of tests/bgp that holds a Node gets the
-# cluster of tests/bgp/cluster.yaml, which the output k8s-cluster renders with it.
+# Tests of the BGP kinds and outputs: the rendered frr.conf and BFD firewall table, the refusals of
+# the kinds' rules, and the effects of a delivery. A new password must reload FRR; adding or
+# removing the speaker must restart it.
+#
+# firewall says whether the image has the output k8s-bfd. Configs in tests/bgp that contain a Node
+# also get the cluster of tests/bgp/cluster.yaml, because the output k8s-cluster needs both.
 { firewall }:
 let
   # The config of tests/bgp/<name>.yaml.
@@ -16,7 +17,7 @@ let
       builtins.toFile "k8s-bgp-${name}.yaml" (builtins.readFile ./tests/bgp/cluster.yaml + "---\n" + text)
     else
       file;
-  # A test of tests/bgp/<name>.yaml with the refusals given.
+  # A test that tests/bgp/<name>.yaml gets the given refusals.
   refused = name: refusals: {
     "k8s-bgp-${name}" = {
       config = config name;
@@ -26,8 +27,8 @@ let
   };
   unconfigured = i: what: "${i} has no Network document whose [Match] Name= names it; ${what}";
   sessions = "FRR runs sessions on interfaces the node configures";
-  # A test of tests/bgp/<name>.yaml whose output k8s-frr renders tests/bgp/<name>/k8s-frr and,
-  # with the firewall, whose output k8s-bfd renders tests/bgp/<name>/k8s-bfd where that exists.
+  # A test that tests/bgp/<name>.yaml renders the golden directory tests/bgp/<name>/k8s-frr. With
+  # the firewall it also compares k8s-bfd, if that golden directory exists.
   rendered = name: {
     "k8s-bgp-${name}" = {
       config = config name;
@@ -44,15 +45,15 @@ let
     };
   };
 in
-# The frr.conf of each example, which vtysh's check passes.
+# Each of these renders a frr.conf that must also pass vtysh's check.
 rendered "unnumbered"
 // rendered "address-interface"
 // rendered "address"
 // rendered "mixed"
 // rendered "none"
 // {
-  # A new password leaves frr.conf as it was, which names the credential alone, and FRR reloads to
-  # load the credential anew.
+  # A new password does not change frr.conf, which contains only the credential's name. FRR still
+  # reloads, to read the new credential.
   k8s-bgp-new-password = {
     node = "r1";
     before = config "address-interface";
@@ -60,8 +61,8 @@ rendered "unnumbered"
     outputs.k8s-frr = ./tests/bgp/address-interface/k8s-frr;
     effects = [ "k8s-frr" ];
   };
-  # The first speaker restarts frr.service, which then finds the marker and starts FRR; a config
-  # without one leaves no marker, and the restart stops FRR.
+  # Adding the first speaker restarts frr.service, which then finds the marker and starts FRR.
+  # Without a speaker there is no marker, and the restart stops FRR.
   k8s-bgp-add-speaker = {
     node = "r1";
     before = config "unnumbered-without-speaker";
@@ -82,7 +83,7 @@ rendered "unnumbered"
       "k8s-frr"
     ];
   };
-  # A speaker keeps its AS number.
+  # The AS number of a speaker cannot change.
   k8s-bgp-new-asn = {
     node = "r1";
     before = config "unnumbered";
@@ -96,7 +97,7 @@ rendered "unnumbered"
       }
     ];
   };
-  # A peer keeps its AS number.
+  # The AS number of a peer cannot change.
   k8s-bgp-new-peer-asn = {
     node = "r1";
     before = config "unnumbered";

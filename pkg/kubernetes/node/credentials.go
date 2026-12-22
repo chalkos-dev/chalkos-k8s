@@ -10,14 +10,14 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/materials"
 )
 
-// credentialPrefix starts the name of each file of a granted material in a unit's credentials:
-// chalkd grants a unit its materials with LoadCredential=material:DIR, which names each file of DIR
+// credentialPrefix is the prefix of each file of a granted material in a unit's credentials. chalkd
+// grants the materials with LoadCredential=material:DIR, and systemd then calls each file of DIR
 // material_<file>.
 const credentialPrefix = "material_"
 
-// ReadGranted reads the material name from the credentials directory dir, where its files are
-// material_<name>.<file> as chalkd grants them; an error wrapping fs.ErrNotExist when the unit is
-// granted none of it, or dir is empty, as outside a unit.
+// ReadGranted reads the material with the name from the credentials directory dir, where chalkd
+// grants its files as material_<name>.<file>. The error wraps fs.ErrNotExist if the unit has not
+// been granted the material, or if dir is empty, as outside a unit.
 func ReadGranted(dir, name string) (materials.Files, error) {
 	if dir == "" {
 		return materials.Files{}, fmt.Errorf("material %s: no credentials directory: %w", name, fs.ErrNotExist)

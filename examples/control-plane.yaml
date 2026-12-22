@@ -1,5 +1,9 @@
-# A control plane of a cluster of one address family: its Node, the Cluster with the images of its
-# components, the Endpoint its API server is reached at, and an Addon of a namespace.
+# A control plane of an IPv4 cluster:
+#
+# - its Node,
+# - the Cluster with the images of its components,
+# - the Endpoint of its API server,
+# - an Addon that creates a namespace.
 apiVersion: chalkos.dev/v1alpha1
 kind: Host
 metadata: {name: host}

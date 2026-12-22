@@ -1,13 +1,17 @@
-# BGP sessions with bird, in place of chalkos-k8s's FRR, built with chalkos's extension API: the
-# running example of docs/extend/bgp-extension.md. The Speaker kind holds the node's own side of
-# its sessions and the Peer kind its neighbours. The validator bgp-peers refuses an interface the
-# node does not configure, the output bird-conf renders bird's config from them, bird reloads when
-# that config changes, and the diagnostic bird-protocols shows bird's sessions. bird announces the
-# addresses of the Speaker's interfaces, such as the node's address and the Kubernetes API's
-# routed VIP on a dummy interface, and installs the default route its peers send. A Peer's
-# password comes from a Secret: bird gets it as a credential, and the rendered config names the
-# credential, never the value. An image that carries this module accepts Speaker and Peer
-# documents. The comments # --8<-- mark the sections the guide includes.
+# BGP sessions with bird instead of chalkos-k8s's FRR, built with chalkos's extension API. This is
+# the running example of docs/extend/bgp-extension.md. An image with this module accepts two new
+# kinds: Speaker, the node's own side of its sessions, and Peer, a neighbour.
+#
+# - The validator bgp-peers refuses interfaces that the node does not configure.
+# - The output bird-conf renders bird's config. bird reloads when it changes.
+# - The diagnostic bird-protocols shows bird's sessions.
+#
+# bird announces the addresses of the Speaker's interfaces, such as the node's address and the
+# Kubernetes API's routed VIP on a dummy interface. It installs the default route its peers send. A
+# Peer's password comes from a Secret and reaches bird as a credential. The rendered config contains
+# only the credential's name.
+#
+# The guide includes the sections marked with # --8<--.
 {
   chalkosLib,
   config,
@@ -17,14 +21,14 @@
 }:
 let
   bird = config.services.bird.package;
-  # An interface's name as bird.conf quotes it: the characters of a Linux interface name, 15 at
-  # most, without globs.
+  # A Linux interface name of at most 15 characters, without globs, as bird.conf quotes it.
   interfaceName = lib.types.strMatching "[A-Za-z0-9_.-]{1,15}";
-  # An octet of an IPv4 address in decimal, without leading zeros.
+  # A decimal octet of an IPv4 address, without leading zeros.
   octet = "25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9]";
   # --8<-- [start:credentials]
-  # bird reads no password from a file: bird-credentials.rs writes each of the unit's credentials
-  # as a constant of bird's config. A compiled program runs without a shell.
+  # bird cannot read a password from a file, so bird-credentials.rs writes each of the unit's
+  # credentials as a constant of bird's config. It is a compiled program because the unit has no
+  # shell.
   credentials = pkgs.writers.writeRustBin "bird-credentials" { } (
     builtins.readFile ./bird-credentials.rs
   );
@@ -38,9 +42,9 @@ in
     description = "A BGP neighbour that the node's bird runs a session with on each of the given interfaces.";
     multiple = true;
     spec = {
-      # The address lands in bird.conf. chalkctl and chalkd accept only an IPv4 or IPv6 address,
-      # which holds nothing that could end bird's statement, and the rule keeps it to IPv6, the
-      # family of the sessions bird.conf sets up.
+      # The address ends up in bird.conf. The type accepts only IPv4 and IPv6 addresses, so it
+      # cannot contain anything that ends bird's statement. The rule limits it to IPv6, because
+      # bird.conf only sets up IPv6 sessions.
       address = chalkosLib.mkOption {
         type = chalkosLib.types.address;
         example = "fdc8:a1b2:c3d4:1::1";
@@ -53,7 +57,7 @@ in
           }
         ];
       };
-      # A neighbour's AS number is part of who it is: a new one is a new Peer.
+      # The AS number identifies the neighbour, so it cannot change. A new number needs a new Peer.
       asn = chalkosLib.mkOption {
         type = lib.types.ints.between 1 4294967295;
         example = 65000;
@@ -66,8 +70,8 @@ in
           }
         ];
       };
-      # Each name lands in bird.conf in quotes. A name holds no glob, so a Peer lists each port by its
-      # exact name.
+      # The names end up in bird.conf in quotes. Globs are not allowed, so a Peer lists each port by
+      # its exact name.
       interfaces = chalkosLib.mkOption {
         type = lib.types.nonEmptyListOf interfaceName;
         example = [
@@ -101,8 +105,8 @@ in
   # --8<-- [end:kind]
 
   # --8<-- [start:speaker]
-  # bird takes its router ID from an IPv4 address of the node unless its config gives one, and an
-  # IPv6-only node has none, so the Speaker gives it.
+  # By default bird uses an IPv4 address of the node as its router ID. An IPv6-only node has none,
+  # so the Speaker sets the router ID.
   chalkos.kinds.Speaker = {
     group = "bgp.example.org";
     version = "v1alpha1";
@@ -135,15 +139,15 @@ in
   # --8<-- [end:speaker]
 
   # --8<-- [start:grant]
-  # chalkd loads the values the Peers' password fields name as bird's credentials.
+  # Gives bird the Secret values that the Peers' password fields refer to, as credentials.
   systemd.services.bird.chalkos.kinds = [ "Peer" ];
   # --8<-- [end:grant]
 
   # --8<-- [start:output]
-  # bird.conf, with a session per Peer and interface. bird -p parses a config without running it;
-  # the constants the password lines name exist on the node alone, so bird-conf-check.jq defines
-  # each first and includes bird.conf after them. execline pipes that config into bird without a
-  # shell; chalkd runs the check with no PATH of use.
+  # bird.conf has one session per Peer and interface. The check parses it with bird -p, without
+  # running it. The constants of the password lines exist only on the node, so bird-conf-check.jq
+  # defines them before it includes bird.conf. The check uses execline to pipe that config into
+  # bird, because chalkd runs it without a shell and without a usable PATH.
   chalkos.outputs.bird-conf = {
     inputs = [
       "Speaker"
@@ -160,9 +164,9 @@ in
   # --8<-- [end:output]
 
   # --8<-- [start:validator]
-  # bird binds each session to an interface and announces the addresses of the Speaker's
-  # interfaces, which the schemas cannot tell the node configures: the validator looks for the
-  # names in the node's Network documents, and refuses Peers without a Speaker.
+  # bird binds each session to an interface and announces the addresses of the Speaker's interfaces.
+  # A schema cannot check that the node configures these interfaces, so the validator looks for
+  # their names in the node's Network documents. It also refuses Peers without a Speaker.
   chalkos.validators.bgp-peers = {
     inputs = [
       "Peer"
@@ -174,15 +178,14 @@ in
   # --8<-- [end:validator]
   chalkos.tests =
     let
-      # A test of bgp-peers: the config of tests/<name>.yaml and the refusals it gets, none
-      # unless given.
+      # A test of bgp-peers with the config tests/<name>.yaml and the refusals it must get.
       validatorTest = name: refusals: {
         "bgp-${name}" = {
           config = ./tests + "/${name}.yaml";
           inherit refusals;
         };
       };
-      # The ends of the messages of an interface without a Network document, of a Peer and of the
+      # The ends of the messages for an interface without a Network document, for a Peer and for the
       # Speaker.
       configured = "an interface the node configures";
       unconfigured = "has no Network document; bird binds the session to ${configured}";
@@ -190,14 +193,14 @@ in
     in
     {
       # --8<-- [start:tests]
-      # The image accepts the example: bgp-peers refuses nothing, bird parses the bird.conf it
-      # renders, and that is the golden file's.
+      # The image accepts the example: bgp-peers refuses nothing, bird can parse the rendered
+      # bird.conf, and the file equals the golden file.
       bgp-fabric = {
         config = ./bgp-examples/fabric.yaml;
         outputs.bird-conf = ./tests/fabric/bird-conf;
       };
-      # A new password leaves bird.conf as it was, which names the credential alone, and bird
-      # reloads to load the credential anew.
+      # A new password does not change bird.conf, which contains only the credential's name. bird
+      # still reloads, to read the new credential.
       bgp-new-password = {
         before = ./bgp-examples/fabric.yaml;
         config = ./tests/fabric-new-password.yaml;
@@ -205,8 +208,8 @@ in
         effects = [ "bird" ];
       };
       # --8<-- [end:tests]
-      # A Peer keeps its AS number: the change rule of the field asn refuses a new one, with the
-      # refusal docs/extend/bgp-extension.md shows.
+      # The rule of the field asn refuses a new AS number, with the refusal shown in
+      # docs/extend/bgp-extension.md.
       bgp-new-asn = {
         before = ./bgp-examples/fabric.yaml;
         config = ./tests/new-asn.yaml;
@@ -263,18 +266,17 @@ in
   # --8<-- [start:service]
   services.bird = {
     enable = true;
-    # The node's constants, then the rendered config. Neither exists when the image is built, so
-    # bird-conf's check parses the config in place of the module's.
+    # The node's constants, then the rendered config. Neither file exists when the image is built,
+    # so the module cannot check its config then. bird-conf's check does that instead.
     config = ''
       include "/run/bird/credentials.conf";
       include "${config.chalkos.outputs.bird-conf.dir}/bird.conf";
     '';
     checkConfig = false;
   };
-  # chalkos's sandbox of a service replaces the one nixpkgs gives bird, widened to the
-  # capabilities nixpkgs grants bird and to the address families of its sessions and of the
-  # kernel's routes. bird and bird-credentials write to /run/bird, the unit's runtime directory,
-  # alone.
+  # Use chalkos's service sandbox instead of the one nixpkgs gives bird. It is widened by the
+  # capabilities nixpkgs grants bird, and by the address families of the sessions and the kernel's
+  # routes. bird and bird-credentials can only write to /run/bird, the unit's runtime directory.
   systemd.services.bird.serviceConfig =
     lib.mapAttrs (_: lib.mkForce) (
       chalkosLib.sandbox.hardened
@@ -294,7 +296,7 @@ in
     )
     // {
       ExecStartPre = lib.getExe credentials;
-      # A reload loads the credentials again and writes the constants anew, so a rotated password
+      # A reload reads the credentials again and rewrites the constants, so a rotated password
       # reaches bird without a restart.
       RefreshOnReload = "credentials";
       ExecReload = lib.mkForce [
@@ -305,10 +307,12 @@ in
   # --8<-- [end:service]
 
   # --8<-- [start:network]
-  # bird installs the default route its peers send. networkd removes the routes it did not
-  # configure itself each time it configures a link, so it leaves them alone here, as on router
-  # images. BFD's control packets arrive on UDP port 3784, from a source port of the neighbour's
-  # choosing, so no connection the firewall tracks covers them.
+  # By default networkd removes routes it did not configure itself whenever it configures a link.
+  # That would remove the default route bird installs, so it is switched off here, as on router
+  # images.
+  #
+  # The firewall has to accept BFD's control packets explicitly. They arrive on UDP port 3784 from a
+  # source port the neighbour chooses, so they belong to no connection the firewall tracks.
   systemd.network.config.networkConfig = {
     ManageForeignRoutes = false;
     ManageForeignNextHops = false;
@@ -317,14 +321,15 @@ in
   # --8<-- [end:network]
 
   # --8<-- [start:effect]
-  # bird reads its config again on birdc configure, which keeps the sessions a restart would drop.
+  # birdc configure makes bird read its config again and keeps the sessions. A restart would drop
+  # them.
   chalkos.effects.bird = chalkosLib.reloadOn { outputs = [ "bird-conf" ]; } [ "bird.service" ];
   # --8<-- [end:effect]
 
   # --8<-- [start:diagnostic]
-  # chalkctl node diag <node> bird-protocols shows bird's sessions. birdc -r asks bird read-only,
-  # on bird's socket, which bird makes writable for its group. bird names each session after its
-  # Peer and interface, such as router_fabric-a, in quotes, as a name with a hyphen needs them.
+  # chalkctl node diag <node> bird-protocols shows bird's sessions. birdc -r queries bird read-only
+  # over its socket, which is writable for bird's group. A session is named after its Peer and
+  # interface, such as router_fabric-a. The name is quoted because of the hyphen.
   chalkos.diagnostics.bird-protocols = {
     description = "The protocols bird runs and the state of their BGP sessions.";
     command = [

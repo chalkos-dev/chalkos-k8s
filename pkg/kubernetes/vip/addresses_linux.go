@@ -16,23 +16,23 @@ import (
 // announceSpacing is the time between the announcements of an added address.
 const announceSpacing = time.Second
 
-// addresses are the cluster's VIPs on this node: each on the interface the cluster names, or
-// else, in l2 mode, on the one holding the node's address of its family.
+// addresses are the cluster's VIPs on this node. Each is on the interface set in the cluster. In l2
+// mode without one, it is on the interface with the node's address of its family.
 type addresses struct {
 	addrs []Address
-	// add, announce and remove change the node's interfaces and tell its neighbours, and present
-	// looks at them; tests replace them.
+	// add, announce and remove change the node's interfaces and inform its neighbours. present
+	// checks the interfaces. Tests replace all of them.
 	add      func(Address) (bool, error)
 	announce func(Address) error
 	remove   func(Address) error
 	present  func(Address) (bool, error)
-	// announcements is how often an added address is announced, announceSpacing apart, so
-	// neighbours that missed the first announcement still learn of it. A routed VIP is announced
-	// none.
+	// announcements is how often an added address is announced, with announceSpacing in between, so
+	// that neighbours that missed the first announcement still learn of it. It is 0 for a routed
+	// VIP.
 	announcements int
 
 	mu sync.Mutex
-	// releases counts the releases, after which earlier announcements stop.
+	// releases counts the releases. A new release stops the announcements that started before it.
 	releases int
 }
 
@@ -40,8 +40,8 @@ func newAddresses(addrs []Address, announcements int) *addresses {
 	return &addresses{addrs: addrs, add: Add, announce: Announce, remove: Remove, present: Present, announcements: announcements}
 }
 
-// Acquire adds the addresses that are missing and announces those alone, if the holder announces
-// any: an address that was there already was announced when it was added.
+// Acquire adds the addresses that are missing. It announces only those it added, unless
+// announcements is 0. The others were already announced when they were added.
 func (a *addresses) Acquire() error {
 	var errs []error
 	var added []Address
@@ -86,8 +86,8 @@ func (a *addresses) announceLocked(addrs []Address) error {
 	return errors.Join(errs...)
 }
 
-// Release stops the announcements, removes the addresses and looks whether they are gone: an
-// error means the node may still have some of them.
+// Release stops the announcements, removes the addresses and checks that they are gone. After an
+// error the node may still have some of them.
 func (a *addresses) Release() error {
 	a.mu.Lock()
 	a.releases++
@@ -108,8 +108,8 @@ func (a *addresses) Release() error {
 	return errors.Join(errs...)
 }
 
-// NodeAddresses finds the interfaces of the cluster's VIPs on this node. A routed VIP goes on the
-// interface the cluster names; an l2 VIP is announced three times, a second apart.
+// NodeAddresses finds the interfaces of the cluster's VIPs on this node. A routed VIP uses the
+// interface set in the cluster. An l2 VIP is announced three times, one second apart.
 func NodeAddresses(c k8s.Cluster, s knode.State) (Holder, error) {
 	vips := c.VIPAddresses()
 	announcements := 3

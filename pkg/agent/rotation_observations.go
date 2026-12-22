@@ -48,7 +48,8 @@ func observeTokens(ctx context.Context, client coreclient.CoreV1Interface, switc
 	return t, nil
 }
 
-// Collect only names across pages. A nil cutoff includes all token Secrets.
+// tokenSecrets returns the names of the token Secrets created before the given time, or of all of
+// them when before is nil. It keeps only the names while it pages through the list.
 func tokenSecrets(ctx context.Context, client coreclient.SecretsGetter, before *time.Time) ([]string, error) {
 	names := []string{}
 	opts := metav1.ListOptions{FieldSelector: "type=" + string(corev1.SecretTypeServiceAccountToken), Limit: 250}
@@ -73,8 +74,8 @@ func tokenSecrets(ctx context.Context, client coreclient.SecretsGetter, before *
 	}
 }
 
-// podsStartedBefore lists the pods that have not ended and whose kubelet started them before t, in
-// namespace and name order.
+// podsStartedBefore lists the pods that started before t and have not ended, sorted by namespace
+// and name.
 func podsStartedBefore(ctx context.Context, client coreclient.PodsGetter, t time.Time) ([]corev1.Pod, error) {
 	var pods []corev1.Pod
 	opts := metav1.ListOptions{Limit: 250}
@@ -103,12 +104,12 @@ func podsStartedBefore(ctx context.Context, client coreclient.PodsGetter, t time
 	return pods, nil
 }
 
-// rootCAConfigMap is the ConfigMap the controller-manager publishes the Kubernetes CAs in, which
-// every namespace holds and a pod's kube-api-access volume projects.
+// rootCAConfigMap is the ConfigMap in every namespace in which the controller-manager publishes the
+// Kubernetes CAs. A pod's kube-api-access volume projects it.
 const rootCAConfigMap = "kube-root-ca.crt"
 
-// mountsRootCA reports whether a pod mounts kube-root-ca.crt, through a projected volume such as
-// kube-api-access or a volume of the ConfigMap.
+// mountsRootCA reports whether a pod mounts kube-root-ca.crt, either as a ConfigMap volume or
+// through a projected volume such as kube-api-access.
 func mountsRootCA(p corev1.Pod) bool {
 	for _, v := range p.Spec.Volumes {
 		if v.ConfigMap != nil && v.ConfigMap.Name == rootCAConfigMap {
@@ -123,9 +124,9 @@ func mountsRootCA(p corev1.Pod) bool {
 	return false
 }
 
-// tokenRenewal is how long after a token is issued the kubelet renews the pod's projected
-// service-account tokens at the latest: 80% of the longest expirationSeconds, at most 24 hours;
-// zero for a pod without one.
+// tokenRenewal returns the longest time the kubelet may take to renew the pod's projected
+// service-account tokens after they were issued. This is 80% of the longest expirationSeconds, but
+// at most 24 hours. It is zero for a pod without such a token.
 func tokenRenewal(p corev1.Pod) time.Duration {
 	var renewal time.Duration
 	for _, v := range p.Spec.Volumes {

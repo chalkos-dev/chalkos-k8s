@@ -1,5 +1,5 @@
-# A node of the home lab: its address on the dummy interface node0, announced over a session on
-# each of its two ports to the router, with a password.
+# A node of the home lab. It announces its address on the dummy interface node0 to the router, over
+# one session with a password on each of its two ports.
 apiVersion: bgp.example.org/v1alpha1
 kind: Speaker
 metadata: {name: bgp}

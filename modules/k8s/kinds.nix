@@ -1,10 +1,13 @@
-# The node's part in the Kubernetes cluster and the cluster's settings, in k8s.chalkos.dev: the
-# node's type, labels and taints, the cluster's endpoint, ranges and component flags, the Addon
-# manifests and, with flannel as the CNI, flannel's settings.
+# The kinds of k8s.chalkos.dev:
 #
-# The rules that keep a setting once the node holds Kubernetes materials read the core's fact
-# materials, null until a delivery brings them. A control plane holds the private key of the
-# cluster's CA, ca; a worker holds its certificate alone.
+# - Node: the node's type, labels and taints,
+# - Cluster: the cluster's endpoint, ranges and component flags,
+# - Addon: manifests to apply,
+# - Flannel: flannel's settings, only with flannel as the CNI.
+#
+# Some settings are fixed once the node holds Kubernetes materials. Their rules read the core's fact
+# materials, which is null until a delivery brings them. A control plane has the private key of the
+# cluster's CA, ca; a worker has only its certificate.
 {
   chalkosLib,
   config,
@@ -24,8 +27,8 @@ let
     imageReference
     embeddedObject
     ;
-  # An image of the cluster, which containerd pulls as written. A Kubernetes component's names its
-  # version in its tag, which the image's checker compares with the kubelet's.
+  # A container image, which containerd pulls exactly as written. A Kubernetes component's tag must
+  # contain its version, because the image's checker compares it with the kubelet's.
   image =
     {
       what,
@@ -41,7 +44,7 @@ let
         + lib.optionalString versioned " Its tag is its Kubernetes version, v<major>.<minor>.<patch> with an optional suffix such as -rc.1, which the image's checker compares with the kubelet's and the other components' by Kubernetes's version skew policy."
         + note;
     };
-  # An option per address family, as the cluster's ranges are given.
+  # An option with one value per address family.
   perFamily =
     {
       type,
@@ -88,26 +91,27 @@ let
       };
     };
   };
-  # The Kubernetes flavor's state on a node: the materials it holds once it bootstrapped or joined a
-  # cluster, from which the fields marked fixed = "node" keep their value.
+  # The Kubernetes materials a node holds after it bootstrapped or joined a cluster. While it holds
+  # them, the fields marked fixed = "node" cannot change.
   materialsState = {
     fact = "materials";
     description = "the node holds Kubernetes materials";
     remedy = "reinstall the node into a new cluster";
   };
-  # The end of the message of a rule that keeps per-family settings while the node holds materials,
-  # in the words of the rules generated from the kind's state.
+  # The end of the message when a per-family setting is fixed. It uses the same words as the rules
+  # generated from materialsState.
   fixedTail = "they are fixed once ${materialsState.description}, so keep them, or ${materialsState.remedy}";
-  # The type of node the materials it holds are for: a control plane holds the key of the
-  # cluster's CA, a worker its certificate alone. Read only where the node holds the CA's material.
+  # The node type the held materials are for: only a control plane has the key of the cluster's CA.
+  # Use it only where the node holds the CA's material.
   heldType = ''(facts.materials.materials.ca.key ? "controlplane" : "worker")'';
   # Whether the node holds the cluster's CA among its materials.
   holdsCA = "(facts.materials != null && has(facts.materials.materials.ca))";
-  # A rule that keeps a setting the node registers with once it holds Kubernetes materials. The
-  # message names `what` the config changes and suggests `instead`.
-  # The kubelet applies the node's labels and taints, the control-plane taint among them, only when
-  # it registers the node, and nothing changes the Node object after that. A node that holds
-  # Kubernetes materials has registered, or registers with the config it holds.
+  # A rule for a setting that cannot change once the node holds Kubernetes materials, because the
+  # kubelet applies it only when it registers the node. This includes the control-plane taint. Later
+  # changes would never reach the Node object. A node with materials has either registered or will
+  # do so with its current config.
+  #
+  # The message says that the config changes `what` and suggests `instead`.
   registered =
     {
       description,
@@ -121,15 +125,18 @@ let
     };
   # The documents of a Kubernetes kind in the delivered config, by name.
   delivered = kind: cel.documents "config" "${group.group}/${group.version}" kind;
-  # Binds was and gets to the running and the delivered Cluster spec around expr.
+  # Evaluates expr with was bound to the running Cluster spec and gets to the delivered one.
   bindSpecs =
     expr:
     "cel.bind(was, oldDocuments.map(o, oldDocuments[o].spec)[0], cel.bind(gets, documents.map(n, documents[n].spec)[0], ${expr}))";
-  # A rule that keeps the Cluster's per-family setting `field` once the node holds Kubernetes
-  # materials: the cluster's certificates, etcd and the ranges its control plane allocated were made
-  # for it. `value s f` is the setting in spec s and family f, compared with == and shown with
-  # string(). The node's one Cluster document is compared with the running config's whatever its
-  # name, over the families both have; the ipFamilies rule refuses a change of the families.
+  # A rule that fixes the Cluster's per-family setting `field` once the node holds Kubernetes
+  # materials. The cluster's certificates, etcd and the ranges its control plane allocated depend on
+  # it.
+  #
+  # `value s f` is the setting in spec s for family f. It is compared with == and shown with
+  # string(). The rule compares the node's one Cluster document with the running one even if its
+  # name changed, and only for families both have. The ipFamilies rule covers a change of the
+  # families.
   fixedRule =
     {
       description,
@@ -146,7 +153,7 @@ let
           + families.map(f, f + " " + string(${value "gets" "f"})).join(", ") + "; ${fixedTail}")
       '';
     };
-  # The cluster DNS's address: the one given, or the 10th of the family's service range.
+  # The address of the cluster DNS: dnsIPs if set, otherwise the 10th address of the service range.
   dnsIP =
     s: f: "(${s}.dnsIPs[${f}] != null ? ip(${s}.dnsIPs[${f}]) : cidr(${s}.serviceCIDRs[${f}]).ip(10))";
 in
@@ -155,9 +162,9 @@ in
     chalkos.kinds = {
       Node = group // {
         description = "The node's part in the Kubernetes cluster: its type, the provider ID, labels and taints it registers with, its address, the interface of the VIP and its kubelet's flags.";
-        # The materials' certificates are those of the node's type, and a control plane's etcd data
-        # stays its own, until the node is reinstalled; materials of another type delivered with the
-        # config change neither.
+        # Changing the type needs a reinstall. The materials' certificates are for the node's type,
+        # and a control plane keeps its etcd data. Delivering materials of the other type together
+        # with the new config would not change either.
         rules = [
           {
             description = "The node keeps the type its Kubernetes materials are for.";
@@ -230,8 +237,8 @@ in
             type = types.nullOr types.nonEmptyStr;
             default = null;
             description = "Interface the node adds the Cluster's VIP addresses to while it holds them; null means the one holding the node's address of their family, which a routed VIP does not allow. Only control planes hold the VIP, so a worker's stays null.";
-            # A routed VIP goes on an interface the node's routing daemon announces, which the
-            # interface holding the node's address need not be.
+            # A routed VIP must be on an interface that the node's routing daemon announces. The
+            # interface with the node's address may not be one.
             rules = [
               {
                 description = "A control plane of a cluster with a routed VIP names the interface it adds the VIP to.";
@@ -274,12 +281,12 @@ in
             fixed = "cluster";
           };
           domain = chalkosLib.mkOption {
-            # CoreDNS's Corefile, the service account issuer and the API server's certificate
-            # take the domain as written, so it is a lower-case name without the root's dot.
+            # Lower case and without the trailing dot, because CoreDNS's Corefile, the service
+            # account issuer and the API server's certificate use the domain as written.
             type = types.strMatching "([a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?[.])*[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?";
             default = "cluster.local";
             description = "DNS domain of the cluster, a lower-case DNS name without a trailing dot; it is fixed once the node holds Kubernetes materials.";
-            # The service account issuer and every service's name follow the domain.
+            # The service account issuer and every service's name contain the domain.
             fixed = [
               "node"
               "cluster"
@@ -369,7 +376,7 @@ in
               description = "Way the node holding the VIP makes its addresses reachable: `l2` adds them to an interface and announces them to the neighbours with gratuitous ARP and unsolicited neighbour advertisements; `routed` adds them to an interface as host addresses, /32 or /128, and announces nothing, so a routing daemon on the node announces them. In `routed`, every control plane names its `vip.interface`.";
             };
           };
-          # The API server refuses to start with a cap below an hour or above 2^32 seconds.
+          # The API server does not start with a limit below an hour or above 2^32 seconds.
           serviceAccount.maxTokenExpirationSeconds = chalkosLib.mkOption {
             type = types.ints.between 3600 4294967296;
             default = 3600;
@@ -427,8 +434,8 @@ in
       };
       Addon = group // {
         multiple = true;
-        # The objects may hold Secrets, so the documents reach only the units granted the kind, as
-        # their credentials; the build refuses an embedded object in a kind that is not withheld.
+        # The objects may contain Secrets. Only units that are granted the kind get the documents,
+        # as credentials. The build requires this for a kind with embedded objects.
         withheld = true;
         description = "Kubernetes objects that the control planes apply to the cluster.";
         spec.objects = mkOption {

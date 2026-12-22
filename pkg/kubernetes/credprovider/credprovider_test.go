@@ -17,9 +17,9 @@ var logins = []Login{
 	{Host: "quay.io", Username: "robot"},
 }
 
-// TestWrite writes the provider's config, matching the hosts of the Registry documents with a
-// user as the kubelet names them, the credentials readable by root alone, and flags naming
-// both; without a user, no flags and no credentials.
+// TestWrite checks the provider's config, the credentials and the flags. The config matches the
+// hosts of the Registry documents with a user, in the form the kubelet uses. Only root can read the
+// credentials. The flags refer to both. Without a user there are no flags and no credentials.
 func TestWrite(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "kubernetes", "credential-provider")
 	if err := Write(dir, "/nix/store/x-chalkos-k8s/bin", logins); err != nil {
@@ -76,7 +76,7 @@ func TestWrite(t *testing.T) {
 	}
 }
 
-// TestWriteTightensTheDirectory makes an existing directory readable by root alone.
+// TestWriteTightensTheDirectory checks that an existing directory becomes readable only by root.
 func TestWriteTightensTheDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o755); err != nil {
@@ -98,9 +98,9 @@ func provide(t *testing.T, dir, image string) (string, error) {
 	return strings.TrimSpace(out.String()), err
 }
 
-// TestProvide answers with the credentials of the image's registry, by any of its names, keyed
-// as the kubelet matches images, none for another registry or port, and refuses another API
-// version.
+// TestProvide checks that the answer has the credentials of the image's registry, whichever of its
+// names is used, under the key the kubelet matches images with. Another registry or port gets none,
+// and another API version is refused.
 func TestProvide(t *testing.T) {
 	dir := t.TempDir()
 	if err := Write(dir, "/bin", logins); err != nil {
@@ -127,8 +127,8 @@ func TestProvide(t *testing.T) {
 	}
 }
 
-// TestProvideWithoutCredentials answers with none before chalkos-k8s registry-credentials wrote
-// any.
+// TestProvideWithoutCredentials checks that the answer has no credentials before chalkos-k8s
+// registry-credentials wrote any.
 func TestProvideWithoutCredentials(t *testing.T) {
 	got, err := provide(t, filepath.Join(t.TempDir(), "missing"), "docker.io/library/busybox:1.37.0")
 	if want := `{"apiVersion":"credentialprovider.kubelet.k8s.io/v1","kind":"CredentialProviderResponse","cacheKeyType":"Registry"}`; err != nil || got != want {
@@ -136,7 +136,8 @@ func TestProvideWithoutCredentials(t *testing.T) {
 	}
 }
 
-// TestWriteRefusesIPv6WithoutPort refuses an IPv6 host the kubelet could not match.
+// TestWriteRefusesIPv6WithoutPort checks that an IPv6 host that the kubelet could not match is
+// refused.
 func TestWriteRefusesIPv6WithoutPort(t *testing.T) {
 	err := Write(t.TempDir(), "/bin", []Login{{Host: "[fd00::1]", Username: "lan", Password: "p"}})
 	if err == nil || !strings.Contains(err.Error(), "only with its port") {
@@ -150,7 +151,8 @@ func TestWriteRefusesIPv6WithoutPort(t *testing.T) {
 	}
 }
 
-// TestProvideRefusesCorruptCredentials fails rather than answer from a file it cannot read.
+// TestProvideRefusesCorruptCredentials checks that an unreadable credentials file is an error and
+// does not lead to an answer.
 func TestProvideRefusesCorruptCredentials(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "credentials.json"), []byte("{not json"), 0o600); err != nil {

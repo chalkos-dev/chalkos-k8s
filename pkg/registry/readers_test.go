@@ -18,9 +18,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// TestReaderCAsRead lets a node's and an admin's certificate of a reader CA pull an image and
-// refuses both an upload and a collection; without the reader CA both are refused the pull with a
-// message that names reader CAs.
+// TestReaderCAsRead proves that node and admin certificates of a reader CA can pull an image but
+// cannot upload or collect garbage. Without the reader CA the pull is refused too, with a message
+// that mentions reader CAs.
 func TestReaderCAsRead(t *testing.T) {
 	now := time.Now()
 	lab, err := pki.NewClusterCA("lab", now)
@@ -91,7 +91,8 @@ func TestReaderCAsRead(t *testing.T) {
 	}
 }
 
-// TestReaderCAsRefused starts no registry whose reader CAs are no PEM certificates.
+// TestReaderCAsRefused proves that the registry does not start if its reader CAs are not PEM
+// certificates.
 func TestReaderCAsRefused(t *testing.T) {
 	now := time.Now()
 	lab, err := pki.NewClusterCA("lab", now)

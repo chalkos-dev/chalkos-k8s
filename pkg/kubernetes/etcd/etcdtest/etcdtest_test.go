@@ -9,8 +9,8 @@ import (
 	"go.etcd.io/etcd/server/v3/embed"
 )
 
-// A port another listener took makes etcd fail with EADDRINUSE, which start tries again on new
-// ports for.
+// If another listener took the port, etcd fails with EADDRINUSE. start then tries again on new
+// ports.
 func TestStartEtcdOnATakenPort(t *testing.T) {
 	ca := NewCA(t)
 	taken, err := net.Listen("tcp", "127.0.0.1:0")

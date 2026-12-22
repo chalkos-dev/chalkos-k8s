@@ -29,9 +29,9 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
-// inMountNamespace reports whether the test runs in its own user and mount namespace, where it may
-// bind-mount directories as the container runtime does. Called outside one, it runs the test
-// again in a new one and returns false.
+// inMountNamespace reports whether the test runs in its own user and mount namespace. There it may
+// bind-mount directories as the container runtime does. Outside of one, it runs the test again in a
+// new namespace and returns false.
 func inMountNamespace(t *testing.T) bool {
 	t.Helper()
 	if os.Getenv("CHALKOS_TEST_MOUNTNS") == "1" {
@@ -52,9 +52,9 @@ func inMountNamespace(t *testing.T) bool {
 	return false
 }
 
-// TestReplaceDirUnderMounts replaces a directory a container mounted, as the static pods mount
-// the control plane's certificates: the running container keeps what it mounted, one started
-// afterwards sees the new files.
+// TestReplaceDirUnderMounts replaces a directory that a container has mounted, as static pods mount
+// the control plane's certificates. The running container keeps the files it mounted, and one
+// started afterwards sees the new files.
 func TestReplaceDirUnderMounts(t *testing.T) {
 	if !inMountNamespace(t) {
 		return
@@ -69,7 +69,7 @@ func TestReplaceDirUnderMounts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// The runtime binds the host path into the container.
+	// Bind the host path into the container, as the runtime does.
 	if err := unix.Mount(dir, running, "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestReplaceDirUnderMounts(t *testing.T) {
 	if _, err := os.Stat(dir + ".new"); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the sibling directory remained: %v", err)
 	}
-	// The next replacement drops the files from before the last one.
+	// The next replacement removes the files of the one before the last.
 	if err := replaceDir(dir, map[string][]byte{"a.crt": []byte("third")}); err != nil {
 		t.Fatal(err)
 	}
@@ -121,11 +121,11 @@ func bootstrappedControlPlane(t *testing.T) State {
 	return s
 }
 
-// mayRestart lets a renewal restart etcd's member.
+// mayRestart always lets a renewal restart etcd's member.
 func mayRestart(context.Context) error { return nil }
 
-// A renewal that may not restart etcd's member, as while etcd would lose its quorum, changes
-// nothing; it asks while it holds the lock on the certificates.
+// A renewal that may not restart etcd's member, for example because etcd would lose its quorum,
+// changes nothing. It asks while it holds the lock on the certificates.
 func TestRenewControlPlaneWaitsToRestartEtcd(t *testing.T) {
 	s := bootstrappedControlPlane(t)
 	before := readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer))
@@ -184,7 +184,7 @@ func TestRenewControlPlane(t *testing.T) {
 	if readFile(t, filepath.Join(s.Manifests(), "kube-apiserver.json")) == pod {
 		t.Error("the API server's static pod did not change")
 	}
-	// The pods name the same addresses as before.
+	// The pods have the same addresses as before.
 	ips, err := s.ReadNodeIPs()
 	if err != nil || len(ips) != 1 || ips[0].String() != "192.168.100.11" {
 		t.Errorf("node addresses %v, %v", ips, err)
@@ -203,7 +203,7 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// A renewal whose time ends while the preparation runs leaves the certificates.
+		// If a renewal's context ends while the preparation runs, the certificates stay unchanged.
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		defer cancel()
 		if err := s.RenewControlPlane(ctx, time.Now(), mayRestart); !errors.Is(err, context.DeadlineExceeded) {
@@ -212,10 +212,10 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 		if readFile(t, filepath.Join(s.PKI, kpki.FileAPIServer)) != before {
 			t.Error("a renewal that did not get the lock changed the certificates")
 		}
-		// One that started while the preparation runs renews once it is done.
+		// A renewal that starts while the preparation runs renews once that is done.
 		result := make(chan error, 1)
 		go func() { result <- s.RenewControlPlane(context.Background(), time.Now(), mayRestart) }()
-		// Wait until it waits for the lock.
+		// Let the renewal reach the lock.
 		synctest.Wait()
 		select {
 		case err := <-result:
@@ -238,7 +238,8 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 		if err := os.Remove(s.PreparedMarker()); err != nil {
 			t.Fatal(err)
 		}
-		// Status shows the error: a node whose preparation failed is not being prepared.
+		// The error is shown in the status, so it must not say that a node whose preparation failed
+		// is still being prepared.
 		if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); !errors.Is(err, ErrNotPrepared) {
 			t.Errorf("before the preparation finished: %v, want ErrNotPrepared", err)
 		}
@@ -253,7 +254,8 @@ func TestPrepareFailureRemovesOldCertificates(t *testing.T) {
 	if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); err != nil {
 		t.Fatal(err)
 	}
-	// A preparation that failed while it wrote the certificates left their sibling directory.
+	// This sibling directory is left over from a preparation that failed while it wrote the
+	// certificates.
 	write(t, filepath.Join(s.PKI+".new", kpki.FileAPIServer), "partial")
 	if err := s.Prepare(time.Now(), func(sel nodeip.Selector, _ time.Duration) ([]nodeip.Address, error) {
 		return nil, errors.New("no address")
@@ -277,9 +279,9 @@ func certificatesAnnotation(t *testing.T, s State, file string) string {
 	return hash
 }
 
-// A renewal interrupted between replacing the certificates and rendering the static pods leaves
-// the pods on the certificates before; the next renewal renders them for the current ones, and
-// issues none, as the pods still run on the previous set it would remove.
+// A renewal that is interrupted between replacing the certificates and rendering the static pods
+// leaves the pods on the previous certificates. The next renewal renders them for the current ones.
+// It issues none, because that would remove the previous set, on which the pods still run.
 func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 	s := bootstrappedControlPlane(t)
 	pod := certificatesAnnotation(t, s, "kube-apiserver.json")
@@ -314,7 +316,8 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 		t.Errorf("stale = %v, %v after rendering", stale, err)
 	}
 
-	// The control-plane loop renders them as it starts; unchanged, the manifests stay as they are.
+	// The control-plane loop renders the static pods when it starts. Unchanged manifests are not
+	// written.
 	if files, err = kpki.ControlPlane(in.secrets, in.cluster, in.node, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +344,7 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 	}
 }
 
-// A node that left etcd renders no static pods, whatever its certificates.
+// A node that left etcd renders no static pods, even if its certificates have changed.
 func TestStaticPodsNotStaleOnceLeft(t *testing.T) {
 	s := bootstrappedControlPlane(t)
 	if err := s.MarkLeft(time.Now()); err != nil {
@@ -353,8 +356,8 @@ func TestStaticPodsNotStaleOnceLeft(t *testing.T) {
 	}
 }
 
-// Waiting for the lock ends with the context, so a node leaving etcd is not held up for good by
-// a preparation that waits for its addresses.
+// Waiting for the lock ends with the context. A preparation that waits for its addresses therefore
+// cannot hold up a node leaving etcd for good.
 func TestLockPKIEndsWithItsContext(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := bootstrappedControlPlane(t)
@@ -372,7 +375,7 @@ func TestLockPKIEndsWithItsContext(t *testing.T) {
 			}
 			result <- err
 		}()
-		// Wait until it waits for the lock.
+		// Let the call reach the lock.
 		synctest.Wait()
 		cancel()
 		select {
@@ -384,7 +387,7 @@ func TestLockPKIEndsWithItsContext(t *testing.T) {
 			t.Fatal("waiting for the lock did not end with its context")
 		}
 		unlock()
-		// Once released, the lock is taken.
+		// Once released, the lock can be taken again.
 		again, err := s.LockPKI(context.Background())
 		if err != nil {
 			t.Fatal(err)

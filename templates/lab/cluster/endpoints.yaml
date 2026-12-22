@@ -1,4 +1,4 @@
-# cp1 on the lab network: the API server of the only control plane.
+# The API server's endpoint: the address of cp1, the only control plane, on the lab network.
 apiVersion: chalkos.dev/v1alpha1
 kind: Endpoint
 metadata: {name: api}

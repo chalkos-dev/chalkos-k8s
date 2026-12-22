@@ -24,15 +24,17 @@ import (
 )
 
 func init() {
-	// No line for every request a test makes that the registry refuses.
+	// Do not log the requests that the registry is meant to refuse.
 	registry.QuietLogs()
 }
 
-// testRegistry is a registry and a client of each kind: "anyone" presents no certificate,
-// "admin" and "reader" client certificates of those roles, "node" the registry's own node
-// certificate, and "node admin" a certificate of the node issuer whose Organization says admin.
-// "e2e" is a node with Basic credentials, as containerd sends a host's Registry's, and "basic"
-// is Basic credentials without a certificate.
+// testRegistry is a registry with one client of each kind:
+//   - "anyone" has no certificate.
+//   - "admin" and "reader" have client certificates of those roles.
+//   - "node" has the registry's own node certificate.
+//   - "node admin" has a certificate of the node issuer whose Organization claims the admin role.
+//   - "e2e" is a node that also sends Basic credentials, as containerd does for a host's Registry.
+//   - "basic" sends Basic credentials but has no certificate.
 type testRegistry struct {
 	*registrytest.Registry
 	clusterCA pki.CertKey
@@ -41,7 +43,7 @@ type testRegistry struct {
 
 func startRegistry(t *testing.T) *testRegistry { return startWrapped(t, nil) }
 
-// startWrapped is startRegistry with the handler wrapped by wrap.
+// startWrapped is startRegistry with a wrapper around the handler.
 func startWrapped(t *testing.T, wrap func(http.Handler) http.Handler) *testRegistry {
 	t.Helper()
 	now := time.Now()
@@ -72,7 +74,7 @@ func startWrapped(t *testing.T, wrap func(http.Handler) http.Handler) *testRegis
 	return r
 }
 
-// ref is the reference of path in the registry.
+// ref returns the reference of path in the registry.
 func (r *testRegistry) ref(t *testing.T, path string) name.Reference {
 	t.Helper()
 	ref, err := name.ParseReference(r.Host + "/" + path)
@@ -82,14 +84,14 @@ func (r *testRegistry) ref(t *testing.T, path string) name.Reference {
 	return ref
 }
 
-// status sends one request as who and returns the answer's status.
+// status sends a request as the client who and returns the status of the answer.
 func (r *testRegistry) status(t *testing.T, method, path, who string) int {
 	t.Helper()
 	return r.do(t, method, path, who, nil)
 }
 
-// do sends one request as who, decodes a JSON answer into out unless it is nil, and returns the
-// answer's status.
+// do sends a request as the client who and returns the status of the answer. It decodes a JSON
+// answer into out unless out is nil.
 func (r *testRegistry) do(t *testing.T, method, path, who string, out any) int {
 	t.Helper()
 	req, err := http.NewRequest(method, "https://"+r.Host+path, nil)
@@ -119,11 +121,10 @@ func (r *testRegistry) do(t *testing.T, method, path, who string, out any) int {
 	return resp.StatusCode
 }
 
-// TestRegistry serves the reads of a node's certificate, also with Basic credentials, which
-// containerd sends for a host's Registry, and of every client role, and the admin's writes and
-// deletes; a reader, a node's certificate, one of the node issuer that claims the admin role, and a
-// client without one cannot write. A client without a certificate reads nothing, Basic
-// credentials or not.
+// TestRegistry proves who can use the registry. Node certificates and every client role can read,
+// also with the Basic credentials containerd sends for a host's Registry. Only the admin can write
+// and delete, not a reader, a node, or a certificate of the node issuer that claims the admin role.
+// Without a certificate nothing is allowed, even with Basic credentials.
 func TestRegistry(t *testing.T) {
 	r := startRegistry(t)
 	img, err := random.Image(1024, 2)
@@ -133,7 +134,7 @@ func TestRegistry(t *testing.T) {
 	ref := r.ref(t, "docker.io/library/busybox:1.37.0")
 	for _, who := range []string{"anyone", "reader", "node", "node admin"} {
 		err := remote.Write(ref, img, remote.WithTransport(r.clients[who]))
-		// Without a certificate, the push's first read is refused already.
+		// Without a certificate, already the first read of the push is refused.
 		if err == nil || !strings.Contains(err.Error(), "admin role") && !(who == "anyone" && strings.Contains(err.Error(), "401")) {
 			t.Errorf("%s pushed, or was refused for another reason: %v", who, err)
 		}
@@ -159,7 +160,7 @@ func TestRegistry(t *testing.T) {
 			t.Errorf("a pull with %T: %s, want %s", auth, d, want)
 		}
 	}
-	// A request with credentials up front, as containerd sends them once it has them.
+	// Send the credentials with the first request, as containerd does once it has them.
 	if got := r.status(t, http.MethodGet, "/v2/docker.io/library/busybox/manifests/1.37.0", "e2e"); got != http.StatusOK {
 		t.Errorf("a read with Basic credentials: %d, want 200", got)
 	}
@@ -202,10 +203,9 @@ func TestRegistry(t *testing.T) {
 	}
 }
 
-// TestRegistryRefusesRevoked checks that the registry refuses, by name, the certificates the
-// node's trust refuses, as chalkd does: an admin client issued before its cutoff pushes and pulls
-// nothing, nor does a node of a retired name, while the others go on; a list no cluster CA signed
-// starts no registry.
+// TestRegistryRefusesRevoked proves that the registry refuses the same certificates as chalkd, by
+// name. An admin client issued before its cutoff and a node with a retired name can neither push
+// nor pull, while others can. The registry does not start with a list that no cluster CA signed.
 func TestRegistryRefusesRevoked(t *testing.T) {
 	now := time.Now()
 	clusterCA, err := pki.NewClusterCA("lab", now)
@@ -216,8 +216,8 @@ func TestRegistryRefusesRevoked(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Issued under a cluster CA made just now, the certificate's issue time is the CA's, before the
-	// cutoff.
+	// The cluster CA was made just now, so the certificate's issue time is the CA's. That is before
+	// the cutoff.
 	cutoff := time.Now()
 	sign := func(ca pki.CertKey, version uint64, v any) *trustlists.SignedList {
 		data, err := json.Marshal(v)
@@ -286,9 +286,9 @@ func TestRegistryRefusesRevoked(t *testing.T) {
 	}
 }
 
-// TestCollect frees the blobs of a deleted image, keeps an untagged manifest that was never
-// deleted, refuses writes while it runs and a second collection, and a push after it uploads
-// the freed blobs again.
+// TestCollect proves that a collection frees the blobs of a deleted image and keeps an untagged
+// manifest that was never deleted. While it runs, writes and a second collection are refused. A
+// push afterwards uploads the freed blobs again.
 func TestCollect(t *testing.T) {
 	r := startRegistry(t)
 	admin, node := remote.WithTransport(r.clients["admin"]), remote.WithTransport(r.clients["node"])
@@ -323,7 +323,7 @@ func TestCollect(t *testing.T) {
 	if freed, err := r.Collect(context.Background()); err != nil || freed != 0 {
 		t.Errorf("a collection with nothing to collect: %d, %v", freed, err)
 	}
-	// While a collection holds the lock, writes are refused and reads go on.
+	// While a collection has the lock, writes are refused but reads work.
 	release := r.HoldCollection()
 	if got := r.status(t, http.MethodPost, "/v2/docker.io/library/gone/blobs/uploads/", "admin"); got != http.StatusServiceUnavailable {
 		t.Errorf("a write during a collection: %d, want 503", got)
@@ -355,7 +355,8 @@ func TestCollect(t *testing.T) {
 	}
 }
 
-// TestRegistryOnIPv6 serves on ::1 with a node certificate for it.
+// TestRegistryOnIPv6 proves that the registry works on ::1 with a node certificate for that
+// address.
 func TestRegistryOnIPv6(t *testing.T) {
 	clusterCA, err := pki.NewClusterCA("lab", time.Now())
 	if err != nil {
@@ -378,8 +379,8 @@ func TestRegistryOnIPv6(t *testing.T) {
 	}
 }
 
-// TestCollectOverHTTP runs a collection for the admin alone, one at a time, and reports the
-// bytes freed.
+// TestCollectOverHTTP proves that only the admin can start a collection, that only one runs at a
+// time, and that the answer has the bytes freed.
 func TestCollectOverHTTP(t *testing.T) {
 	r := startRegistry(t)
 	for who, want := range map[string]int{"anyone": http.StatusUnauthorized, "reader": http.StatusForbidden, "node admin": http.StatusForbidden} {
@@ -402,7 +403,7 @@ func TestCollectOverHTTP(t *testing.T) {
 	if err := remote.Write(r.ref(t, "ghcr.io/x/y:1"), img, remote.WithTransport(r.clients["admin"])); err != nil {
 		t.Fatal(err)
 	}
-	// Collections keep untagged manifests, so the digest goes, not the tag alone.
+	// Collections keep untagged manifests, so delete the digest and not only the tag.
 	digest, err := img.Digest()
 	if err != nil {
 		t.Fatal(err)
@@ -416,8 +417,8 @@ func TestCollectOverHTTP(t *testing.T) {
 	}
 }
 
-// TestLocal serves reads without a certificate, as the node's socket does, deletes a manifest by
-// its digest and collects garbage, and refuses uploads.
+// TestLocal proves that the socket's handler, without a certificate, serves reads, deletes a
+// manifest by its digest and collects garbage, but refuses uploads.
 func TestLocal(t *testing.T) {
 	r := startRegistry(t)
 	img, err := random.Image(1024, 1)

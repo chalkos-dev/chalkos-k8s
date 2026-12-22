@@ -1,4 +1,4 @@
-# unnumbered.yaml with a second unnumbered peer on fabric1, which the first lists too.
+# unnumbered.yaml with a second unnumbered peer on fabric1, which the first peer also lists.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: BGPSpeaker
 metadata: {name: bgp}

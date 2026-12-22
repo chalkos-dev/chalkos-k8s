@@ -42,8 +42,8 @@ func pod(namespace, name, node string, owner string, mutate ...func(*corev1.Pod)
 	return p
 }
 
-// drainLab is a bootstrapped control plane whose API server is a fake holding w1's pods. An
-// eviction of a pod named guarded breaks its PodDisruptionBudget the first refusals times.
+// drainLab is a bootstrapped control plane with a fake API server that has w1's pods. The first
+// refusals evictions of a pod named guarded violate its PodDisruptionBudget.
 type drainLab struct {
 	s        *testNode
 	cs       *fake.Clientset
@@ -86,8 +86,8 @@ func newDrainLab(t *testing.T, refusals int, nodes ...*corev1.Node) *drainLab {
 	return l
 }
 
-// onEviction answers the evictions asked of the API server with evict before the reactors added
-// earlier; one evict does not handle passes on to them.
+// onEviction answers evictions with evict, ahead of the reactors added earlier. An eviction that
+// evict does not handle passes on to them.
 func (l *drainLab) onEviction(evict func(ev *policyv1.Eviction) (handled bool, err error)) {
 	l.cs.PrependReactor("create", "pods", func(action k8stesting.Action) (bool, runtime.Object, error) {
 		if action.GetSubresource() != "eviction" {
@@ -98,13 +98,13 @@ func (l *drainLab) onEviction(evict func(ev *policyv1.Eviction) (handled bool, e
 	})
 }
 
-// drain drains w1 as the drain hook does, through the plugin's Go, waiting timeout seconds for its
-// pods, or the default for 0.
+// drain drains w1 the way the drain hook does. It waits timeout seconds for the pods; 0 means the
+// default.
 func (l *drainLab) drain(timeout uint32) (*korch.Drained, error) {
 	return drainOf(context.Background(), l.s, drainArgs{Node: "w1", Timeout: time.Duration(timeout) * time.Second})
 }
 
-// drainOf drains as the drain hook does, and gives the hook's facts.
+// drainOf drains the way the drain hook does and returns the hook's facts.
 func drainOf(ctx context.Context, p *testNode, a drainArgs) (*korch.Drained, error) {
 	d, err := p.k.drain(ctx, a)
 	if err != nil {
@@ -148,9 +148,9 @@ func w1(unschedulable bool) *corev1.Node {
 	return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "w1"}, Spec: corev1.NodeSpec{Unschedulable: unschedulable}}
 }
 
-// TestDrain cordons and marks w1, evicts the pods of controllers but DaemonSets, retrying an
-// eviction its PodDisruptionBudget refuses, and leaves the rest; draining again changes nothing.
-// Uncordoning makes it schedulable again, once.
+// TestDrain checks that a drain cordons and marks w1 and evicts the pods that have a controller
+// other than a DaemonSet. An eviction refused by a PodDisruptionBudget is retried. A second drain
+// changes nothing. Uncordoning makes the node schedulable again, once.
 func TestDrain(t *testing.T) {
 	l := newDrainLab(t, 2, w1(false))
 	got, err := l.drain(0)
@@ -184,7 +184,8 @@ func TestDrain(t *testing.T) {
 	}
 }
 
-// TestDrainKeepsAnOperatorsCordon leaves a node cordoned before unmarked, and cordoned.
+// TestDrainKeepsAnOperatorsCordon checks that a node an operator cordoned gets no mark and stays
+// cordoned.
 func TestDrainKeepsAnOperatorsCordon(t *testing.T) {
 	l := newDrainLab(t, 0, w1(true))
 	got, err := l.drain(0)
@@ -196,9 +197,9 @@ func TestDrainKeepsAnOperatorsCordon(t *testing.T) {
 	}
 }
 
-// TestDrainWaitsForTheBudget gives up when a PodDisruptionBudget never allows the eviction,
-// naming the pod and why, and leaves the node cordoned. Another control plane would not do
-// better, so this is no timeout.
+// TestDrainWaitsForTheBudget checks that a drain gives up when a PodDisruptionBudget never allows
+// the eviction. The error has the pod and the reason, and the node stays cordoned. Another control
+// plane would do no better, so the error is not reported as a timeout.
 func TestDrainWaitsForTheBudget(t *testing.T) {
 	l := newDrainLab(t, 1000, w1(false))
 	_, err := l.drain(1)
@@ -232,8 +233,9 @@ func TestDrainRefusals(t *testing.T) {
 	}
 }
 
-// TestDrainRefused stops at once at evictions the API server refuses for good, naming each pod
-// and why, and leaves the node cordoned; another control plane would be refused the same.
+// TestDrainRefused checks that a drain stops at once when the API server finally refuses evictions.
+// The error has each pod and the reason, and the node stays cordoned. Another control plane would
+// be refused too.
 func TestDrainRefused(t *testing.T) {
 	l := newDrainLab(t, 0, w1(false))
 	l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
@@ -259,7 +261,8 @@ func TestDrainRefused(t *testing.T) {
 	}
 }
 
-// TestDrainRetriesServerErrors asks again after an error of the API server, which may pass.
+// TestDrainRetriesServerErrors checks that an eviction is retried after an API server error, which
+// may be temporary.
 func TestDrainRetriesServerErrors(t *testing.T) {
 	l := newDrainLab(t, 0, w1(false))
 	failures := 1
@@ -276,8 +279,9 @@ func TestDrainRetriesServerErrors(t *testing.T) {
 	}
 }
 
-// TestDrainServerErrorsTimeOut gives up on an eviction the API server keeps failing, as for a pod
-// of several PodDisruptionBudgets, once the drain's time is up, naming the pod and why.
+// TestDrainServerErrorsTimeOut checks that a drain gives up at its timeout when the API server
+// keeps failing an eviction, as it does for a pod with several PodDisruptionBudgets. The error has
+// the pod and the reason.
 func TestDrainServerErrorsTimeOut(t *testing.T) {
 	l := newDrainLab(t, 0, w1(false))
 	l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
@@ -301,14 +305,14 @@ func TestDrainTimesOut(t *testing.T) {
 	}
 }
 
-// TestDrainCordonsAMarkedNode cordons a node that carries the upgrade's mark but was made
-// schedulable by hand, before it evicts anything.
+// TestDrainCordonsAMarkedNode checks that a marked node that was made schedulable by hand is
+// cordoned again before anything is evicted.
 func TestDrainCordonsAMarkedNode(t *testing.T) {
 	marked := w1(false)
 	marked.Annotations = map[string]string{upgradeCordon: "true"}
 	l := newDrainLab(t, 0, marked)
 	l.onEviction(func(*policyv1.Eviction) (bool, error) {
-		// The clientset is locked while its reactors run; its tracker is not.
+		// Go through the tracker: the clientset is locked while its reactors run.
 		n, err := l.cs.Tracker().Get(corev1.SchemeGroupVersion.WithResource("nodes"), "", "w1")
 		if err != nil || !n.(*corev1.Node).Spec.Unschedulable {
 			t.Errorf("a pod was evicted from a schedulable node: %v", err)
@@ -324,8 +328,8 @@ func TestDrainCordonsAMarkedNode(t *testing.T) {
 	}
 }
 
-// TestDrainEmptyDir evicts pods with emptyDir volumes only when their data may be lost, and
-// names them otherwise before evicting anything.
+// TestDrainEmptyDir checks that pods with emptyDir volumes are evicted only when their data may be
+// lost. Otherwise the drain lists them and evicts nothing.
 func TestDrainEmptyDir(t *testing.T) {
 	cache := pod("default", "cache", "w1", "ReplicaSet", func(p *corev1.Pod) {
 		p.Spec.Volumes = []corev1.Volume{{Name: "scratch", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}}
@@ -347,9 +351,9 @@ func TestDrainEmptyDir(t *testing.T) {
 	}
 }
 
-// TestDrainWaitsForStoppingPods finishes a drain only once the node's pods have stopped: run
-// again after it timed out, it waits for the pods it evicted before, without evicting them again,
-// as for any pod that terminates already.
+// TestDrainWaitsForStoppingPods checks that a drain finishes only once the node's pods have
+// stopped. A second drain after a timeout waits for the pods the first one evicted without evicting
+// them again, as for any pod that is already terminating.
 func TestDrainWaitsForStoppingPods(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		podsResource := corev1.SchemeGroupVersion.WithResource("pods")
@@ -361,7 +365,7 @@ func TestDrainWaitsForStoppingPods(t *testing.T) {
 		if err := l.cs.Tracker().Add(leaving); err != nil {
 			t.Fatal(err)
 		}
-		// Accepted, and the pod starts to stop, slowly.
+		// The eviction is accepted, but the pod takes a while to stop.
 		l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
 			l.mu.Lock()
 			l.evicted = append(l.evicted, ev.Namespace+"/"+ev.Name)

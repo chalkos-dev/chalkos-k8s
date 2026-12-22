@@ -17,7 +17,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
-// runtimeDocs writes the documents of yaml below a new run directory, as chalkd writes them.
+// runtimeDocs writes the YAML documents below a new run directory, in the same form as chalkd.
 func runtimeDocs(t *testing.T, yaml string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -31,7 +31,7 @@ func runtimeDocs(t *testing.T, yaml string) string {
 	return dir
 }
 
-// tree is each file below dir by its path relative to dir, with its contents.
+// tree returns the contents of each file below dir, by its path relative to dir.
 func tree(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	files := map[string]string{}
@@ -61,8 +61,8 @@ metadata: {name: hub}
 spec: {registry: docker.io, endpoints: ["http://10.0.0.5:5000"]}
 `
 
-// registry-mirrors writes each registry's hosts.toml in a directory of its own, replacing the
-// files of an earlier run, and leaves nothing next to the directory.
+// registry-mirrors writes each registry's hosts.toml to its own directory and replaces the files of
+// an earlier run. No temporary files stay next to the directory.
 func TestRegistryMirrors(t *testing.T) {
 	runDir := runtimeDocs(t, mirrors)
 	parent := filepath.Join(t.TempDir(), "containerd")
@@ -86,7 +86,7 @@ func TestRegistryMirrors(t *testing.T) {
 	}
 }
 
-// A document chalkd cannot read leaves the files as they were, and nothing next to them.
+// If a document cannot be read, the files do not change and no temporary files stay next to them.
 func TestRegistryMirrorsKeepsTheFilesOnAFailure(t *testing.T) {
 	runDir := runtimeDocs(t, mirrors)
 	root, err := filepath.EvalSymlinks(filepath.Join(runDir, "config"))
@@ -108,7 +108,7 @@ func TestRegistryMirrorsKeepsTheFilesOnAFailure(t *testing.T) {
 	}
 }
 
-// Without documents, and without an earlier run, registry-mirrors makes the directory empty.
+// Without documents and without an earlier run, registry-mirrors creates an empty directory.
 func TestRegistryMirrorsWithoutDocuments(t *testing.T) {
 	certs := filepath.Join(t.TempDir(), "containerd", "certs.d")
 	if err := RegistryMirrors(t.TempDir(), certs, t.TempDir()); err != nil {
@@ -119,9 +119,9 @@ func TestRegistryMirrorsWithoutDocuments(t *testing.T) {
 	}
 }
 
-// The cluster registry's endpoints come before the Mirror's, the one the node serves first, each
-// below the mirrored host's path, verified by the cluster CAs of the node's trust and presented the
-// node's credential, and a mirrored host that no Mirror names gets a hosts.toml.
+// The cluster registry's endpoints come before the Mirror's, starting with the one the node serves.
+// Each is below the mirrored host's path, is verified with the cluster CAs of the node's trust and
+// gets the node's credential. A mirrored host without a Mirror also gets a hosts.toml.
 func TestRegistryHostsClusterRegistry(t *testing.T) {
 	runDir := runtimeDocs(t, `apiVersion: networkd.chalkos.dev/v1alpha1
 kind: Network
@@ -157,8 +157,8 @@ spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 	}
 }
 
-// With the node's credential granted, registry-mirrors writes its certificate chain and key,
-// readable by root alone, for containerd to present to the cluster registry.
+// If the node's credential is granted, registry-mirrors writes its certificate chain and key for
+// containerd to present to the cluster registry. Only root can read the file.
 func TestRegistryMirrorsClientCredential(t *testing.T) {
 	credentials := t.TempDir()
 	write(t, filepath.Join(credentials, nodetrust.CertificateCredential), "CERT\n")
@@ -181,8 +181,8 @@ func nodeDocs(t *testing.T, typ string) string {
 	return runtimeDocs(t, "apiVersion: k8s.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: "+typ+"}\n")
 }
 
-// A control plane gets etcd's directory, readable by root alone, and the table that marks its
-// ports, replaced in one transaction.
+// A control plane gets etcd's directory, which only root can read, and the table that marks packets
+// to its ports. The table is replaced in one transaction.
 func TestControlPlane(t *testing.T) {
 	etcd := filepath.Join(t.TempDir(), "lib", "etcd")
 	r := &tooltest.Runner{}
@@ -214,7 +214,7 @@ table inet k8s-controlplane {
 	}
 }
 
-// An etcd directory that exists becomes readable by root alone.
+// The permissions of an existing etcd directory are changed so that only root can read it.
 func TestControlPlaneKeepsEtcd(t *testing.T) {
 	etcd := filepath.Join(t.TempDir(), "etcd")
 	write(t, filepath.Join(etcd, "member", "snap"), "data")
@@ -232,7 +232,7 @@ func TestControlPlaneKeepsEtcd(t *testing.T) {
 	}
 }
 
-// A worker deletes the table when it has one, and makes no etcd directory.
+// A worker deletes the table if it exists, and creates no etcd directory.
 func TestControlPlaneWorker(t *testing.T) {
 	for name, tc := range map[string]struct {
 		rules []tooltest.Rule
@@ -263,7 +263,7 @@ func TestControlPlaneWorker(t *testing.T) {
 	}
 }
 
-// Without the firewall's mark, no table is touched; a node without a Node document is no control
+// Without the firewall's mark no table is changed. A node without a Node document is not a control
 // plane.
 func TestControlPlaneWithoutFirewall(t *testing.T) {
 	etcd := filepath.Join(t.TempDir(), "etcd")
@@ -279,7 +279,7 @@ func TestControlPlaneWithoutFirewall(t *testing.T) {
 	}
 }
 
-// A refused ruleset and a failed deletion fail the unit.
+// The unit fails if nft refuses the ruleset or cannot delete the table.
 func TestControlPlaneFails(t *testing.T) {
 	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "nft -f", Err: errors.New("refused")}}}
 	if err := ControlPlane(context.Background(), r, nodeDocs(t, "controlplane"), filepath.Join(t.TempDir(), "etcd"), "0x02000000"); err == nil {
@@ -291,7 +291,7 @@ func TestControlPlaneFails(t *testing.T) {
 	}
 }
 
-// The firewall's mark is a single bit.
+// The firewall's mark must be a single bit.
 func TestParseMark(t *testing.T) {
 	if got, err := ParseMark("0x2000000"); err != nil || got != "0x02000000" {
 		t.Errorf("parseMark = %q, %v", got, err)
@@ -303,9 +303,9 @@ func TestParseMark(t *testing.T) {
 	}
 }
 
-// TestRegistryCredentials writes the kubelet's credential provider files from the node's Registry
-// documents, with the password from the unit's credentials, and no password into the files
-// the kubelet's config and flags are.
+// TestRegistryCredentials checks that the kubelet's credential provider files are written from the
+// node's Registry documents, with the password from the unit's credentials. The files for the
+// kubelet's config and flags must not contain a password.
 func TestRegistryCredentials(t *testing.T) {
 	runDir, creds, out := t.TempDir(), t.TempDir(), filepath.Join(t.TempDir(), "credential-provider")
 	docs, err := config.Parse(strings.NewReader(`apiVersion: oci.chalkos.dev/v1alpha1
@@ -334,8 +334,8 @@ spec: {host: docker.io, username: hub-bot, password: {secretRef: {name: hub, key
 	}
 }
 
-// TestContainerdConfig writes the pod sandbox's image of the node's Cluster document as
-// containerd's pinned sandbox image, and no setting without a Cluster document.
+// TestContainerdConfig checks that the pod sandbox's image from the node's Cluster document becomes
+// containerd's pinned sandbox image. Without a Cluster document nothing is set.
 func TestContainerdConfig(t *testing.T) {
 	const pause = "registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4"
 	for name, tc := range map[string]struct{ yaml, want string }{
@@ -364,7 +364,7 @@ func TestContainerdConfig(t *testing.T) {
 	}
 }
 
-// write writes content to path, making its directory.
+// write writes content to path and creates its directory.
 func write(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
