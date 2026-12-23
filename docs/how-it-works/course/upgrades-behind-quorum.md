@@ -1,19 +1,20 @@
 ---
 title: "Upgrades behind quorum"
-description: "Chapter 6 of Part 2 of the course: how the flavor's descriptor orders an upgrade so that etcd keeps its quorum, the API server keeps to the version skew and each node is drained"
+description: "Chapter 6 of the course: how the flavor's descriptor orders an upgrade so that etcd keeps its quorum, the API server keeps to the version skew and each node is drained"
 ---
 
 # Upgrades behind quorum
 
-Chapter 6 of [Part 2 of the course](../index.md#the-course). It takes about 45 minutes: 15 for
+Chapter 6 of [the course](../index.md#the-course). It takes about 45 minutes: 15 for
 this page and 30 for its readings. The homework is optional.
 
 ## The problem
 
-[Chapter 7 of Part 1](https://chalkos.dev/how-it-works/course/upgrades-rollback-and-runs/) ends
-with a run that takes a cluster's nodes to a new image, wave by wave. The trial boot makes each
-node's step safe. The base knows nothing of what the nodes are to each other, and in a Kubernetes
-cluster three things break when the wrong node goes down at the wrong time:
+[Upgrades, rollback and runs](https://chalkos.dev/how-it-works/course/upgrades-rollback-and-runs/),
+a chapter of the chalkos course, ends with a run that takes a cluster's nodes to a new image, wave
+by wave. The trial boot makes each node's step safe. The base knows nothing of what the nodes are to
+each other, and in a Kubernetes cluster three things break when the wrong node goes down at the
+wrong time:
 
 - etcd answers only while a majority of its voters does, and the API server needs etcd.
 - A kubelet must not be newer than its API server, and the API servers of a cluster must stay
@@ -23,7 +24,7 @@ cluster three things break when the wrong node goes down at the wrong time:
 chalkctl cannot check any of this itself. The engine holds no rule of any flavor, and an
 operator's client file carries no Kubernetes credentials. So the flavor says what must hold, in the
 descriptor that
-[chapter 8 of Part 1](https://chalkos.dev/how-it-works/course/extension-points-and-flavors/)
+[Extension points and flavors](https://chalkos.dev/how-it-works/course/extension-points-and-flavors/)
 introduced, and the nodes answer.
 
 ## The picture

@@ -1,20 +1,20 @@
 ---
 title: "The agent, the hooks and operations"
-description: "Chapter 7 of Part 2 of the course: the Go programs of chalkos-k8s, the agent's loops and socket, and how a hook and an operation reach them"
+description: "Chapter 7 of the course: the Go programs of chalkos-k8s, the agent's loops and socket, and how a hook and an operation reach them"
 ---
 
 # The agent, the hooks and operations
 
-Chapter 7 of [Part 2 of the course](../index.md#the-course), and the last of Part 2. It takes about
-45 minutes: 20 for this page and 25 for its readings. The homework is optional.
+Chapter 7 of [the course](../index.md#the-course), and the last one. It takes about 45 minutes:
+20 for this page and 25 for its readings. The homework is optional.
 
 ## The problem
 
 The chapters before this one named a hook whenever something had to happen in the cluster.
-`bootstrap` started it, `etcd-quorum` held a reboot back, and `drain` emptied a node.
-[Chapter 8 of Part 1](https://chalkos.dev/how-it-works/course/extension-points-and-flavors/) showed
-the frame around them: chalkd starts a hook as a program for one call, and chalkctl reads the
-operations of a flavor from its image.
+`bootstrap` started it, `etcd-quorum` held a reboot back, and `drain` emptied a node. [Extension
+points and flavors](https://chalkos.dev/how-it-works/course/extension-points-and-flavors/), the last
+chapter of the chalkos course, showed the frame around them: chalkd starts a hook as a program for
+one call, and chalkctl reads the operations of a flavor from its image.
 
 Kubernetes does not fit into one call. A control plane applies its add-ons, approves the kubelets'
 serving certificates and renews its own certificates when nobody asks. A node that joins etcd
@@ -531,11 +531,11 @@ Predict what step 5 prints if you skip step 2, and try it.
 
 ## Next
 
-This chapter ends Part 2. Two deep dives go further into the flavor:
+This chapter ends the course. Two deep dives go further into the flavor:
 [The cluster registry and the air gap](the-cluster-registry-and-the-air-gap.md) follows the third
 program of this chapter, and [The BGP extension](the-bgp-extension.md) gives an image a kind, an
 output and a unit of its own without a change to the flavor.
 
-Part 3 of the course will cover [chalkos-router](https://router.chalkos.dev/), the second flavor,
-and Part 4 [the chalkos controller](https://controller.chalkos.dev/), which runs the engine of
-chalkctl inside a cluster. Neither is written yet. Their sites describe both in the meantime.
+Two more projects build on what the course taught. [chalkos-router](https://router.chalkos.dev/) is
+a second flavor, and [the chalkos controller](https://controller.chalkos.dev/) runs the engine of
+chalkctl inside a cluster.

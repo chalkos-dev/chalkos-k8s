@@ -15,15 +15,15 @@ course assigns them as reading, and each one stands alone.
 
 ## The course
 
-This is Part 2 of the course on chalkos. It teaches how a flavor is built, with Kubernetes as the
-flavor. It assumes [Part 1](https://chalkos.dev/how-it-works/), which covers chalkos itself, and a
-reader who has run a Kubernetes cluster. The landing page of Part 1 describes a chapter's
-structure and the three kinds of homework.
+The course teaches how a flavor is built, with Kubernetes as the flavor. It builds on
+[the chalkos course](https://chalkos.dev/how-it-works/#the-course), which covers chalkos itself,
+and assumes a reader who has run a Kubernetes cluster. The landing page of the chalkos course
+describes a chapter's structure and the three kinds of homework.
 
 The homework needs a checkout of chalkos-k8s and Nix, and no virtual machine. It runs against
 simulated nodes, the repository's Go tests and evaluations of an image.
 
-Part 2 has seven chapters, to read in this order. Each one builds on the chapters before it.
+The course has seven chapters, to read in this order. Each one builds on the chapters before it.
 
 1. [A flavor's anatomy](course/a-flavors-anatomy.md): what the flavor puts on each extension
    point of chalkos, and why chalkd knows nothing of Kubernetes.

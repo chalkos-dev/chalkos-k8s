@@ -1,11 +1,11 @@
 ---
 title: "Certificates and kubeconfigs"
-description: "Chapter 4 of Part 2: the Kubernetes CAs and keys, which node holds which, and what each node issues"
+description: "Chapter 4 of the course: the Kubernetes CAs and keys, which node holds which, and what each node issues"
 ---
 
 # Certificates and kubeconfigs
 
-Chapter 4 of [Part 2 of the course](../index.md#the-course). It takes about 50 minutes: 25 for
+Chapter 4 of [the course](../index.md#the-course). It takes about 50 minutes: 25 for
 this page and 25 for its readings. The homework is optional.
 
 ## The problem
@@ -19,9 +19,9 @@ a place the operator already protects, and each node must hold no more than its 
 certificate may wait for a person to renew it. A node that leaves must lose its access, although
 the API server reads no revocation list.
 
-[The node API](https://chalkos.dev/how-it-works/course/the-node-api/), chapter 6 of Part 1,
-solves this for chalkd's own API with the cluster CA and the node issuer. This chapter covers the
-Kubernetes side, which the flavor builds from managed materials.
+[The node API](https://chalkos.dev/how-it-works/course/the-node-api/), a chapter of the chalkos
+course, solves this for chalkd's own API with the cluster CA and the node issuer. This chapter
+covers the Kubernetes side, which the flavor builds from managed materials.
 
 ## The picture
 
@@ -204,10 +204,10 @@ verifies and that expires later.
 ### A node that leaves
 
 Revocation is chalkos's mechanism: chalkd on every node refuses a certificate by its name, as
-[Rotation and revocation](https://chalkos.dev/how-it-works/course/rotation-and-revocation/) of
-Part 1 teaches. The API server reads neither of chalkos's lists. It accepts a kubelet's client
-certificate until the certificate expires, and the kubelet may renew it. The flavor closes this
-gap for a retired name alone, through the descriptor's `revoke` phase:
+[Rotation and revocation](https://chalkos.dev/how-it-works/course/rotation-and-revocation/) of the
+chalkos course teaches. The API server reads neither of chalkos's lists. It accepts a kubelet's
+client certificate until the certificate expires, and the kubelet may renew it. The flavor closes
+this gap for a retired name alone, through the descriptor's `revoke` phase:
 
 - A cutoff leaves the name usable, so a node reinstalled under it registers again. The phase
   does nothing for a cutoff.
@@ -241,7 +241,7 @@ look for.
 4. [A control plane issues its certificates at every boot](../certificates.md#a-control-plane-issues-its-certificates-at-every-boot),
    5 minutes. Look for the two cases in which a renewal does not wait for etcd's quorum.
 5. [Node certificates renew within the cluster](../certificates.md#node-certificates-renew-within-the-cluster),
-   1 minute. Look for which of the three ways of Part 1 a worker uses.
+   1 minute. Look for which of chalkos's three ways to renew a worker uses.
 6. [Kubelets renew their own certificates](../certificates.md#kubelets-renew-their-own-certificates),
    3 minutes. Look for what the approver's check proves, and for what it does not prove.
 7. [Admin kubeconfigs carry the group chalkos:cluster-admins](../certificates.md#admin-kubeconfigs-carry-the-group-chalkoscluster-admins),
