@@ -191,12 +191,12 @@ and a `Network` document as `node0` has, and add it to the speaker's `export.int
 configure itself, when networkd configures the interface again. `chalkctl validate` refuses a
 control plane without `vip.interface` in a cluster with a routed VIP, and a worker that names one.
 
-chalkd adds the VIP to the interface while the node holds it and removes it when another control
-plane takes over, so FRR announces the route from the holder alone. When another control plane wins
-the election, the old holder's FRR withdraws the route and the new holder's announces it. A
-failover takes the election's time plus the time the sessions need to move the route. An IPv6 VIP
-is added with a preferred lifetime of 0, so the node never uses it as a source address:
-`ip -6 addr` shows it `deprecated`, and FRR announces it all the same.
+`k8s-vip.service` adds the VIP to the interface while the node holds it and removes it when
+another control plane takes over, so FRR announces the route from the holder alone. When another
+control plane wins the election, the old holder's FRR withdraws the route and the new holder's
+announces it. A failover takes the election's time plus the time the sessions need to move the
+route. An IPv6 VIP is added with a preferred lifetime of 0, so the node never uses it as a source
+address: `ip -6 addr` shows it `deprecated`, and FRR announces it all the same.
 
 ## Deliver and check the sessions
 

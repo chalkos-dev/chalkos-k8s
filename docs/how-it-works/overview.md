@@ -14,6 +14,10 @@ Kubernetes.
 
 The `Node` document of a node gives its type, and the type decides what runs. The diagram shows
 the parts of each type of node.
+[A flavor's anatomy](course/a-flavors-anatomy.md), the first chapter of the course, places each
+part on an extension point of chalkos, and
+[From seven kinds to a running kubelet](course/from-seven-kinds-to-a-running-kubelet.md) steps
+through a worker's way to a registered Node.
 
 ```mermaid
 flowchart TB
@@ -62,15 +66,19 @@ that chalkd runs on behalf of chalkctl:
 | `k8s-registry.service` | The cluster registry, on the nodes that serve it. |
 | `frr.service` | BGP, on a node whose config holds a `BGPSpeaker`. |
 
-The agent holds the node's state and its long-lived connections to etcd and the API server. It
-answers on the Unix socket `/run/k8s/agent.sock`, which only root may open, with JSON over HTTP,
-such as `GET /status`, `GET /facts`, `POST /bootstrap` or `POST /drain`.
+The agent holds the node's state and the materials, from which it issues its own clients of etcd and
+the API server. It answers on the Unix socket `/run/k8s/agent.sock`, which only root may open, with
+JSON over HTTP, such as `GET /status`, `GET /facts`, `POST /bootstrap` or `POST /drain`.
 
 The hooks are thin clients of that socket. One program, `chalkos-k8s-hooks`, serves every hook of
 the flavor, such as `status`, `bootstrap`, `drain` or `etcd-members`. chalkd runs a hook in a
 transient, sandboxed unit, after it checked that the caller holds the role the hook's declaration
-names, and the hook asks the agent and answers chalkd. A hook that cannot reach the agent answers
-`RETRY`, so chalkctl asks again rather than failing a run on an agent that is still starting.
+names, and the hook asks the agent and answers chalkd. Most hooks that cannot reach the agent
+answer `RETRY`, so chalkctl asks again rather than failing a run on an agent that is still
+starting. `status`, `etcd-health` and `api-servers` answer `OK` and report the node's part as
+unknown or down, and `check-delivery` lets the delivery pass.
+[The agent, the hooks and operations](course/the-agent-the-hooks-and-operations.md), a chapter of
+the course, follows one operation from chalkctl to etcd, call by call.
 
 The image also carries an orchestration descriptor: which hooks chalkctl calls, on which nodes,
 and when. It names the phases of a reboot (`beforeReboot`, `ready`, `afterReboot`), of a delivery
@@ -278,11 +286,11 @@ the config changes the node's labels; the value applies when the node registers 
 output or the materials change. It:
 
 1. picks the node's addresses, as [Kubernetes networking](networking.md) describes;
-2. on a control plane, issues the control plane's certificates into `/run/k8s/pki`, and renders the
-   static pods of a node that is an etcd member into `/run/k8s/manifests`;
+2. on a control plane, issues the control plane's certificates into `/run/k8s/pki`;
 3. writes the kubelet's configuration, flags, CA bundle and kubeconfig to `/run/k8s/kubelet`, the
-   kubeconfig last, because the kubelet starts once it exists;
-4. fills the firewall's VXLAN table with the picked addresses, on an image with flannel.
+   kubeconfig last of them, because the kubelet starts once it exists;
+4. on a control plane that is an etcd member, renders the static pods into `/run/k8s/manifests`;
+5. fills the firewall's VXLAN table with the picked addresses, on an image with flannel.
 
 A step that fails removes what the attempt wrote, so the kubelet never starts on half a
 preparation, and writes the reason to `/run/k8s/prepare.error`. The status then shows

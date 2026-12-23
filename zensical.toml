@@ -42,11 +42,27 @@ nav = [
     { "BGP extension" = "extend/bgp-extension.md" },
   ] },
   { "How it works" = [
-    { "Overview" = "how-it-works/overview.md" },
-    { "Control plane" = "how-it-works/control-plane.md" },
-    { "Networking" = "how-it-works/networking.md" },
-    { "Certificates" = "how-it-works/certificates.md" },
-    { "Upgrades" = "how-it-works/upgrades.md" },
+    { "Overview" = "how-it-works/index.md" },
+    { "Course" = [
+      { "1. A flavor's anatomy" = "how-it-works/course/a-flavors-anatomy.md" },
+      { "2. From seven kinds to a running kubelet" = "how-it-works/course/from-seven-kinds-to-a-running-kubelet.md" },
+      { "3. Bringing up a control plane" = "how-it-works/course/bringing-up-a-control-plane.md" },
+      { "4. Certificates and kubeconfigs" = "how-it-works/course/certificates-and-kubeconfigs.md" },
+      { "5. Addresses, the VIP and pod traffic" = "how-it-works/course/addresses-the-vip-and-pod-traffic.md" },
+      { "6. Upgrades behind quorum" = "how-it-works/course/upgrades-behind-quorum.md" },
+      { "7. The agent, the hooks and operations" = "how-it-works/course/the-agent-the-hooks-and-operations.md" },
+    ] },
+    { "Deep dives" = [
+      { "The cluster registry and the air gap" = "how-it-works/course/the-cluster-registry-and-the-air-gap.md" },
+      { "The BGP extension" = "how-it-works/course/the-bgp-extension.md" },
+    ] },
+    { "Mechanisms" = [
+      { "Kubernetes on a node" = "how-it-works/overview.md" },
+      { "Control plane" = "how-it-works/control-plane.md" },
+      { "Networking" = "how-it-works/networking.md" },
+      { "Certificates" = "how-it-works/certificates.md" },
+      { "Upgrades" = "how-it-works/upgrades.md" },
+    ] },
   ] },
   { "Reference" = [
     { "Kinds" = "reference/kinds.md" },
@@ -62,6 +78,9 @@ custom_dir = "chalkos-theme"
 
 # Zensical's default Markdown extensions. They are listed here because setting any extension
 # replaces the defaults.
+#
+# The snippets extension is added. The course's pages include their figures with it, and excerpts
+# of the code and of the simulations' trails. nix/docs/default.nix lists the files they may include.
 [project.markdown_extensions]
 abbr = {}
 admonition = {}
@@ -84,6 +103,8 @@ pymdownx.keys = {}
 pymdownx.magiclink = {}
 pymdownx.mark = {}
 pymdownx.smartsymbols = {}
+pymdownx.snippets.check_paths = true
+pymdownx.snippets.dedent_subsections = true
 pymdownx.superfences.custom_fences = [
   { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
 ]

@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The flavor's part of the orchestration descriptor. The control planes, which are Nodes of type
 # controlplane, coordinate the cluster: they receive every material with its key; see secrets.nix.
 #
@@ -76,6 +78,7 @@ in
       desired.config.documents.exists(d, d.kind == "Cluster")
         ? string(imageVersion(desired.config.documents.filter(d, d.kind == "Cluster")[0].spec.images.apiServer))
         : ""'';
+    # --8<-- [start:order]
     order = [
       {
         select = cel "role.coordinator";
@@ -84,6 +87,7 @@ in
       }
       { select = cel "true"; }
     ];
+    # --8<-- [end:order]
     health = {
       node = [ hooks.node-health ];
       cluster = [
@@ -97,6 +101,7 @@ in
       tolerate.maxUnhealthyNodes = 0;
     };
     phases = {
+      # --8<-- [start:reboot]
       beforeReboot = {
         gates = [
           (hooks.etcd-quorum.on anyOtherControlPlane {
@@ -162,6 +167,7 @@ in
           args.node = cel "target.name";
         })
       ];
+      # --8<-- [end:reboot]
       beforeDelivery = {
         gates = [
           (hooks.etcd-quorum.on anyOtherControlPlane {
@@ -244,6 +250,7 @@ in
         value = cel "node.status.k8s.versions.kubelet";
       }
     ];
+    # --8<-- [start:bring-up]
     bootstrap = {
       select = cel "role.coordinator";
       actions = [ (hooks.bootstrap.on on.target { }) ];
@@ -268,6 +275,7 @@ in
           (!role.coordinator || node.status.k8s.etcd.voter && node.status.k8s.controlPlanePodsCurrent)'';
       countsForQuorum = cel "node.status.k8s.etcd.voter";
     };
+    # --8<-- [end:bring-up]
   };
   # Runs the scenarios in sim against the descriptor and hook table, in virtual time.
   chalkos.tests.bring-up = chalkosLib.simulation { scenarios = ./sim; };

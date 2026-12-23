@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 356" role="img">
+  <title>The parts of the example's BGP extension</title>
+  <desc>The image node-bird-metal, built from the k8s flavor's module with its BGP switched off and from the extension's module. The first row is the path of a delivery: the kinds Speaker and Peer, the validator bgp-peers, the output bird-conf and the effect bird. The second row holds the network settings, the credentials, the unit bird.service and the diagnostic bird-protocols. The output's file, the effect's reload, the credentials and the diagnostic's question all reach bird.service. A bar at the bottom holds the tests, which run the delivery's path when the image is built.</desc>
+  <defs>
+    <marker id="bgp-extension-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="336" rx="8"/>
+  <text class="cf-title" x="22" y="35">node-bird-metal</text>
+  <text class="cf-sub" x="176" y="35">an image of the k8s flavor that runs bird in place of FRR</text>
+
+  <g data-part="f-validate">
+    <path class="cf-flow" d="M181,135 H206" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+  <g data-part="f-render">
+    <path class="cf-flow" d="M367,135 H392" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+  <g data-part="f-due">
+    <path class="cf-flow" d="M553,135 H578" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+  <g data-part="f-file">
+    <path class="cf-flow" d="M440,167 V194" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+  <g data-part="f-reload">
+    <path class="cf-flow" d="M659,167 V181 H506 V194" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+  <g data-part="f-cred">
+    <path class="cf-flow" d="M367,227 H392" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+  <g data-part="f-ask">
+    <path class="cf-flow" d="M579,227 H554" marker-end="url(#bgp-extension-arrow)"/>
+  </g>
+
+  <g data-part="image">
+    <rect class="cf-box" x="22" y="46" width="716" height="40" rx="5"/>
+    <text class="cf-label" x="32" y="63">the image's modules</text>
+    <text class="cf-sub cf-mono" x="32" y="78">chalkos-k8s.nixosModules.k8s, { chalkos.k8s.bgp.enable = false; }, ./extensions</text>
+  </g>
+
+  <g data-part="kinds">
+    <rect class="cf-box" x="22" y="104" width="158" height="62" rx="5"/>
+    <path class="cf-glyph" transform="translate(152,106)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="32" y="121">kinds</text>
+    <text class="cf-sub cf-mono" x="32" y="137">chalkos.kinds</text>
+    <text class="cf-sub" x="32" y="153">Speaker and Peer</text>
+  </g>
+  <g data-part="validator">
+    <rect class="cf-box" x="208" y="104" width="158" height="62" rx="5"/>
+    <path class="cf-glyph" transform="translate(338,106)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="218" y="121">validator</text>
+    <text class="cf-sub cf-mono" x="218" y="137">chalkos.validators</text>
+    <text class="cf-sub" x="218" y="153">bgp-peers, a jq program</text>
+  </g>
+  <g data-part="output">
+    <rect class="cf-box" x="394" y="104" width="158" height="62" rx="5"/>
+    <text class="cf-label" x="404" y="121">output</text>
+    <text class="cf-sub cf-mono" x="404" y="137">chalkos.outputs</text>
+    <text class="cf-sub" x="404" y="153">bird-conf, a template</text>
+  </g>
+  <g data-part="effect">
+    <rect class="cf-box" x="580" y="104" width="158" height="62" rx="5"/>
+    <text class="cf-label" x="590" y="121">effect</text>
+    <text class="cf-sub cf-mono" x="590" y="137">chalkos.effects</text>
+    <text class="cf-sub" x="590" y="153">bird, a reload</text>
+  </g>
+
+  <g data-part="network">
+    <rect class="cf-box" x="22" y="196" width="158" height="62" rx="5"/>
+    <text class="cf-label" x="32" y="213">network settings</text>
+    <text class="cf-sub" x="32" y="229">networkd keeps routes,</text>
+    <text class="cf-sub" x="32" y="245">UDP port 3784 is open</text>
+  </g>
+  <g data-part="credentials">
+    <rect class="cf-box" x="208" y="196" width="158" height="62" rx="5"/>
+    <path class="cf-glyph" transform="translate(338,198)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="218" y="213">credentials</text>
+    <text class="cf-sub" x="218" y="229">the Peers' passwords,</text>
+    <text class="cf-sub" x="218" y="245">as constants for bird</text>
+  </g>
+  <g data-part="unit">
+    <rect class="cf-box" x="394" y="196" width="158" height="62" rx="5"/>
+    <text class="cf-label" x="404" y="213">bird.service</text>
+    <text class="cf-sub cf-mono" x="404" y="229">services.bird</text>
+    <text class="cf-sub" x="404" y="245">in chalkos's sandbox</text>
+  </g>
+  <g data-part="diagnostic">
+    <rect class="cf-box" x="580" y="196" width="158" height="62" rx="5"/>
+    <text class="cf-label" x="590" y="213">diagnostic</text>
+    <text class="cf-sub cf-mono" x="590" y="229">chalkos.diagnostics</text>
+    <text class="cf-sub" x="590" y="245">bird-protocols</text>
+  </g>
+
+  <g data-part="tests">
+    <rect class="cf-box" x="22" y="286" width="716" height="48" rx="5"/>
+    <text class="cf-label" x="32" y="303">tests</text>
+    <text class="cf-sub cf-mono" x="32" y="321">chalkos.tests</text>
+    <text class="cf-sub" x="136" y="321">run the kinds, the validator, the output and the effect while the image is built</text>
+  </g>
+</svg>

@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The flavor's operations, run as chalkctl k8s <operation> or chalkctl kubernetes <operation>.
 # chalkctl reads them from the images' descriptor.
 #
@@ -96,6 +98,7 @@ in
           })
         ];
       };
+      # --8<-- [start:etcd-members]
       etcd-members = chalkosLib.operation {
         help = "List the members of the cluster's etcd";
         steps = [
@@ -107,6 +110,7 @@ in
           })
         ];
       };
+      # --8<-- [end:etcd-members]
       etcd-leave = chalkosLib.operation {
         help = "Take a control plane out of the cluster's etcd";
         args = {

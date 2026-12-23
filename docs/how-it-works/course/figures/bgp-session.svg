@@ -1,0 +1,148 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 460" role="img">
+  <title>A control plane, its FRR and its two BGP sessions with a router</title>
+  <desc>Two machines. On the left is node1, a control plane in AS 65001. Its BGPSpeaker and its two BGPPeer documents render the output k8s-frr, which holds frr.conf and the marker file speaker. frr.service fills in the passwords and starts the daemons bgpd, zebra and bfdd. The dummy interface node0 holds the node's address and, while node1 holds it, the VIP. The ports fabric-a and fabric-b each run a session with one address of the router r1 in AS 65000, on the right. r1 lists the routes it learns from node1, and node1 takes r1's default route.</desc>
+  <defs>
+    <marker id="bgp-session-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="440" height="440" rx="8"/>
+  <text class="cf-title" x="22" y="35">node1</text>
+  <text class="cf-sub" x="84" y="35">a control plane in AS 65001</text>
+  <rect class="cf-machine" x="516" y="10" width="234" height="440" rx="8"/>
+  <text class="cf-title" x="528" y="35">r1</text>
+  <text class="cf-sub" x="556" y="35">a router in AS 65000</text>
+
+  <g data-part="f-render">
+    <path class="cf-flow" d="M230,108 V122" marker-end="url(#bgp-session-arrow)"/>
+  </g>
+  <g data-part="f-start">
+    <path class="cf-flow" d="M95,184 V198" marker-end="url(#bgp-session-arrow)"/>
+  </g>
+  <g data-part="s-a" data-state="absent">
+    <path class="cf-flow" d="M441,367 H523" marker-start="url(#bgp-session-arrow)" marker-end="url(#bgp-session-arrow)"/>
+  </g>
+  <g data-part="s-b" data-state="absent">
+    <path class="cf-flow" d="M441,417 H523" marker-start="url(#bgp-session-arrow)" marker-end="url(#bgp-session-arrow)"/>
+  </g>
+
+  <g data-part="speaker-doc">
+    <rect class="cf-box" x="22" y="48" width="204" height="58" rx="5"/>
+    <text class="cf-label" x="32" y="65">BGPSpeaker bgp</text>
+    <text class="cf-sub" x="32" y="81">asn 65001, routerID 0.0.0.11</text>
+    <text class="cf-sub" x="32" y="95">export.interfaces: node0</text>
+  </g>
+  <g data-part="peer-doc">
+    <rect class="cf-box" x="234" y="48" width="204" height="58" rx="5"/>
+    <text class="cf-label" x="244" y="65">two BGPPeer documents</text>
+    <text class="cf-sub" x="244" y="81">router-fabric-a, router-fabric-b</text>
+    <text class="cf-sub" x="244" y="95">asn 65000, one port each</text>
+  </g>
+
+  <g data-part="output">
+    <rect class="cf-box" x="22" y="124" width="416" height="58" rx="5"/>
+    <text class="cf-label" x="32" y="141">output k8s-frr</text>
+    <text class="cf-sub" x="32" y="157">chalkos-k8s render frr writes it,</text>
+    <text class="cf-sub" x="32" y="171">vtysh --dryrun checks it</text>
+  </g>
+  <g data-part="conf" data-state="empty">
+    <rect class="cf-box" x="250" y="134" width="88" height="38" rx="4"/>
+    <text class="cf-label cf-mono cf-middle" x="294" y="157">frr.conf</text>
+  </g>
+  <g data-part="marker" data-state="empty">
+    <rect class="cf-box" x="346" y="134" width="84" height="38" rx="4"/>
+    <text class="cf-label cf-mono cf-middle" x="388" y="157">speaker</text>
+  </g>
+
+  <g data-part="frr" data-state="inactive">
+    <rect class="cf-box" x="22" y="200" width="146" height="62" rx="5"/>
+    <path class="cf-glyph" transform="translate(140,202)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="32" y="217">frr.service</text>
+    <text class="cf-sub" x="32" y="233">fills in the passwords,</text>
+    <text class="cf-sub" x="32" y="247">starts the daemons</text>
+  </g>
+  <g data-part="bgpd" data-state="inactive">
+    <rect class="cf-box" x="174" y="200" width="84" height="62" rx="5"/>
+    <text class="cf-label" x="184" y="217">bgpd</text>
+    <text class="cf-sub" x="184" y="233">runs the</text>
+    <text class="cf-sub" x="184" y="247">sessions</text>
+  </g>
+  <g data-part="zebra" data-state="inactive">
+    <rect class="cf-box" x="264" y="200" width="84" height="62" rx="5"/>
+    <text class="cf-label" x="274" y="217">zebra</text>
+    <text class="cf-sub" x="274" y="233">installs</text>
+    <text class="cf-sub" x="274" y="247">the routes</text>
+  </g>
+  <g data-part="bfdd" data-state="inactive">
+    <rect class="cf-box" x="354" y="200" width="84" height="62" rx="5"/>
+    <text class="cf-label" x="364" y="217">bfdd</text>
+    <text class="cf-sub" x="364" y="233">watches</text>
+    <text class="cf-sub" x="364" y="247">the links</text>
+  </g>
+
+  <g data-part="node0">
+    <rect class="cf-box" x="22" y="280" width="210" height="158" rx="5"/>
+    <text class="cf-label" x="32" y="297">node0</text>
+    <text class="cf-sub" x="32" y="313">a dummy interface, exported</text>
+  </g>
+  <g data-part="addr-node">
+    <rect class="cf-box" x="30" y="324" width="194" height="48" rx="4"/>
+    <text class="cf-sub" x="40" y="341">the node's address</text>
+    <text class="cf-sub cf-mono" x="40" y="359">fdc8:a1b2:c3d4:ff::11/128</text>
+  </g>
+  <g data-part="addr-vip" data-state="absent">
+    <rect class="cf-box" x="30" y="380" width="194" height="48" rx="4"/>
+    <text class="cf-sub" x="40" y="397">the VIP, while node1 holds it</text>
+    <text class="cf-sub cf-mono" x="40" y="415">fdc8:a1b2:c3d4:ff::10/128</text>
+  </g>
+
+  <g data-part="kernel" data-state="empty">
+    <rect class="cf-box" x="242" y="280" width="196" height="58" rx="5"/>
+    <text class="cf-label" x="252" y="297">default route</text>
+    <text class="cf-sub" x="252" y="313" data-label="default-via">none yet</text>
+    <text class="cf-sub" x="252" y="327" data-label="default-src">the node reaches its links alone</text>
+  </g>
+  <g data-part="port-a">
+    <rect class="cf-box" x="242" y="346" width="196" height="42" rx="5"/>
+    <text class="cf-label" x="252" y="363">fabric-a</text>
+    <text class="cf-sub" x="252" y="379" data-label="a-state">no session</text>
+  </g>
+  <g data-part="port-b">
+    <rect class="cf-box" x="242" y="396" width="196" height="42" rx="5"/>
+    <text class="cf-label" x="252" y="413">fabric-b</text>
+    <text class="cf-sub" x="252" y="429" data-label="b-state">no session</text>
+  </g>
+
+  <g data-part="r-bgpd">
+    <rect class="cf-box" x="526" y="48" width="214" height="58" rx="5"/>
+    <text class="cf-label" x="536" y="65">bgpd</text>
+    <text class="cf-sub" x="536" y="81">accepts the sessions node1 opens,</text>
+    <text class="cf-sub" x="536" y="95">sends its default route</text>
+  </g>
+  <g data-part="r-routes">
+    <rect class="cf-box" x="526" y="124" width="214" height="170" rx="5"/>
+    <text class="cf-label" x="536" y="141">routes from node1</text>
+    <text class="cf-sub" x="536" y="157" data-label="r-count">none</text>
+  </g>
+  <g data-part="r-node" data-state="absent">
+    <rect class="cf-box" x="534" y="168" width="198" height="52" rx="4"/>
+    <text class="cf-sub" x="544" y="186">the node's address</text>
+    <text class="cf-sub cf-mono" x="544" y="205">fdc8:a1b2:c3d4:ff::11/128</text>
+  </g>
+  <g data-part="r-vip" data-state="absent">
+    <rect class="cf-box" x="534" y="228" width="198" height="52" rx="4"/>
+    <text class="cf-sub" x="544" y="246">the VIP</text>
+    <text class="cf-sub cf-mono" x="544" y="265">fdc8:a1b2:c3d4:ff::10/128</text>
+  </g>
+  <g data-part="r-a">
+    <rect class="cf-box" x="526" y="346" width="214" height="42" rx="5"/>
+    <text class="cf-label cf-mono" x="536" y="363">fdc8:a1b2:c3d4:1::1</text>
+    <text class="cf-sub" x="536" y="379">the address of router-fabric-a</text>
+  </g>
+  <g data-part="r-b">
+    <rect class="cf-box" x="526" y="396" width="214" height="42" rx="5"/>
+    <text class="cf-label cf-mono" x="536" y="413">fdc8:a1b2:c3d4:1::2</text>
+    <text class="cf-sub" x="536" y="429">the address of router-fabric-b</text>
+  </g>
+</svg>

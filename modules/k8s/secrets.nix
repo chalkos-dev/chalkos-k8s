@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The k8s flavor's managed secrets. chalkctl generates the cluster's four CAs, the service-account
 # key and the encryption key once per cluster, and issues a kubelet client certificate for each
 # worker.
@@ -38,6 +40,7 @@ in
           nameTemplate = "chalkos-{time}";
         };
       };
+      # --8<-- [start:shares]
       leaves.kubeletClient = {
         from = "ca";
         subject = {
@@ -69,6 +72,7 @@ in
           leaves = [ "kubeletClient" ];
         }
       ];
+      # --8<-- [end:shares]
     };
   };
 }

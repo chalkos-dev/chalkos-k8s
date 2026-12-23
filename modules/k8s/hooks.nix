@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The flavor's hooks. chalkos-k8s-hooks serves them, mostly by asking the agent over its socket:
 #
 #   - check-delivery checks a delivery to the node. It refuses materials that do not match the type
@@ -59,6 +61,7 @@ let
 in
 {
   chalkos.hooks = {
+    # --8<-- [start:declared]
     check-delivery = chalkosLib.hook { inherit program; };
     facts = chalkosLib.hook {
       inherit program;
@@ -73,6 +76,7 @@ in
       inherit program;
       role = "admin";
     };
+    # --8<-- [end:declared]
     inherit status;
     etcd-members = chalkosLib.hook {
       inherit program;

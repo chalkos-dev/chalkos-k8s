@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 398" role="img">
+  <title>The path from a node's documents to its kubelet</title>
+  <desc>On the worker w1, the output k8s-cluster renders the node's documents into two files below /run/chalkos/outputs/k8s-cluster and checks them. k8s-prepare.service reads these files and the Kubernetes materials it is granted as credentials, and writes the kubelet's files below /run/k8s. kubelet.service starts once the kubeconfig among them exists. It runs pods through containerd.service, whose config below /run/containerd comes from the node's documents, and registers the node with the API server of a control plane. chalkctl on the operator's workstation delivers the config and the materials.</desc>
+  <defs>
+    <marker id="kubelet-path-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="264" rx="8"/>
+  <text class="cf-title" x="24" y="34">Worker w1</text>
+  <rect class="cf-machine" x="10" y="292" width="338" height="96" rx="8"/>
+  <text class="cf-title" x="24" y="316">Operator's workstation</text>
+  <rect class="cf-machine" x="362" y="292" width="388" height="96" rx="8"/>
+  <text class="cf-title" x="376" y="316">Control plane</text>
+
+  <g data-part="f-deliver">
+    <path class="cf-flow" d="M300,328 V276" marker-end="url(#kubelet-path-arrow)"/>
+    <text class="cf-note" x="292" y="310" text-anchor="end">delivers</text>
+  </g>
+  <g data-part="f-docs">
+    <path class="cf-flow" d="M184,69 H200" marker-end="url(#kubelet-path-arrow)"/>
+  </g>
+  <g data-part="f-render">
+    <path class="cf-flow" d="M360,69 H376" marker-end="url(#kubelet-path-arrow)"/>
+  </g>
+  <g data-part="f-output">
+    <path class="cf-flow" d="M461,92 V126" marker-end="url(#kubelet-path-arrow)"/>
+    <text class="cf-note" x="469" y="113">read at each start</text>
+  </g>
+  <g data-part="f-grant">
+    <path class="cf-flow" d="M274,149 H376" marker-end="url(#kubelet-path-arrow)"/>
+    <text class="cf-note cf-middle" x="325" y="141">as credentials</text>
+  </g>
+  <g data-part="f-write">
+    <path class="cf-flow" d="M546,149 H562" marker-end="url(#kubelet-path-arrow)"/>
+  </g>
+  <g data-part="f-start">
+    <path class="cf-flow" d="M649,172 V206" marker-end="url(#kubelet-path-arrow)"/>
+    <text class="cf-note" x="641" y="193" text-anchor="end">condition: the kubeconfig exists</text>
+  </g>
+  <g data-part="f-cconfig">
+    <path class="cf-flow" d="M184,229 H200" marker-end="url(#kubelet-path-arrow)"/>
+  </g>
+  <g data-part="f-cri">
+    <path class="cf-flow" d="M562,229 H360" marker-end="url(#kubelet-path-arrow)"/>
+    <text class="cf-note cf-middle" x="461" y="221">containerd's socket</text>
+  </g>
+  <g data-part="f-register">
+    <path class="cf-flow" d="M649,252 V328" marker-end="url(#kubelet-path-arrow)"/>
+    <text class="cf-note" x="641" y="268" text-anchor="end">as system:node:w1</text>
+  </g>
+
+  <g data-part="documents">
+    <rect class="cf-box" x="24" y="46" width="160" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(156,49)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="36" y="66">w1's documents</text>
+    <text class="cf-sub" x="36" y="82">Node, Cluster, Flannel, …</text>
+  </g>
+  <g data-part="render">
+    <rect class="cf-box" x="200" y="46" width="160" height="46" rx="5"/>
+    <text class="cf-label" x="212" y="66">output k8s-cluster</text>
+    <text class="cf-sub" x="212" y="82" data-label="render-note">a renderer and a check</text>
+  </g>
+  <g data-part="output">
+    <rect class="cf-box" x="376" y="46" width="360" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="388" y="66">/run/chalkos/outputs/k8s-cluster</text>
+    <text class="cf-sub" x="388" y="82" data-label="output-note">cluster.json and node.json</text>
+  </g>
+
+  <g data-part="materials">
+    <rect class="cf-box" x="24" y="126" width="250" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(246,129)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="36" y="146">Kubernetes materials</text>
+    <text class="cf-sub" x="36" y="162" data-label="materials-note">kept on STATE, by the node's type</text>
+  </g>
+  <g data-part="prepare">
+    <rect class="cf-box" x="376" y="126" width="170" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="388" y="146">k8s-prepare.service</text>
+    <text class="cf-sub" x="388" y="162" data-label="prepare-note">writes the node's files</text>
+  </g>
+  <g data-part="run">
+    <rect class="cf-box" x="562" y="126" width="174" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="574" y="146">/run/k8s</text>
+    <text class="cf-sub" x="574" y="162" data-label="run-note">the kubelet's files</text>
+  </g>
+
+  <g data-part="cconfig">
+    <rect class="cf-box" x="24" y="206" width="160" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="36" y="226">/run/containerd</text>
+    <text class="cf-sub" x="36" y="242">sandbox image, mirrors</text>
+  </g>
+  <g data-part="containerd">
+    <rect class="cf-box" x="200" y="206" width="160" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="212" y="226">containerd.service</text>
+    <text class="cf-sub" x="212" y="242" data-label="containerd-note">pulls images, runs pods</text>
+  </g>
+  <g data-part="kubelet">
+    <rect class="cf-box" x="562" y="206" width="174" height="46" rx="5"/>
+    <text class="cf-label cf-mono" x="574" y="226">kubelet.service</text>
+    <text class="cf-sub" x="574" y="242" data-label="kubelet-note">starts on the kubeconfig</text>
+  </g>
+
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="24" y="328" width="310" height="46" rx="5"/>
+    <text class="cf-label" x="36" y="348">chalkctl</text>
+    <text class="cf-sub" x="36" y="364" data-label="chalkctl-note">delivers the config and the materials</text>
+  </g>
+  <g data-part="apiserver">
+    <rect class="cf-box" x="376" y="328" width="360" height="46" rx="5"/>
+    <text class="cf-label" x="388" y="348">API server at the cluster's endpoint</text>
+    <text class="cf-sub" x="388" y="364" data-label="api-note">holds the Node objects</text>
+  </g>
+</svg>

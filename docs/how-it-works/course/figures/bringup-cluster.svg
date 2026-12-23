@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 486" role="img">
+  <title>A cluster of three control planes and a worker before its bring-up</title>
+  <desc>On the left, the workstation with chalkctl config apply and the secrets file, which does not record the cluster as initialised. On the right, four machines: the control planes cp1, cp2 and cp3 and the worker w1. Each control plane has its agent with the state it reports and its marker, a kubelet, an etcd member and the static pods of the API server, the controller manager and the scheduler. A dotted frame around the three etcd members marks the one etcd cluster they form. The worker has an agent and a kubelet, and runs no etcd and no static pods. An arrow from the workstation to each machine is the delivery of its materials. A box under the machines stands for the objects that the agents of the control planes apply. No node holds materials yet, so no kubelet runs, no etcd has data and no object is applied.</desc>
+  <defs>
+    <marker id="bringup-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="140" height="466" rx="8"/>
+  <text class="cf-title" x="22" y="35">Workstation</text>
+  <rect class="cf-machine" x="186" y="10" width="564" height="96" rx="8"/>
+  <text class="cf-title" x="198" y="34">cp1</text>
+  <text class="cf-sub" x="238" y="34">control plane, the first by name</text>
+  <rect class="cf-machine" x="186" y="114" width="564" height="96" rx="8"/>
+  <text class="cf-title" x="198" y="138">cp2</text>
+  <text class="cf-sub" x="238" y="138">control plane</text>
+  <rect class="cf-machine" x="186" y="218" width="564" height="96" rx="8"/>
+  <text class="cf-title" x="198" y="242">cp3</text>
+  <text class="cf-sub" x="238" y="242">control plane</text>
+  <rect class="cf-machine" x="186" y="322" width="564" height="96" rx="8"/>
+  <text class="cf-title" x="198" y="346">w1</text>
+  <text class="cf-sub" x="238" y="346">worker</text>
+  <rect class="cf-zone" x="470" y="38" width="116" height="274" rx="8"/>
+  <text class="cf-note cf-middle" x="528" y="30">one etcd cluster</text>
+
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="18" y="48" width="124" height="60" rx="4"/>
+    <text class="cf-label" x="28" y="66">chalkctl</text>
+    <text class="cf-sub cf-mono" x="28" y="82">config apply</text>
+    <text class="cf-sub" x="28" y="98" data-label="ctl">not run yet</text>
+  </g>
+  <g data-part="secrets">
+    <rect class="cf-box" x="18" y="122" width="124" height="74" rx="4"/>
+    <path class="cf-glyph" transform="translate(114,124)" d="M7.5,11V8a4.5,4.5 0 0,1 9,0V11M5,11h14v10h-14zM12,15v2.5"/>
+    <text class="cf-label" x="28" y="140">secrets file</text>
+    <text class="cf-sub" x="28" y="162" data-label="sec">lab: not initialised</text>
+    <text class="cf-sub" x="28" y="178" data-label="sec-id">no cluster ID</text>
+  </g>
+
+  <g data-part="f-cp1">
+    <path class="cf-flow" d="M150,71 H185" marker-end="url(#bringup-arrow)"/>
+  </g>
+  <g data-part="f-cp2">
+    <path class="cf-flow" d="M150,175 H185" marker-end="url(#bringup-arrow)"/>
+  </g>
+  <g data-part="f-cp3">
+    <path class="cf-flow" d="M150,279 H185" marker-end="url(#bringup-arrow)"/>
+  </g>
+  <g data-part="f-w1">
+    <path class="cf-flow" d="M150,383 H185" marker-end="url(#bringup-arrow)"/>
+  </g>
+  <g data-part="f-e12" data-state="absent">
+    <path class="cf-flow" d="M528,99 V147" marker-start="url(#bringup-arrow)" marker-end="url(#bringup-arrow)"/>
+  </g>
+  <g data-part="f-e23" data-state="absent">
+    <path class="cf-flow" d="M528,203 V251" marker-start="url(#bringup-arrow)" marker-end="url(#bringup-arrow)"/>
+  </g>
+
+  <g data-part="cp1-agent">
+    <rect class="cf-box" x="196" y="44" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="206" y="61">k8s-agent</text>
+    <text class="cf-sub" x="206" y="76" data-label="cp1-state">no materials</text>
+    <text class="cf-sub" x="206" y="90" data-label="cp1-marker">marker: none</text>
+  </g>
+  <g data-part="cp1-kubelet" data-state="empty">
+    <rect class="cf-box" x="356" y="44" width="110" height="54" rx="4"/>
+    <text class="cf-label" x="366" y="61">kubelet</text>
+    <text class="cf-sub" x="366" y="76" data-label="cp1-node">not started</text>
+  </g>
+  <g data-part="cp1-etcd" data-state="empty">
+    <rect class="cf-box" x="476" y="44" width="104" height="54" rx="4"/>
+    <text class="cf-label" x="486" y="61">etcd</text>
+    <text class="cf-sub" x="486" y="76" data-label="cp1-etcd">no data</text>
+  </g>
+  <g data-part="cp1-pods" data-state="empty">
+    <rect class="cf-box" x="590" y="44" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="600" y="61">API server</text>
+    <text class="cf-sub" x="600" y="76">controller manager</text>
+    <text class="cf-sub" x="600" y="90">scheduler</text>
+  </g>
+  <g data-part="cp2-agent">
+    <rect class="cf-box" x="196" y="148" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="206" y="165">k8s-agent</text>
+    <text class="cf-sub" x="206" y="180" data-label="cp2-state">no materials</text>
+    <text class="cf-sub" x="206" y="194" data-label="cp2-marker">marker: none</text>
+  </g>
+  <g data-part="cp2-kubelet" data-state="empty">
+    <rect class="cf-box" x="356" y="148" width="110" height="54" rx="4"/>
+    <text class="cf-label" x="366" y="165">kubelet</text>
+    <text class="cf-sub" x="366" y="180" data-label="cp2-node">not started</text>
+  </g>
+  <g data-part="cp2-etcd" data-state="empty">
+    <rect class="cf-box" x="476" y="148" width="104" height="54" rx="4"/>
+    <text class="cf-label" x="486" y="165">etcd</text>
+    <text class="cf-sub" x="486" y="180" data-label="cp2-etcd">no data</text>
+  </g>
+  <g data-part="cp2-pods" data-state="empty">
+    <rect class="cf-box" x="590" y="148" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="600" y="165">API server</text>
+    <text class="cf-sub" x="600" y="180">controller manager</text>
+    <text class="cf-sub" x="600" y="194">scheduler</text>
+  </g>
+  <g data-part="cp3-agent">
+    <rect class="cf-box" x="196" y="252" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="206" y="269">k8s-agent</text>
+    <text class="cf-sub" x="206" y="284" data-label="cp3-state">no materials</text>
+    <text class="cf-sub" x="206" y="298" data-label="cp3-marker">marker: none</text>
+  </g>
+  <g data-part="cp3-kubelet" data-state="empty">
+    <rect class="cf-box" x="356" y="252" width="110" height="54" rx="4"/>
+    <text class="cf-label" x="366" y="269">kubelet</text>
+    <text class="cf-sub" x="366" y="284" data-label="cp3-node">not started</text>
+  </g>
+  <g data-part="cp3-etcd" data-state="empty">
+    <rect class="cf-box" x="476" y="252" width="104" height="54" rx="4"/>
+    <text class="cf-label" x="486" y="269">etcd</text>
+    <text class="cf-sub" x="486" y="284" data-label="cp3-etcd">no data</text>
+  </g>
+  <g data-part="cp3-pods" data-state="empty">
+    <rect class="cf-box" x="590" y="252" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="600" y="269">API server</text>
+    <text class="cf-sub" x="600" y="284">controller manager</text>
+    <text class="cf-sub" x="600" y="298">scheduler</text>
+  </g>
+  <g data-part="w1-agent">
+    <rect class="cf-box" x="196" y="356" width="150" height="54" rx="4"/>
+    <text class="cf-label" x="206" y="373">k8s-agent</text>
+    <text class="cf-sub" x="206" y="388" data-label="w1-state">no materials</text>
+    <text class="cf-sub" x="206" y="402">joins no etcd</text>
+  </g>
+  <g data-part="w1-kubelet" data-state="empty">
+    <rect class="cf-box" x="356" y="356" width="110" height="54" rx="4"/>
+    <text class="cf-label" x="366" y="373">kubelet</text>
+    <text class="cf-sub" x="366" y="388" data-label="w1-node">not started</text>
+  </g>
+  <text class="cf-sub" x="486" y="388">runs no etcd and no static pods</text>
+
+  <g data-part="addons" data-state="empty">
+    <rect class="cf-box" x="186" y="428" width="564" height="48" rx="5"/>
+    <text class="cf-label" x="198" y="447">objects the agents of the control planes apply</text>
+    <text class="cf-sub" x="198" y="464" data-label="addons">none yet</text>
+  </g>
+</svg>

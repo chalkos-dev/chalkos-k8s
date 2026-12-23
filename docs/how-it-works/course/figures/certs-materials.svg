@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 514" role="img">
+  <title>The Kubernetes CAs and keys of a cluster, and who holds which</title>
+  <desc>The secrets file on the operator's workstation holds six materials: the Kubernetes CA, the front-proxy CA, the etcd CA, the kubelet serving CA, the service-account key and the encryption key. An admin kubeconfig is issued on the workstation from the Kubernetes CA. A control plane holds every material with its key, and issues from them the files in /run/k8s/pki, the clients of its agent and the first certificate of its kubelet. A worker holds the certificates of the Kubernetes CA and the kubelet serving CA without their keys, and one leaf with its key, the client certificate of its kubelet.</desc>
+  <defs>
+    <marker id="certs-materials-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="170" rx="8"/>
+  <text class="cf-title" x="24" y="35">Operator's workstation</text>
+  <rect class="cf-machine" x="10" y="214" width="500" height="290" rx="8"/>
+  <text class="cf-title" x="24" y="239">Control plane</text>
+  <rect class="cf-machine" x="524" y="214" width="226" height="290" rx="8"/>
+  <text class="cf-title" x="538" y="239">Worker</text>
+
+  <g data-part="secrets">
+    <rect class="cf-box" x="24" y="48" width="518" height="120" rx="5"/>
+    <text class="cf-label" x="36" y="67">secrets file</text>
+    <text class="cf-sub" x="530" y="67" text-anchor="end">the materials that the k8s image declares</text>
+  </g>
+  <g data-part="cp-mat">
+    <rect class="cf-box" x="24" y="252" width="228" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(30,263)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="62" y="271">materials on STATE</text>
+    <text class="cf-sub" x="62" y="287">every key, and the node issuer</text>
+  </g>
+  <g data-part="pki">
+    <rect class="cf-box" x="24" y="308" width="472" height="128" rx="5"/>
+    <text class="cf-label cf-mono" x="36" y="327">/run/k8s/pki</text>
+    <text class="cf-sub" x="484" y="327" text-anchor="end">issued at every boot, renewed by the agent</text>
+  </g>
+  <g data-part="w-mat">
+    <rect class="cf-box" x="538" y="252" width="198" height="184" rx="5"/>
+    <text class="cf-label" x="550" y="271">materials on STATE</text>
+    <text class="cf-sub" x="550" y="287">no CA key</text>
+  </g>
+
+  <g data-part="f-cp">
+    <path class="cf-flow" d="M200,168 V250" marker-end="url(#certs-materials-arrow)"/>
+    <text class="cf-note" x="208" y="201">the coordinators' share: every key</text>
+  </g>
+  <g data-part="f-w">
+    <path class="cf-flow" d="M520,168 V203 H637 V250" marker-end="url(#certs-materials-arrow)"/>
+    <text class="cf-note" x="530" y="196">the other share: no CA key</text>
+  </g>
+
+  <g data-part="ca">
+    <rect class="cf-box" x="36" y="76" width="160" height="38" rx="4"/>
+    <path class="cf-glyph" transform="translate(40,83)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="70" y="92">ca</text>
+    <text class="cf-sub" x="70" y="106">Kubernetes CA</text>
+  </g>
+  <g data-part="front-proxy">
+    <rect class="cf-box" x="204" y="76" width="160" height="38" rx="4"/>
+    <path class="cf-glyph" transform="translate(208,83)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="238" y="92">frontProxyCA</text>
+    <text class="cf-sub" x="238" y="106">front-proxy CA</text>
+  </g>
+  <g data-part="etcd">
+    <rect class="cf-box" x="372" y="76" width="160" height="38" rx="4"/>
+    <path class="cf-glyph" transform="translate(376,83)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="406" y="92">etcdCA</text>
+    <text class="cf-sub" x="406" y="106">etcd CA</text>
+  </g>
+  <g data-part="serving">
+    <rect class="cf-box" x="36" y="122" width="160" height="38" rx="4"/>
+    <path class="cf-glyph" transform="translate(40,129)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="70" y="138">kubeletServingCA</text>
+    <text class="cf-sub" x="70" y="152">kubelet serving CA</text>
+  </g>
+  <g data-part="sa">
+    <rect class="cf-box" x="204" y="122" width="160" height="38" rx="4"/>
+    <path class="cf-glyph" transform="translate(208,129)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="238" y="138">serviceAccountKey</text>
+    <text class="cf-sub" x="238" y="152">signs tokens</text>
+  </g>
+  <g data-part="enc">
+    <rect class="cf-box" x="372" y="122" width="160" height="38" rx="4"/>
+    <path class="cf-glyph" transform="translate(376,129)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="406" y="138">encryptionKey</text>
+    <text class="cf-sub" x="406" y="152">for Secrets in etcd</text>
+  </g>
+  <g data-part="admin">
+    <rect class="cf-box" x="554" y="48" width="184" height="120" rx="5"/>
+    <path class="cf-glyph" transform="translate(704,52)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="566" y="67">admin kubeconfig</text>
+    <text class="cf-sub" x="566" y="92">from ca, valid 8 hours,</text>
+    <text class="cf-sub" x="566" y="108">in the group</text>
+    <text class="cf-sub cf-mono" x="566" y="124">chalkos:cluster-admins</text>
+  </g>
+
+  <g data-part="agent">
+    <rect class="cf-box" x="266" y="252" width="230" height="46" rx="5"/>
+    <text class="cf-label" x="278" y="271">agent</text>
+    <text class="cf-sub" x="278" y="287">clients from ca and etcdCA, in memory</text>
+  </g>
+  <g data-part="l-apiserver">
+    <rect class="cf-box" x="36" y="338" width="144" height="40" rx="4"/>
+    <text class="cf-label" x="46" y="355">API server</text>
+    <text class="cf-sub" x="46" y="369">from ca</text>
+  </g>
+  <g data-part="l-kubeconfigs">
+    <rect class="cf-box" x="188" y="338" width="144" height="40" rx="4"/>
+    <text class="cf-label" x="198" y="355">two kubeconfigs</text>
+    <text class="cf-sub" x="198" y="369">from ca</text>
+  </g>
+  <g data-part="l-frontproxy">
+    <rect class="cf-box" x="340" y="338" width="144" height="40" rx="4"/>
+    <text class="cf-label" x="350" y="355">front-proxy client</text>
+    <text class="cf-sub" x="350" y="369">from frontProxyCA</text>
+  </g>
+  <g data-part="l-etcd">
+    <rect class="cf-box" x="36" y="386" width="144" height="40" rx="4"/>
+    <text class="cf-label" x="46" y="403">etcd and its client</text>
+    <text class="cf-sub" x="46" y="417">from etcdCA</text>
+  </g>
+  <g data-part="l-sa">
+    <rect class="cf-box" x="188" y="386" width="144" height="40" rx="4"/>
+    <text class="cf-label cf-mono" x="198" y="403">sa.key, sa.pub</text>
+    <text class="cf-sub" x="198" y="417">from serviceAccountKey</text>
+  </g>
+  <g data-part="l-enc">
+    <rect class="cf-box" x="340" y="386" width="144" height="40" rx="4"/>
+    <text class="cf-label cf-mono" x="350" y="403">encryption.json</text>
+    <text class="cf-sub" x="350" y="417">from encryptionKey</text>
+  </g>
+  <g data-part="cp-kubelet">
+    <rect class="cf-box" x="24" y="446" width="472" height="46" rx="5"/>
+    <path class="cf-glyph" transform="translate(32,457)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="64" y="465">kubelet</text>
+    <text class="cf-sub" x="64" y="481">client certificate from ca, serving certificate from kubeletServingCA</text>
+  </g>
+
+  <g data-part="w-ca">
+    <rect class="cf-box" x="548" y="296" width="178" height="40" rx="4"/>
+    <path class="cf-glyph" transform="translate(554,304)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label cf-mono" x="586" y="313">ca</text>
+    <text class="cf-sub" x="586" y="327">the certificate alone</text>
+  </g>
+  <g data-part="w-serving">
+    <rect class="cf-box" x="548" y="342" width="178" height="40" rx="4"/>
+    <path class="cf-glyph" transform="translate(554,350)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label cf-mono" x="586" y="359">kubeletServingCA</text>
+    <text class="cf-sub" x="586" y="373">the certificate alone</text>
+  </g>
+  <g data-part="w-leaf">
+    <rect class="cf-box" x="548" y="388" width="178" height="40" rx="4"/>
+    <path class="cf-glyph" transform="translate(554,396)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label cf-mono" x="586" y="405">kubeletClient</text>
+    <text class="cf-sub" x="586" y="419">a leaf from ca, with its key</text>
+  </g>
+  <g data-part="w-kubelet">
+    <rect class="cf-box" x="538" y="446" width="198" height="46" rx="5"/>
+    <text class="cf-label" x="550" y="465">kubelet</text>
+    <text class="cf-sub" x="550" y="481">renews its certificates itself</text>
+  </g>
+</svg>

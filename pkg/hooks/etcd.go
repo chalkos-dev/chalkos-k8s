@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package hooks
 
 import (
@@ -53,6 +55,8 @@ type RemoveMemberArgs struct {
 	Leader       string `json:"leader"`
 }
 
+// --8<-- [start:etcd-members]
+
 // etcdMembers lists the members of the node's etcd cluster, as seen by the node's own member.
 func (h *Hooks) etcdMembers(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[EtcdMembers] {
 	var list []agent.EtcdMember
@@ -65,6 +69,8 @@ func (h *Hooks) etcdMembers(ctx context.Context, _ hook.Call, _ hook.None) hook.
 	}
 	return hook.OK(rows, "members: %d", len(rows.Members))
 }
+
+// --8<-- [end:etcd-members]
 
 // etcdLeave takes the node out of etcd.
 func (h *Hooks) etcdLeave(ctx context.Context, c hook.Call, a LeaveArgs) hook.Result[hook.None] {
@@ -111,6 +117,8 @@ func (h *Hooks) etcdRestartUnlock(ctx context.Context, _ hook.Call, a agent.Rest
 	return hook.OK(u, "deleted etcd's restart reservation of %s", u.Holder)
 }
 
+// --8<-- [start:failed]
+
 // failed turns an error of the agent into an answer: DENIED with its reason if the agent refused,
 // and RETRY otherwise, for example when the agent or etcd does not answer.
 func failed[F any](err error) hook.Result[F] {
@@ -119,6 +127,8 @@ func failed[F any](err error) hook.Result[F] {
 	}
 	return hook.Retry[F](agentRetry, "%v", err)
 }
+
+// --8<-- [end:failed]
 
 // agentMargin is the time a hook keeps after its request to the agent ends, so that it can still
 // answer before chalkd's deadline.

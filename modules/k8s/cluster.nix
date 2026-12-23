@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The output k8s-cluster, from which the flavor's units read the cluster. It has two files, below
 # /run/chalkos/outputs/k8s-cluster:
 #
@@ -16,6 +18,7 @@ let
   facts = config.environment.etc."chalkos/flavor-facts.json".source;
 in
 {
+  # --8<-- [start:output]
   chalkos.outputs.k8s-cluster = {
     inputs = [
       "Node"
@@ -39,4 +42,5 @@ in
       "$OUT"
     ];
   };
+  # --8<-- [end:output]
 }

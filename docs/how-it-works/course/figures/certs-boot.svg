@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" role="img">
+  <title>A control plane's certificates from a boot to their renewal</title>
+  <desc>A control plane keeps its materials on STATE, every CA with its key. Two units read them as systemd credentials. k8s-prepare runs once at every boot, issues a set of certificates into the directory /run/k8s/pki and gives the kubelet its client certificate. The static pods mount the directory. Months later k8s-agent writes a renewed set into the directory, the previous set stays in /run/k8s/pki.old while the running pods still mount it, and the static pods then start again on the new set.</desc>
+  <defs>
+    <marker id="certs-boot-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="740" height="300" rx="8"/>
+  <text class="cf-title" x="24" y="35">Control plane</text>
+  <rect class="cf-zone" x="262" y="46" width="216" height="212" rx="6"/>
+  <text class="cf-note" x="304" y="148">both units read the materials</text>
+  <text class="cf-note" x="304" y="162">as systemd credentials</text>
+
+  <g data-part="f-grant">
+    <path class="cf-flow" d="M214,82 H260" marker-end="url(#certs-boot-arrow)"/>
+  </g>
+  <g data-part="f-issue">
+    <path class="cf-flow" d="M470,72 H524" marker-end="url(#certs-boot-arrow)"/>
+  </g>
+  <g data-part="f-renew">
+    <path class="cf-flow" d="M470,222 H498 V94 H524" marker-end="url(#certs-boot-arrow)"/>
+  </g>
+  <g data-part="f-kubelet">
+    <path class="cf-flow" d="M290,108 V140 H119 V194" marker-end="url(#certs-boot-arrow)"/>
+  </g>
+  <g data-part="f-mount">
+    <path class="cf-flow" d="M631,108 V148" marker-end="url(#certs-boot-arrow)"/>
+  </g>
+
+  <g data-part="mat">
+    <rect class="cf-box" x="24" y="56" width="190" height="52" rx="4"/>
+    <path class="cf-glyph" transform="translate(30,70)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="62" y="78">materials on STATE</text>
+    <text class="cf-sub" x="62" y="94">every CA with its key</text>
+  </g>
+  <g data-part="kubelet" data-state="inactive">
+    <rect class="cf-box" x="24" y="196" width="190" height="52" rx="4"/>
+    <text class="cf-label" x="36" y="218">kubelet</text>
+    <text class="cf-sub" x="36" y="234" data-label="kubelet-note">waits for its kubeconfig</text>
+  </g>
+  <g data-part="prepare">
+    <rect class="cf-box" x="270" y="56" width="200" height="52" rx="4"/>
+    <text class="cf-label cf-mono" x="282" y="78">k8s-prepare</text>
+    <text class="cf-sub" x="282" y="94" data-label="prepare-note">runs once at every boot</text>
+  </g>
+  <g data-part="agent" data-state="inactive">
+    <rect class="cf-box" x="270" y="196" width="200" height="52" rx="4"/>
+    <text class="cf-label cf-mono" x="282" y="218">k8s-agent</text>
+    <text class="cf-sub" x="282" y="234" data-label="agent-note">starts after the preparation</text>
+  </g>
+  <g data-part="pki" data-state="empty">
+    <rect class="cf-box" x="526" y="56" width="210" height="52" rx="4"/>
+    <text class="cf-label cf-mono" x="538" y="78">/run/k8s/pki</text>
+    <text class="cf-sub" x="538" y="94" data-label="pki-note">empty: /run is a tmpfs</text>
+  </g>
+  <g data-part="pods" data-state="inactive">
+    <rect class="cf-box" x="526" y="150" width="210" height="52" rx="4"/>
+    <text class="cf-label" x="538" y="172">static pods</text>
+    <text class="cf-sub" x="538" y="188" data-label="pods-note">not running</text>
+  </g>
+  <g data-part="f-old" data-state="absent">
+    <path class="cf-flow" d="M631,244 V204" marker-end="url(#certs-boot-arrow)"/>
+  </g>
+  <g data-part="pki-old" data-state="absent">
+    <rect class="cf-box" x="526" y="244" width="210" height="52" rx="4"/>
+    <text class="cf-label cf-mono" x="538" y="266">/run/k8s/pki.old</text>
+    <text class="cf-sub" x="538" y="282" data-label="old-note">the previous set</text>
+  </g>
+</svg>

@@ -52,7 +52,7 @@ and pods bound to the node that do not run follow as a table:
 | `joined` | A worker. |
 | `joined: <problem>` | A worker whose Node lacks a pod range of one of the cluster's families. |
 | `left etcd; reinstall the node to join the cluster again` | A control plane after [`etcd-leave`](../reference/operations.md#etcd-leave). |
-| `etcd data missing: restore etcd or reinstall the node` | A bootstrapped control plane whose etcd data is gone, as after VAR was lost. |
+| `etcd data missing: restore etcd or reinstall the node` | A bootstrapped control plane whose `/var/lib/etcd` is empty, while its markers in `/var/lib/k8s` remain. |
 
 The lines after the state:
 

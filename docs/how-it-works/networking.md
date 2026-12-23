@@ -11,6 +11,8 @@ picks one address per IP family of the cluster, the control planes share a VIP, 
 pods' traffic between nodes, and kube-proxy and CoreDNS give pods their services and names. The
 diagram shows a cluster of three control planes and two workers on one L2 network, with cp1
 holding the VIP.
+[Addresses, the VIP and pod traffic](course/addresses-the-vip-and-pod-traffic.md), a chapter of
+the course, steps through a packet from pod to pod and through a failover of the VIP.
 
 ```mermaid
 flowchart TD
@@ -413,8 +415,9 @@ A control plane's API server also fails its readiness when its own etcd member i
 VIP moves away from a control plane whose etcd member fails. `chalkctl status` shows each control
 plane's part as `vip: holder` or `vip: standby`, and the descriptor reads it as the role
 `vipHolder`. A node that cannot read its interfaces' addresses shows `vip: unknown` with the reason
-and takes the role, so `vip-release` still runs before its reboot. When the materials change the etcd CAs, as in a rotation, `k8s-vip` releases the VIPs
-and starts the election again with the new materials.
+and takes the role, so `vip-release` still runs before its reboot. When the materials change the
+etcd CAs, as in a rotation, `k8s-vip` releases the VIPs and starts the election again with the new
+materials.
 
 ## flannel carries pod traffic in VXLAN
 

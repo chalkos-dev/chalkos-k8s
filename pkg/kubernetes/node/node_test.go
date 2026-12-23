@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package node
 
 import (
@@ -176,6 +178,8 @@ func currentClient(t *testing.T, s State) pki.CertKey {
 	return pki.CertKey{Certificate: cert + "-----END CERTIFICATE-----\n", Key: rest}
 }
 
+// --8<-- [start:without-share]
+
 func TestPrepareWithoutShare(t *testing.T) {
 	s := testNode(t, kubernetes.KindWorker, "w1", nil)
 	write(t, s.Kubeconfig(), "stale")
@@ -190,6 +194,8 @@ func TestPrepareWithoutShare(t *testing.T) {
 		t.Error("a node without a share is not marked prepared")
 	}
 }
+
+// --8<-- [end:without-share]
 
 func TestPrepareWorker(t *testing.T) {
 	k := secrets(t)

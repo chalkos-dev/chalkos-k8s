@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package registry is the cluster registry of chalkos-k8s: distribution's registry handlers with
 // their filesystem storage, served over TLS with the node certificate.
 //
@@ -233,6 +235,7 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 	for _, ca := range trust.ClusterCAs {
 		roots.AddCert(ca)
 	}
+	// --8<-- [start:check]
 	chains, err := pki.VerifyClient(r.TLS.PeerCertificates, roots, time.Now())
 	if err != nil && need == pki.RoleReader && s.readers != nil {
 		if _, rerr := pki.VerifyClient(r.TLS.PeerCertificates, s.readers, time.Now()); rerr == nil {
@@ -252,6 +255,7 @@ func (s *Server) client(w http.ResponseWriter, r *http.Request, what string, nee
 		return http.StatusForbidden, fmt.Errorf("%s, not of %q", needs, role)
 	}
 	return 0, nil
+	// --8<-- [end:check]
 }
 
 // Local returns the handler for a Unix socket on the node. It asks for no certificate, because the

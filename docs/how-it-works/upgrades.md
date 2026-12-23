@@ -12,6 +12,8 @@ new image, because each image fixes its kubelet's release: `chalkctl upgrade` ro
 through the cluster, control planes first. Both commands follow the flavor's descriptor, whose
 hooks check etcd's quorum, drain and uncordon nodes, and plan a change of the API server by
 Kubernetes's version skew policy. The diagram shows the order of an upgrade.
+[Upgrades behind quorum](course/upgrades-behind-quorum.md), a chapter of the course, steps
+through both rollouts and plays the trail of a reboot behind the quorum gate.
 
 ```mermaid
 flowchart LR
@@ -213,21 +215,22 @@ other restarts back for 30 minutes at most. Then the lease expires and the other
 sooner, while the holder and lease it names hold it.
 
 Once the node is back, after its ready gate, the completion action `etcd-restart-release` deletes
-the reservation, while the node still holds it, as soon as the node's etcd member is a healthy
-voter again. Until then it answers RETRY. The next control plane's gate can then pass at once,
-without waiting for the lease. A renewal releases its own reservation once its member serves the
-renewed certificate and is a healthy voter, and never one a reboot took. A renewal also marks its
-restart in etcd, under `/chalkos/k8s/etcd-restart-renewal`, for five minutes, including when its
-node holds the reservation for a reboot already. While that mark is there, `etcd-restart-release`
-answers RETRY with `waiting for the renewal of cp2's certificates to restart its etcd member`,
-because the kubelet may not have restarted the member on the renewed certificate yet. The agent
-deletes the mark once the member serves that certificate and is a healthy voter. A run that stops or fails
-after its first action and before the reboot runs the same action, which releases the reservation right away. A run that stops while
-the node reboots, or after its gate and before any action, leaves the lease to expire.
+the reservation, while the node still holds it, as soon as the node's etcd member is a healthy voter
+again. Until then it answers RETRY. The next control plane's gate can then pass at once, without
+waiting for the lease. A renewal releases its own reservation once its member serves the renewed
+certificate and is a healthy voter, and never one a reboot took. A renewal also marks its restart in
+etcd, under `/chalkos/k8s/etcd-restart-renewal`, for five minutes, including when its node holds the
+reservation for a reboot already. While that mark is there, `etcd-restart-release` answers RETRY
+with `waiting for the renewal of cp2's certificates to restart its etcd member`, because the kubelet
+may not have restarted the member on the renewed certificate yet. The agent deletes the mark once
+the member serves that certificate and is a healthy voter. A run that stops or fails after its first
+action and before the reboot runs the same action. The node's member is still a healthy voter then,
+so the action releases the reservation right away, unless a renewal's mark is there. A run that
+stops while the node reboots, or after its gate and before any action, leaves the lease to expire.
 
-The hook reads etcd's members to decide whether the node's reboot restarts one. A control plane
-that is no etcd member reserves nothing, and workers never run the actions. With fewer than three voters, etcd
-loses its quorum with any member, so a reservation would protect nothing: the reboot goes on
+The hook reads etcd's members to decide whether the node's reboot restarts one. A control plane that
+is no etcd member reserves nothing, and workers never run the actions. With fewer than three voters,
+etcd loses its quorum with any member, so a reservation would protect nothing: the reboot goes on
 without one, as a renewal does.
 
 Before a reboot, `chalkctl k8s etcd-restart-lock` shows who holds the reservation:
@@ -259,16 +262,17 @@ a controller, which nothing would start elsewhere; the hook's message names thos
 5 minutes for the evicted pods to go.
 
 A node with pods that have emptyDir volumes is not drained by default, because an eviction deletes
-their data. The drain stops, the node stays cordoned, and the hook says how to go on:
+their data. The drain stops, and the hook says how to go on:
 
 ```text
 drain w1: pods default/cache have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them; it stays cordoned
 ```
 
 `--set k8s.deleteEmptyDir=true` evicts them, and their data goes. A drain whose pods do not stop in
-time, or whose evictions the API server refuses for good, stops the run and leaves the node
-cordoned. A node is uncordoned only if the
-annotation shows that a run cordoned it, so a node an operator cordoned stays cordoned.
+time, or whose evictions the API server refuses for good, stops the run as well. After a failed
+drain the run still runs the completion action `uncordon`, so the node is schedulable again when
+the run ends. A node is uncordoned only if the annotation shows that a run cordoned it, so a node an
+operator cordoned stays cordoned.
 
 For recovery when the cluster cannot serve an upgrade, `chalkctl upgrade <node> --recover` skips
 the descriptor's preflight, facts, roles and steps: it neither drains nor uncordons nodes, and
@@ -276,12 +280,14 @@ still waits for the new boot's health checks, as [Recover a node whose cluster i
 unavailable](https://chalkos.dev/operate/upgrade/#recover-a-node-whose-cluster-is-unavailable)
 explains.
 
-## A stopped run leaves its nodes cordoned
+## A stopped run leaves a node cordoned only after its reboot
 
-A run stops at the first node that fails. A node that rolled back stays cordoned for an operator to
-look at, and keeps etcd's restart reservation until its lease expires. A run also stops when a drain fails, when a control plane would take etcd's quorum with
-it, or when a node does not come back healthy and Ready in time. The engine records where the run
-stopped, and `--resume` continues it, as [Runs, fencing and
+A run stops at the first node that fails. A node that rolled back, or that did not come back
+healthy and Ready in time, stays cordoned for an operator to look at, and keeps etcd's restart
+reservation until its lease expires. A run also stops when a drain fails or when a control plane
+would take etcd's quorum with it. Such a node has not rebooted. If the run had started to hold it,
+the completion actions `uncordon` and `etcd-restart-release` release it again. The engine records
+where the run stopped, and `--resume` continues it, as [Runs, fencing and
 resuming](https://chalkos.dev/operate/runs/) describes. Running the same command again continues
 from what the nodes run: a node that runs the new image with a blessed boot is skipped, or only
 uncordoned once its Node is Ready.

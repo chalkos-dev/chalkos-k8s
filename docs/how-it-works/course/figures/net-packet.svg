@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 426" role="img">
+  <title>The path of a packet between pods on two nodes</title>
+  <desc>Two nodes. On node1, a packet leaves pod a, crosses the bridge cni0 and reaches the device flannel.1, which wraps it in VXLAN and sends it from eth0. On node2 the packet arrives on eth0, the table k8s-vxlan marks it, the firewall accepts the mark, flannel.1 unwraps it and the bridge cni0 hands it to pod b. A panel shows the packet's inner addresses, its outer addresses and its mark. A forged packet reaches the same table and gets no mark.</desc>
+  <defs>
+    <marker id="net-packet-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="packet">
+    <rect class="cf-box" x="10" y="10" width="426" height="122" rx="5"/>
+    <text class="cf-label" x="24" y="33">The packet</text>
+    <text class="cf-sub" x="24" y="59">inner</text>
+    <text class="cf-sub cf-mono" x="80" y="59" data-label="pkt-inner">10.244.1.5 to 10.244.2.7</text>
+    <text class="cf-sub" x="24" y="83">outer</text>
+    <text class="cf-sub cf-mono" x="80" y="83" data-label="pkt-outer">none</text>
+    <text class="cf-sub" x="24" y="107">mark</text>
+    <text class="cf-sub cf-mono" x="80" y="107" data-label="pkt-mark">none</text>
+  </g>
+
+  <rect class="cf-machine" x="10" y="144" width="300" height="272" rx="8"/>
+  <text class="cf-title" x="22" y="169">node1</text>
+  <rect class="cf-machine" x="450" y="10" width="300" height="406" rx="8"/>
+  <text class="cf-title" x="462" y="35">node2</text>
+
+  <g data-part="f-a1">
+    <path class="cf-flow" d="M160,222 V239" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-a2">
+    <path class="cf-flow" d="M160,282 V299" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-a3">
+    <path class="cf-flow" d="M160,342 V359" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="wire">
+    <path class="cf-flow" d="M298,381 H461" marker-end="url(#net-packet-arrow)"/>
+    <text class="cf-note cf-middle" x="380" y="398">the network</text>
+  </g>
+  <g data-part="f-b1">
+    <path class="cf-flow" d="M600,360 V343" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-b2">
+    <path class="cf-flow" d="M600,300 V283" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-b3">
+    <path class="cf-flow" d="M600,240 V223" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-b4">
+    <path class="cf-flow" d="M600,180 V163" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-b5">
+    <path class="cf-flow" d="M600,120 V103" marker-end="url(#net-packet-arrow)"/>
+  </g>
+  <g data-part="f-forged" data-state="absent">
+    <path class="cf-flow" d="M438,321 H461" marker-end="url(#net-packet-arrow)"/>
+  </g>
+
+  <g data-part="pod-a">
+    <rect class="cf-box" x="22" y="180" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="34" y="197">pod a</text>
+    <text class="cf-sub cf-mono" x="34" y="213">10.244.1.5</text>
+  </g>
+  <g data-part="cni-a">
+    <rect class="cf-box" x="22" y="240" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="34" y="257">cni0</text>
+    <text class="cf-sub" x="34" y="273">the bridge of the pods on node1</text>
+  </g>
+  <g data-part="flannel-a">
+    <rect class="cf-box" x="22" y="300" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="34" y="317">flannel.1</text>
+    <text class="cf-sub" x="34" y="333">wraps the packet in VXLAN</text>
+  </g>
+  <g data-part="eth-a">
+    <rect class="cf-box" x="22" y="360" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="34" y="377">eth0</text>
+    <text class="cf-sub" x="34" y="393">10.0.0.21, the node address</text>
+  </g>
+
+  <g data-part="pod-b">
+    <rect class="cf-box" x="462" y="60" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="474" y="77">pod b</text>
+    <text class="cf-sub cf-mono" x="474" y="93">10.244.2.7</text>
+  </g>
+  <g data-part="cni-b">
+    <rect class="cf-box" x="462" y="120" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="474" y="137">cni0</text>
+    <text class="cf-sub" x="474" y="153">the bridge of the pods on node2</text>
+  </g>
+  <g data-part="flannel-b">
+    <rect class="cf-box" x="462" y="180" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="474" y="197">flannel.1</text>
+    <text class="cf-sub" x="474" y="213">unwraps the packet</text>
+  </g>
+  <g data-part="fw">
+    <rect class="cf-box" x="462" y="240" width="276" height="42" rx="4"/>
+    <path class="cf-glyph" transform="translate(708,249)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="474" y="257">the firewall</text>
+    <text class="cf-sub" x="474" y="273" data-label="fw-note">accepts UDP 8472 only with the mark</text>
+  </g>
+  <g data-part="vxlan">
+    <rect class="cf-box" x="462" y="300" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="474" y="317">table k8s-vxlan</text>
+    <text class="cf-sub" x="474" y="333" data-label="vxlan-note">marks UDP 8472 sent to 10.0.0.22</text>
+  </g>
+  <g data-part="eth-b">
+    <rect class="cf-box" x="462" y="360" width="276" height="42" rx="4"/>
+    <text class="cf-label" x="474" y="377">eth0</text>
+    <text class="cf-sub" x="474" y="393">10.0.0.22, the node address</text>
+  </g>
+
+  <g data-part="forged" data-state="absent">
+    <rect class="cf-box" x="322" y="300" width="116" height="42" rx="4"/>
+    <text class="cf-label" x="330" y="317">a forged packet</text>
+    <text class="cf-sub" x="330" y="333">to UDP port 8472</text>
+  </g>
+</svg>

@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 398" role="img">
+  <title>Three control planes and the VIP</title>
+  <desc>A client connects to the VIP 10.0.0.10. Three control planes, cp1, cp2 and cp3, each have an interface eth0 with their own address, the unit k8s-vip and a kube-apiserver. Each k8s-vip checks its own API server and takes part in an election in etcd under /chalkos/vip. The VIP is on the eth0 of cp1, which leads the election, and the client's traffic arrives there. On cp2 and cp3 the place of the VIP is empty.</desc>
+  <defs>
+    <marker id="net-vip-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="96" width="240" height="212" rx="8"/>
+  <text class="cf-title" x="22" y="121">cp1</text>
+  <rect class="cf-machine" x="260" y="96" width="240" height="212" rx="8"/>
+  <text class="cf-title" x="272" y="121">cp2</text>
+  <rect class="cf-machine" x="510" y="96" width="240" height="212" rx="8"/>
+  <text class="cf-title" x="522" y="121">cp3</text>
+
+  <g data-part="c-1">
+    <path class="cf-flow" d="M320,54 V75 H186 V131" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="c-2" data-state="absent">
+    <path class="cf-flow" d="M380,54 V75 H436 V131" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="c-3" data-state="absent">
+    <path class="cf-flow" d="M440,54 V75 H686 V131" marker-end="url(#net-vip-arrow)"/>
+  </g>
+
+  <g data-part="e-1">
+    <path class="cf-flow" d="M200,236 V339" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="e-2">
+    <path class="cf-flow" d="M450,236 V339" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="e-3">
+    <path class="cf-flow" d="M700,236 V339" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="h-1">
+    <path class="cf-flow" d="M91,236 V251" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="h-2">
+    <path class="cf-flow" d="M341,236 V251" marker-end="url(#net-vip-arrow)"/>
+  </g>
+  <g data-part="h-3">
+    <path class="cf-flow" d="M591,236 V251" marker-end="url(#net-vip-arrow)"/>
+  </g>
+
+  <g data-part="client">
+    <rect class="cf-box" x="250" y="10" width="260" height="44" rx="4"/>
+    <text class="cf-label" x="262" y="28">a client of the API</text>
+    <text class="cf-sub" x="262" y="44">connects to 10.0.0.10, port 6443</text>
+  </g>
+
+  <g data-part="eth-1">
+    <rect class="cf-box" x="22" y="132" width="104" height="44" rx="4"/>
+    <text class="cf-label" x="32" y="150">eth0</text>
+    <text class="cf-sub cf-mono" x="32" y="166">10.0.0.11</text>
+  </g>
+  <g data-part="vip-1" data-state="active">
+    <rect class="cf-box" x="134" y="132" width="104" height="44" rx="4"/>
+    <text class="cf-label" x="144" y="150">the VIP</text>
+    <text class="cf-sub cf-mono" x="144" y="166">10.0.0.10/32</text>
+  </g>
+  <g data-part="agent-1">
+    <rect class="cf-box" x="22" y="192" width="216" height="44" rx="4"/>
+    <text class="cf-label" x="32" y="210">k8s-vip</text>
+    <text class="cf-sub" x="32" y="226" data-label="role-1">holder: renews its lease</text>
+  </g>
+  <g data-part="api-1">
+    <rect class="cf-box" x="22" y="252" width="138" height="44" rx="4"/>
+    <text class="cf-label" x="32" y="270">kube-apiserver</text>
+    <text class="cf-sub" x="32" y="286" data-label="ready-1">/readyz: ok</text>
+  </g>
+
+  <g data-part="eth-2">
+    <rect class="cf-box" x="272" y="132" width="104" height="44" rx="4"/>
+    <text class="cf-label" x="282" y="150">eth0</text>
+    <text class="cf-sub cf-mono" x="282" y="166">10.0.0.12</text>
+  </g>
+  <g data-part="vip-2" data-state="empty">
+    <rect class="cf-box" x="384" y="132" width="104" height="44" rx="4"/>
+    <text class="cf-label" x="394" y="150">the VIP</text>
+    <text class="cf-sub cf-mono" x="394" y="166">10.0.0.10/32</text>
+  </g>
+  <g data-part="agent-2">
+    <rect class="cf-box" x="272" y="192" width="216" height="44" rx="4"/>
+    <text class="cf-label" x="282" y="210">k8s-vip</text>
+    <text class="cf-sub" x="282" y="226" data-label="role-2">standby: campaigns</text>
+  </g>
+  <g data-part="api-2">
+    <rect class="cf-box" x="272" y="252" width="138" height="44" rx="4"/>
+    <text class="cf-label" x="282" y="270">kube-apiserver</text>
+    <text class="cf-sub" x="282" y="286" data-label="ready-2">/readyz: ok</text>
+  </g>
+
+  <g data-part="eth-3">
+    <rect class="cf-box" x="522" y="132" width="104" height="44" rx="4"/>
+    <text class="cf-label" x="532" y="150">eth0</text>
+    <text class="cf-sub cf-mono" x="532" y="166">10.0.0.13</text>
+  </g>
+  <g data-part="vip-3" data-state="empty">
+    <rect class="cf-box" x="634" y="132" width="104" height="44" rx="4"/>
+    <text class="cf-label" x="644" y="150">the VIP</text>
+    <text class="cf-sub cf-mono" x="644" y="166">10.0.0.10/32</text>
+  </g>
+  <g data-part="agent-3">
+    <rect class="cf-box" x="522" y="192" width="216" height="44" rx="4"/>
+    <text class="cf-label" x="532" y="210">k8s-vip</text>
+    <text class="cf-sub" x="532" y="226" data-label="role-3">standby: campaigns</text>
+  </g>
+  <g data-part="api-3">
+    <rect class="cf-box" x="522" y="252" width="138" height="44" rx="4"/>
+    <text class="cf-label" x="532" y="270">kube-apiserver</text>
+    <text class="cf-sub" x="532" y="286" data-label="ready-3">/readyz: ok</text>
+  </g>
+
+  <g data-part="etcd">
+    <rect class="cf-box" x="10" y="340" width="740" height="48" rx="5"/>
+    <text class="cf-label" x="22" y="360">etcd, with a member on each control plane</text>
+    <text class="cf-sub" x="22" y="377" data-label="etcd-note">election under /chalkos/vip: cp1 leads with a lease of 10 seconds</text>
+  </g>
+</svg>

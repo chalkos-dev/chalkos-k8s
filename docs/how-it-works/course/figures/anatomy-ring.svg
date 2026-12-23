@@ -1,0 +1,175 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 672" role="img">
+  <title>What the k8s flavor puts on each extension point of chalkos</title>
+  <desc>The base of chalkos stands in the middle with its three parts: the engine in chalkctl and the chalkos controller, chalkd on the node, and the config pipeline inside chalkd. Fifteen extension points surround it, each with what chalkos-k8s puts there and the module that declares it. The engine reads three from the image's files: the orchestration descriptor from orchestration.nix, the operations and rotations from operations.nix and rotations.nix, and the materials from secrets.nix. The pipeline calls five at each delivery: kinds and rules from kinds.nix, the output k8s-cluster from cluster.nix, and effects and units from node.nix and agent.nix. chalkd runs five on the node: the hooks and the delivery check from hooks.nix, boot health, the diagnostic k8s-registry, and status. Tests come from default.nix and the directories tests and sim, and the flavor has no chalkctl plugin. Below stand the three programs these points name: chalkos-k8s, chalkos-k8s-hooks and chalkos-k8s-registry.</desc>
+  <defs>
+    <marker id="anatomy-ring-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-zone" x="10" y="10" width="740" height="98" rx="6"/>
+  <text class="cf-note" x="22" y="27">read by the engine from the image's files</text>
+  <rect class="cf-zone" x="10" y="120" width="236" height="360" rx="6"/>
+  <text class="cf-note" x="22" y="137">called by the pipeline, in this order</text>
+  <rect class="cf-zone" x="490" y="120" width="260" height="360" rx="6"/>
+  <text class="cf-note" x="502" y="137">run by chalkd on the node</text>
+  <rect class="cf-zone" x="10" y="564" width="740" height="98" rx="6"/>
+  <text class="cf-note" x="22" y="581">the flavor's programs, which the points name</text>
+
+  <rect class="cf-machine" x="258" y="146" width="220" height="322" rx="8"/>
+  <text class="cf-title" x="272" y="173">The base</text>
+  <text class="cf-sub cf-middle" x="368" y="456">the same in every image of chalkos</text>
+
+  <g data-part="f-read">
+    <path class="cf-flow" d="M424,190 V110" marker-end="url(#anatomy-ring-arrow)"/>
+    <text class="cf-note" x="431" y="132">reads</text>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M368,256 V272" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+  <g data-part="f-run">
+    <path class="cf-flow" d="M368,338 V354" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+  <g data-part="f-pipeline">
+    <path class="cf-flow" d="M270,387 H248" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+  <g data-part="f-hooks">
+    <path class="cf-flow" d="M466,305 H488" marker-end="url(#anatomy-ring-arrow)"/>
+  </g>
+
+  <g data-part="engine">
+    <rect class="cf-box" x="270" y="190" width="196" height="66" rx="5"/>
+    <text class="cf-label" x="282" y="211">engine</text>
+    <text class="cf-sub" x="282" y="228">in chalkctl and the controller</text>
+    <text class="cf-sub" x="282" y="243">follows the descriptor</text>
+  </g>
+  <g data-part="chalkd">
+    <rect class="cf-box" x="270" y="272" width="196" height="66" rx="5"/>
+    <text class="cf-label" x="282" y="293">chalkd</text>
+    <text class="cf-sub" x="282" y="310">the node API and the hook service</text>
+    <text class="cf-sub" x="282" y="325">runs what the image names</text>
+  </g>
+  <g data-part="pipeline">
+    <rect class="cf-box" x="270" y="354" width="196" height="66" rx="5"/>
+    <text class="cf-label" x="282" y="375">config pipeline</text>
+    <text class="cf-sub" x="282" y="392">inside chalkd</text>
+    <text class="cf-sub" x="282" y="407">checks and applies a delivery</text>
+  </g>
+
+  <g data-part="descriptor">
+    <rect class="cf-box" x="22" y="36" width="232" height="60" rx="5"/>
+    <path class="cf-glyph" transform="translate(224,41)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="56">orchestration descriptor</text>
+    <text class="cf-sub" x="34" y="73">control planes first, one at a time</text>
+    <text class="cf-sub cf-mono" x="34" y="88">orchestration.nix</text>
+  </g>
+  <g data-part="operations">
+    <rect class="cf-box" x="264" y="36" width="232" height="60" rx="5"/>
+    <text class="cf-label" x="276" y="56">operations and rotations</text>
+    <text class="cf-sub" x="276" y="73">chalkctl k8s, and three rotations</text>
+    <text class="cf-sub cf-mono" x="276" y="88">operations.nix rotations.nix</text>
+  </g>
+  <g data-part="materials">
+    <rect class="cf-box" x="506" y="36" width="232" height="60" rx="5"/>
+    <path class="cf-glyph" transform="translate(708,41)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="518" y="56">materials</text>
+    <text class="cf-sub" x="518" y="73">four CAs, two keys, one certificate</text>
+    <text class="cf-sub cf-mono" x="518" y="88">secrets.nix</text>
+  </g>
+
+  <g data-part="kinds">
+    <rect class="cf-box" x="22" y="146" width="212" height="58" rx="5"/>
+    <path class="cf-glyph" transform="translate(204,151)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="166">kinds</text>
+    <text class="cf-sub" x="34" y="182">seven kinds of k8s.chalkos.dev</text>
+    <text class="cf-sub cf-mono" x="34" y="196">kinds.nix</text>
+  </g>
+  <g data-part="rules">
+    <rect class="cf-box" x="22" y="212" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="232">rules and facts</text>
+    <text class="cf-sub" x="34" y="248">settings a held material fixes</text>
+    <text class="cf-sub cf-mono" x="34" y="262">kinds.nix</text>
+  </g>
+  <g data-part="outputs">
+    <rect class="cf-box" x="22" y="278" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="298">outputs</text>
+    <text class="cf-sub" x="34" y="314">k8s-cluster, and one per feature</text>
+    <text class="cf-sub cf-mono" x="34" y="328">cluster.nix</text>
+  </g>
+  <g data-part="effects">
+    <rect class="cf-box" x="22" y="344" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="364">effects</text>
+    <text class="cf-sub" x="34" y="380">restart or reload the units</text>
+    <text class="cf-sub cf-mono" x="34" y="394">node.nix agent.nix</text>
+  </g>
+  <g data-part="units">
+    <rect class="cf-box" x="22" y="410" width="212" height="58" rx="5"/>
+    <text class="cf-label" x="34" y="430">units</text>
+    <text class="cf-sub" x="34" y="446">prepare, kubelet, agent, VIP</text>
+    <text class="cf-sub cf-mono" x="34" y="460">node.nix agent.nix</text>
+  </g>
+
+  <g data-part="hooks">
+    <rect class="cf-box" x="502" y="146" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="166">hooks</text>
+    <text class="cf-sub" x="514" y="182">one program serves every hook</text>
+    <text class="cf-sub cf-mono" x="514" y="196">hooks.nix</text>
+  </g>
+  <g data-part="delivery-check">
+    <rect class="cf-box" x="502" y="212" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="232">delivery check</text>
+    <text class="cf-sub" x="514" y="248">check-delivery, on the materials</text>
+    <text class="cf-sub cf-mono" x="514" y="262">hooks.nix</text>
+  </g>
+  <g data-part="health">
+    <rect class="cf-box" x="502" y="278" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="298">boot health</text>
+    <text class="cf-sub" x="514" y="314">two units and the hook node-health</text>
+    <text class="cf-sub cf-mono" x="514" y="328">agent.nix orchestration.nix</text>
+  </g>
+  <g data-part="diagnostics">
+    <rect class="cf-box" x="502" y="344" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="364">diagnostics</text>
+    <text class="cf-sub" x="514" y="380">k8s-registry, the registry's catalog</text>
+    <text class="cf-sub cf-mono" x="514" y="394">registry.nix</text>
+  </g>
+  <g data-part="status">
+    <rect class="cf-box" x="502" y="410" width="236" height="58" rx="5"/>
+    <text class="cf-label" x="514" y="430">status</text>
+    <text class="cf-sub" x="514" y="446">the hook status and six certificates</text>
+    <text class="cf-sub cf-mono" x="514" y="460">orchestration.nix agent.nix</text>
+  </g>
+
+  <g data-part="tests">
+    <rect class="cf-box" x="10" y="492" width="365" height="60" rx="5"/>
+    <path class="cf-glyph" transform="translate(345,497)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="22" y="512">tests</text>
+    <text class="cf-sub" x="22" y="529">the examples, the refusals and simulated runs</text>
+    <text class="cf-sub cf-mono" x="22" y="544">default.nix tests/ sim/</text>
+  </g>
+  <g data-part="plugin">
+    <rect class="cf-box" x="385" y="492" width="365" height="60" rx="5"/>
+    <text class="cf-label" x="397" y="512">chalkctl plugin</text>
+    <text class="cf-sub" x="397" y="529">none: the stock chalkctl drives the flavor</text>
+    <text class="cf-sub" x="397" y="544">from the descriptor in the image</text>
+  </g>
+
+  <g data-part="prog-k8s">
+    <rect class="cf-box" x="22" y="590" width="232" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="34" y="610">chalkos-k8s</text>
+    <text class="cf-sub" x="34" y="627">renders and checks the outputs,</text>
+    <text class="cf-sub" x="34" y="642">and runs in the units</text>
+  </g>
+  <g data-part="prog-hooks">
+    <rect class="cf-box" x="264" y="590" width="232" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="276" y="610">chalkos-k8s-hooks</text>
+    <text class="cf-sub" x="276" y="627">answers each hook, mostly by asking</text>
+    <text class="cf-sub" x="276" y="642">the agent on its socket</text>
+  </g>
+  <g data-part="prog-registry">
+    <rect class="cf-box" x="506" y="590" width="232" height="60" rx="5"/>
+    <text class="cf-label cf-mono" x="518" y="610">chalkos-k8s-registry</text>
+    <text class="cf-sub" x="518" y="627">serves the cluster registry,</text>
+    <text class="cf-sub" x="518" y="642">on the nodes that serve it</text>
+  </g>
+</svg>

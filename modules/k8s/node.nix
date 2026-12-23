@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # Prepares the node and runs its kubelet. k8s-prepare picks the node's addresses and writes the
 # kubelet's files. On a control plane it also writes the control plane's certificates and static
 # pods. It works from the output k8s-cluster and the materials it is granted. Without a cluster
@@ -109,12 +111,14 @@ in
       "network-online.target"
     ];
     unitConfig = {
+      # --8<-- [start:kubelet-condition]
       # A node that left its cluster still has the prepared files. Checking the cluster output as
       # well keeps its kubelet from starting again.
       ConditionPathExists = [
         "/run/chalkos/outputs/k8s-cluster/cluster.json"
         "${run}/kubelet/kubeconfig"
       ];
+      # --8<-- [end:kubelet-condition]
       RequiresMountsFor = [
         "/var/lib/etcd"
         "/var/lib/kubelet"
