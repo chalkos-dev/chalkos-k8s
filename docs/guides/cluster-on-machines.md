@@ -238,7 +238,10 @@ kubeconfig out of git.
     ```
 
     `<tag>` is the release's tag, and `<digest>` the image's digest from the release notes. The
-    release notes' `cosign verify` command checks the image's signature.
+    release notes' `cosign verify` command checks the image's signature. The digest covers the
+    x86-64 and the arm64 image. For arm64 machines, set
+    [`architecture: arm64`](https://chalkos.dev/reference/cluster-files/#architecture) on their
+    MachinePool, since they get the x86-64 image without it.
 
     The secrets file holds no Kubernetes CAs yet: `gen secrets` ran while `chalkos.yaml` named
     your own image, which was not built. Generate the CAs and keys the published image declares.
@@ -261,7 +264,9 @@ kubeconfig out of git.
     from the chalkos release that the chalkos-k8s release builds on, and check it against the
     release's `SHA256SUMS` and signature, as
     [Download chalkctl and the installer](https://chalkos.dev/get-started/releases/#download-chalkctl-and-the-installer)
-    shows. The installer carries no config of any node.
+    shows. The installer carries no config of any node. It boots x86-64 machines only. For arm64
+    machines, build the installer yourself on an arm64 builder, with
+    [`system`](https://chalkos.dev/reference/mkimages/#system) set to `aarch64-linux`.
 
 === "Your own image"
 
@@ -509,22 +514,27 @@ one at a time, so the Kubernetes API stays up:
 
 === "Published image"
 
-    Name the new release's image by its digest in `chalkos.yaml`, as in
+    Set the tag of `inputs.chalkos-k8s.url` in `flake.nix` to the new release, update the flake's
+    lock and enter the shell again, so that chalkctl matches the image. Name the new release's image
+    by its digest in `chalkos.yaml`, as in
     [Get the image and the installer](#get-the-image-and-the-installer), and roll it out with
     [`chalkctl upgrade`](https://chalkos.dev/reference/cli/chalkctl_upgrade/). Each node pulls the
     image from the registry:
 
     ```sh
+    nix flake update chalkos-k8s
+    nix develop
     chalkctl validate
     chalkctl upgrade --secrets=cluster.json
     ```
 
 === "Your own image"
 
-    Update the flake's lock to the new chalkos-k8s release, enter the shell again so that chalkctl
-    matches the image, build the image again, sign it again when the cluster uses
+    Set the tag of `inputs.chalkos-k8s.url` in `flake.nix` to the new release, update the flake's
+    lock, enter the shell again so that chalkctl matches the image, build the image again, sign it
+    again when the cluster uses
     [Secure Boot](../k8s/secure-boot.md#upgrade-with-secure-boot), and roll it out with
-    `chalkctl upgrade`. A change to `flake.nix` takes the same steps:
+    `chalkctl upgrade`. Another change to `flake.nix` takes the same steps:
 
     ```sh
     nix flake update chalkos-k8s

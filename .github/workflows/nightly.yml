@@ -26,9 +26,10 @@ jobs:
       issues: write
       pull-requests: read
 
-  # Compares the packages in each release image with the CVEs of the National Vulnerability
+  # Compares the packages in each x86-64 release image with the CVEs of the National Vulnerability
   # Database. The findings go to the run's summary and to the artifact vulnix, one JSON file per
-  # image. The job fails only when the scan itself fails.
+  # image. The job fails only when the scan itself fails. The arm64 images are not scanned: their
+  # packages come from the same nixpkgs in the same versions.
   #
   # The packages come from chalkos's nixpkgs, so the fix for a CVE is usually an update of chalkos.
   # Matches that do not apply are listed with a reason in two whitelists:

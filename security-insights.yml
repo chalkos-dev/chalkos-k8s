@@ -3,7 +3,7 @@
 # with each change, and last-reviewed when the file has been checked against the repository.
 header:
   schema-version: 2.2.0
-  last-updated: "2026-12-06"
+  last-updated: "2026-12-23"
   last-reviewed: "2026-12-06"
   url: https://raw.githubusercontent.com/chalkos-dev/chalkos-k8s/main/security-insights.yml
 
@@ -55,7 +55,7 @@ repository:
     changelog: https://github.com/chalkos-dev/chalkos-k8s/releases/tag/v{version}
     distribution-points:
       - uri: https://github.com/chalkos-dev/chalkos-k8s/releases
-        comment: The releases release-please tags; their images and assets come later.
+        comment: The releases release-please tags, with the images' SBOMs, checksums and digests.
   security:
     assessments:
       self:
@@ -92,7 +92,7 @@ repository:
           release: false
         results: {}
         comment: >-
-          Matches the packages of each release image's NixOS system against the CVEs of the
+          Matches the packages of each x86-64 release image's NixOS system against the CVEs of the
           National Vulnerability Database every night, in the vulnix job of
           .github/workflows/nightly.yml, and reports them in the run's summary.
       - name: Renovate

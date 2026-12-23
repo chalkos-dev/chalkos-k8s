@@ -99,12 +99,12 @@ the job `arm64` [builds the arm64 images](#run-the-tests) on an arm64 runner. Th
 request also runs `release-pr`, as [Release](#release) describes.
 
 A push to `main` runs `nix flake check`, govulncheck, the container test and `arm64`. The nightly
-workflow runs daily at 02:17 UTC or on manual dispatch. It adds every VM and end-to-end
-check exported by the flake, including HA, each in a separate job. A failure opens
-the issue labelled `ci-failure`, or comments on the open one. The nightly run also scans the
-release images' packages with vulnix and opens an issue labelled `security` for a CVE with a CVSS
-v3 score of 7 or more. Matches that do not apply go in `.github/vulnix-whitelist.toml` with their
-reason, or in chalkos's whitelist when the package comes from chalkos.
+workflow runs daily at 02:17 UTC or on manual dispatch. It adds every VM and end-to-end check
+exported by the flake, including HA, each in a separate job. A failure opens the issue labelled
+`ci-failure`, or comments on the open one. The nightly run also scans the x86-64 release images'
+packages with vulnix and opens an issue labelled `security` for a CVE with a CVSS v3 score of 7 or
+more. Matches that do not apply go in `.github/vulnix-whitelist.toml` with their reason, or in
+chalkos's whitelist when the package comes from chalkos.
 
 ## Dependencies
 
@@ -162,13 +162,22 @@ and its changelog. To release:
 2. Tick the box "main has settled" at the end of the pull request's description, and mark the pull
    request ready for review.
 3. Merge it once `result` passes. release-please then tags the release, and the same workflow run
-   publishes it.
+   publishes it. It builds each image for x86-64 and arm64 on a runner of that architecture, and
+   joins the two under the release's tag once every build has succeeded.
 
 The CI job `release-pr` fails unless the box is ticked, the pull request holds one commit,
 release-please's, on `main`'s latest commit, and the `release` workflow's run for that commit has
 completed. Each push to `main` rebuilds the pull request and clears the box, so tick it again once
 that run has completed. Do not press Update branch: its merge commit holds none of the release's
 changes, and `release-pr` refuses it.
+
+A change to the `release` workflow can be tried before it merges. A dry run on its branch builds
+every image, SBOM and containerDisk of the release and publishes nothing. It does not cover the
+pushes, the signatures and the job `tag`, which run only when a release is published:
+
+```sh
+gh workflow run release.yml --ref <branch>
+```
 
 ## Licence
 

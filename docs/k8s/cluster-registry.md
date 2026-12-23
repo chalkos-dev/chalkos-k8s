@@ -169,46 +169,46 @@ CA takes effect at once.
 
 chalkd pulls an upgrade's image from the cluster registry as it pulls from any mirror. The images
 keep their canonical references, such as `ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal`, and
-the registry holds them below the host's name, as it holds container images. `chalkbuild pull`
-and `chalkbuild push` copy them and check each part as a node does.
+the registry holds them below the host's name, as it holds container images. `chalkbuild copy`
+copies the published images, and `chalkbuild push` pushes those you build yourself.
 
 The steps reuse the client file `admin.json` of [Push the images](#push-the-images).
 
 ### Pull the images outside
 
-On a machine that reaches ghcr.io, pull each image by its tag and digest into an OCI layout with
-[`chalkbuild pull --layout`](https://chalkos.dev/reference/cli/chalkbuild_pull/). The layout keeps
-the manifest as the registry serves it, so the digest stays the published one:
+List the images in `os-refs.txt`, one on each line, by the tag and digest of the release notes. On
+a machine that reaches ghcr.io, copy them into an OCI layout:
 
 ```sh
-os_refs="ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>"
-for ref in $os_refs; do
-  chalkbuild pull --layout "$ref" "images/os/${ref%%@*}"
-done
+echo "ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>" >os-refs.txt
+chalkbuild copy --refs os-refs.txt --to images/os
 ```
 
-The tag goes into the directory's name, so the push below names the image by it and
-`chalkctl k8s registry-list` lists the tag.
+The digest covers the images of x86-64 and arm64. `chalkbuild copy` copies both and keeps every
+manifest as the registry serves it, so the digest stays the published one. To serve one architecture
+only, use that image's digest from the release notes, here and in the cluster files.
 
 ### Push them to every endpoint
 
-The registry takes pushes from an admin certificate alone. `chalkbuild push --client-file`
-presents the certificate of a client file and verifies the registry by its cluster CA:
+The registry takes pushes from an admin certificate alone. `--client-file` presents the certificate
+of a client file and verifies the registry by its cluster CA:
 
 ```sh
-endpoints="192.168.1.11 192.168.1.12 192.168.1.13"
-for ref in $os_refs; do
-  for endpoint in $endpoints; do
-    chalkbuild push --client-file admin.json \
-      "images/os/${ref%%@*}" "$endpoint:5000/${ref%%@*}"
-  done
-done
+chalkbuild copy --from images/os --refs os-refs.txt --client-file admin.json \
+  --to 192.168.1.11:5000 --to 192.168.1.12:5000 --to 192.168.1.13:5000
 ```
 
-`chalkbuild push` prints each image's reference by digest, which is the published digest. An
-image you build yourself goes the same way, from the layout `chalkbuild oci` writes; its digest is
-its own. chalkbuild takes IPv6 endpoints in brackets, such as
-`[fdc8:a1b2:c3d4:ff::11]:5000/ghcr.io/…`.
+`chalkctl k8s registry-list` then lists each image by its tag.
+
+An image you build yourself goes to each endpoint with
+[`chalkbuild push`](https://chalkos.dev/reference/cli/chalkbuild_push/), from the layout
+`chalkbuild oci` writes. The command prints the image's reference by digest, which the cluster files
+name. chalkbuild takes IPv6 endpoints in brackets:
+
+```sh
+chalkbuild push --client-file admin.json images/oci/node-metal \
+  "[fdc8:a1b2:c3d4:ff::11]:5000/ghcr.io/alice/node-metal:1"
+```
 
 ### Point the nodes at the registry
 
@@ -273,10 +273,12 @@ chalkctl upgrade --cluster lab cp1 --until stage --secrets lab.json
 chalkctl logs cp1 --unit chalkd.service | grep 'pulled from'
 ```
 
-The line ends in `pulled from ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<digest>`,
-the canonical reference, whichever endpoint served the image. chalkd tries the endpoints in the
-order of the `Mirror`, then ghcr.io itself. A pull that fails at every endpoint names each one it
-passed over. `chalkctl node activate cp1`, or a full `chalkctl upgrade`, goes on from there.
+The line ends in `pulled from ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<image digest>`,
+the canonical reference, whichever endpoint served the image. `<image digest>` is the digest of the
+image for the node's architecture. It differs from the digest in the cluster files when that one
+covers both architectures; the release notes list the digest of each. chalkd tries the endpoints in
+the order of the `Mirror`, then ghcr.io itself. A pull that fails at every endpoint names each one
+it passed over. `chalkctl node activate cp1`, or a full `chalkctl upgrade`, goes on from there.
 
 ### Let another cluster read the images
 
@@ -418,6 +420,12 @@ While a node collects, it serves pulls and refuses pushes and deletions with `th
 collecting garbage; write again once it finished`. A push whose layers went up before the
 collection may fail at its manifest, because the collection removed them; run the collection when
 no push is in progress, and push again what failed.
+
+A chalkos-k8s release's image covers several architectures. Deleting it by its tag or by the digest
+that covers them leaves the image of each architecture in the registry, and `registry-gc` keeps
+their layers. Delete those images too, each with
+`--image ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<digest>`; the release notes list
+their digests.
 
 Both operations need the admin role; `registry-list` needs a reader. The hooks behind them reach
 the registry's Unix socket on each node as members of the group `k8s-registry`.
