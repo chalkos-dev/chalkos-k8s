@@ -272,14 +272,14 @@ installs it with Helm instead. Download it, list its image and busybox, which th
 run, in `controller-refs.txt`, and copy them into `images/containers/`:
 
 ```sh
-curl -fsSLO https://github.com/chalkos-dev/chalkos-controller/releases/download/v0.6.1/install.yaml
+curl -fsSLO https://github.com/chalkos-dev/chalkos-controller/releases/download/v0.9.1/install.yaml
 yq 'select(.kind == "Deployment") | .spec.template.spec.containers[].image' install.yaml >controller-refs.txt
 echo docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec >>controller-refs.txt
 chalkbuild copy --refs controller-refs.txt --to images/containers
 ```
 
 ```text
-copied ghcr.io/chalkos-dev/chalkos-controller:v0.6.1@sha256:8b7e202c66f1907a356ef03faa1c34fcf82db1c24a9aad607d7380bb77cf9fcf to images/containers
+copied ghcr.io/chalkos-dev/chalkos-controller:v0.9.1@sha256:7b06fc9d2fa931867a72b34b07e39c5bb0c1219dd5ebaead380daa637cb0346f to images/containers
 copied docker.io/library/busybox:1.37@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec to images/containers
 ```
 
@@ -299,7 +299,7 @@ it; write it again with the same command when it has. `chalkctl k8s registry-lis
 $ chalkctl k8s registry-list -c lab | grep -E 'NODE|chalkos-controller|busybox'
 NODE             REPOSITORY                                       TAG                  DIGEST
 node1            docker.io/library/busybox                        1.37                 sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec
-node1            ghcr.io/chalkos-dev/chalkos-controller           v0.6.1               sha256:8b7e202c66f1907a356ef03faa1c34fcf82db1c24a9aad607d7380bb77cf9fcf
+node1            ghcr.io/chalkos-dev/chalkos-controller           v0.9.1               sha256:7b06fc9d2fa931867a72b34b07e39c5bb0c1219dd5ebaead380daa637cb0346f
 …
 ```
 
@@ -877,12 +877,6 @@ The `Cluster`'s `Progressing` condition says why, and when the controller tries 
 
 The workstation reaches the API server through the router, so a change of the router's WireGuard
 config or its reboot ends `kubectl get -w`. Start the watch again; the run goes on inside the lab.
-
-### A Machine shows `UP-TO-DATE False` after its run succeeded
-
-The controller reads the node again later and sets the condition then; it took about ten minutes
-after the NAT64 run here. The run's own record, `kubectl -n chalkos get cluster edge -o yaml | yq
-.status.run`, says what the run did.
 
 ## What next
 
