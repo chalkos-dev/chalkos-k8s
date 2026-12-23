@@ -224,9 +224,9 @@ reservation for a reboot already. While that mark is there, `etcd-restart-releas
 with `waiting for the renewal of cp2's certificates to restart its etcd member`, because the kubelet
 may not have restarted the member on the renewed certificate yet. The agent deletes the mark once
 the member serves that certificate and is a healthy voter. A run that stops or fails after its first
-action and before the reboot runs the same action, which releases the reservation right away. A run
-that stops while the node reboots, or after its gate and before any action, leaves the lease to
-expire.
+action and before the reboot runs the same action. The node's member is still a healthy voter then,
+so the action releases the reservation right away, unless a renewal's mark is there. A run that
+stops while the node reboots, or after its gate and before any action, leaves the lease to expire.
 
 The hook reads etcd's members to decide whether the node's reboot restarts one. A control plane that
 is no etcd member reserves nothing, and workers never run the actions. With fewer than three voters,

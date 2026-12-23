@@ -138,8 +138,8 @@ first pod asks. The figure shows one control plane of three.
 5. The operator issues an admin client file with `chalkctl client new --role admin --ttl 8h`
    and pushes with `chalkbuild copy --from images/containers --refs refs.txt --client-file
    admin.json`, with one `--to` for each endpoint. Each endpoint makes the check of the first
-   figure and finds the admin role. `chalkctl k8s registry-list` then shows every image once for
-   every control plane.
+   figure and finds the admin role. Each reference of `refs.txt` names a tag and a digest, and
+   `chalkctl k8s registry-list` then shows every image once for every control plane.
    { data-lit="ws-ctr ws-admin f-push reg" data-set="ws-admin=trusted reg=active" data-text="admin-note='issued for 8 hours' reg-note='holds every image of refs.txt'" }
 6. `chalkctl config apply` brings the cluster up. On each control plane the kubelet starts the
    static pods, and containerd pulls the sandbox image, etcd, the API server, the
@@ -234,8 +234,9 @@ Answer each question before you open it.
 ??? question "In an air gap, an operator pushes a new API server image to cp1 and cp2 while cp3 is down. cp3 comes back, and the operator delivers the Cluster document that names the image. Does cp3 start its API server?"
 
     Yes. `cp3` asks its own endpoint first and finds no such manifest. It then asks `cp1` and
-    `cp2`, in the order of `endpoints`, and pulls from `cp1`. The cluster has lost a copy all the
-    same: with `cp1` and `cp2` both away, `cp3` cannot start a pod of that image.
+    `cp2`, in the order of `endpoints`, and pulls from `cp1`. The image is then in the containerd
+    of `cp3`, so its API server also starts again later. The registry of `cp3` still lacks the
+    image: with `cp1` and `cp2` both away, no other node can pull it.
     `chalkctl k8s registry-list` shows the gap, as a row that `cp3` lacks, and the same push
     again closes it.
 

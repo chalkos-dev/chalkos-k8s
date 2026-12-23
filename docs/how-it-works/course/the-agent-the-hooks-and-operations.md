@@ -220,8 +220,10 @@ Three things can go wrong on the way, and each ends differently:
 
 - chalkctl cannot reach `cp1`. It prints `not reached` and asks `cp2`. After a hook that writes it
   moves on only if the call was never sent.
-- The agent of `cp1` does not answer. The hook answers `RETRY` after 5 seconds, and chalkctl asks
-  `cp1` again until the operation's `--timeout`, 10 minutes by default.
+- The agent of `cp1` does not answer. The hook answers `RETRY` at once and asks for the next try
+  in 5 seconds. chalkctl asks `cp1` again until the operation's `--timeout`, 10 minutes by default.
+  An agent that takes the request and does not finish it is cut off after 40 seconds, 5 seconds
+  before the hook's deadline, with the same answer.
 - The agent refuses, as on a control plane that is no etcd member. It answers 409 with the reason
   `NOT_ETCD_MEMBER`, the hook answers `DENIED`, and the operation ends. An answer from a node
   ends a step, so chalkctl does not try `cp2`.
@@ -316,9 +318,9 @@ Answer each question before you open it.
 
     The status shows `cp1` with the problem
     `kubernetes: unknown: the agent does not answer`. The hook `status` answers `OK` with that
-    line, because a status that waits would hide the node. `etcd-members` answers `RETRY` after 5
-    seconds, and chalkctl prints a line `RETRY in 5s` and asks `cp1` again until the agent is
-    back. It does not move on to `cp2`, because `cp1` answered. `etcd-health` and `api-servers`
+    line, because a status that waits would hide the node. `etcd-members` answers `RETRY` with a
+    delay of 5 seconds. chalkctl prints a line `RETRY in 5s` and asks `cp1` again until the agent
+    is back. It does not move on to `cp2`, because `cp1` answered. `etcd-health` and `api-servers`
     answer `OK` as the status does, with this node's member or API server reported as down, so
     that a phase which expects the node to be down can tell.
 
@@ -342,7 +344,7 @@ Answer each question before you open it.
 
     The delivery waits. Before a delivery chalkd runs the hook `check-delivery`, which asks the
     agent `GET /busy`. While the join adds and promotes the node's member, the agent names the
-    step, and the hook answers `RETRY` after 5 seconds with it. New materials restart
+    step, and the hook answers `RETRY` with it and a delay of 5 seconds. New materials restart
     `k8s-agent.service`, and a restart at that moment would leave a learner behind. If the agent
     does not answer at all, the check answers `OK` and the delivery goes on, so a node
     whose agent is down still takes a delivery.

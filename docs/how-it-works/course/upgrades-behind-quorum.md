@@ -424,9 +424,9 @@ nix develop --command go test ./pkg/rollout -run TestQuorum
     ```
 
     Five voters need three for a quorum. The rebooting voter still counts as a voter, so the two
-    healthy others are one short, and the gate answers `RETRY` after 5 seconds. With one voter,
-    no answer of the hook could keep the quorum. The hook answers `OK` with a message, and the
-    descriptor's `disruptive` condition decides: the operator accepts the downtime with
+    healthy others are one short, and the gate answers `RETRY` with a delay of 5 seconds. With
+    one voter, no answer of the hook could keep the quorum. The hook answers `OK` with a message,
+    and the descriptor's `disruptive` condition decides: the operator accepts the downtime with
     `--allow-disruption`, or the run is refused.
 
 To see both runs on real nodes, follow [Upgrade Kubernetes](../../k8s/upgrade-kubernetes.md) on
