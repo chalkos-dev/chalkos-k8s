@@ -20,11 +20,20 @@
       ...
     }:
     let
+      # The images and programs are built for both systems. Development, the documentation and the
+      # checks that boot VMs are for x86-64 only.
       system = "x86_64-linux";
-      pkgs = nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
-      chalkos-k8s = pkgs.callPackage ./nix/packages/chalkos-k8s.nix { };
-      chalkos-k8s-hooks = pkgs.callPackage ./nix/packages/chalkos-k8s-hooks.nix { };
-      chalkos-k8s-registry = pkgs.callPackage ./nix/packages/chalkos-k8s-registry.nix { };
+      armSystem = "aarch64-linux";
+      pkgsFor = system: nixpkgs.legacyPackages.${system}.extend chalkos.overlays.default;
+      pkgs = pkgsFor system;
+      armPkgs = pkgsFor armSystem;
+      # The flavor's programs, built with the given nixpkgs.
+      programsFor = pkgs: {
+        chalkos-k8s = pkgs.callPackage ./nix/packages/chalkos-k8s.nix { };
+        chalkos-k8s-hooks = pkgs.callPackage ./nix/packages/chalkos-k8s-hooks.nix { };
+        chalkos-k8s-registry = pkgs.callPackage ./nix/packages/chalkos-k8s-registry.nix { };
+      };
+      inherit (programsFor pkgs) chalkos-k8s;
       # The documentation site, published at k8s.chalkos.dev.
       docs = import ./nix/docs { inherit pkgs chalkos; };
       # The reference page of the image options, generated from the newest minor's KVM image.
@@ -57,10 +66,15 @@
           ];
         }) platforms
       ) minors;
-      images = chalkos.lib.mkImages {
-        revision = self.rev or self.dirtyRev or null;
-        images = imageList;
-      };
+      imagesFor =
+        system:
+        chalkos.lib.mkImages {
+          inherit system;
+          revision = self.rev or self.dirtyRev or null;
+          images = imageList;
+        };
+      images = imagesFor system;
+      armImages = imagesFor armSystem;
       # The container images the VM checks and the e2e tests serve offline, as OCI layouts.
       kubernetesImages = import ./nix/testing/kubernetes-images.nix {
         inherit pkgs;
@@ -79,12 +93,41 @@
         image = images.${imageName newest "container"};
       };
       # The kubelet of each release, built from source, such as kubelet-1-37.
-      kubelets = lib.mapAttrs' (
-        minor: r:
-        lib.nameValuePair "kubelet-${lib.replaceStrings [ "." ] [ "-" ] minor}" (
-          pkgs.callPackage ./modules/k8s/kubelet.nix { inherit (r) version hash; }
-        )
-      ) releases;
+      kubeletsFor =
+        pkgs:
+        lib.mapAttrs' (
+          minor: r:
+          lib.nameValuePair "kubelet-${lib.replaceStrings [ "." ] [ "-" ] minor}" (
+            pkgs.callPackage ./modules/k8s/kubelet.nix { inherit (r) version hash; }
+          )
+        ) releases;
+      # The packages that both systems have.
+      packagesFor =
+        pkgs: images:
+        let
+          kubelets = kubeletsFor pkgs;
+        in
+        images
+        // kubelets
+        // programsFor pkgs
+        // {
+          # All kubelets at once: nix build .#kubelet-releases.
+          kubelet-releases = pkgs.linkFarm "kubelet-releases" (
+            lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
+          );
+        };
+      # The images a release builds for the system; see nix/release.nix.
+      releaseImagesFor =
+        system:
+        import ./nix/release.nix {
+          inherit
+            self
+            lib
+            chalkos
+            system
+            ;
+          images = imageList;
+        };
     in
     {
       # Create a project from a template with nix flake init -t github:chalkos-dev/chalkos-k8s#lab.
@@ -109,25 +152,13 @@
         ];
       };
 
-      packages.${system} =
-        images
-        // kubelets
-        // {
-          inherit
-            chalkos-k8s
-            chalkos-k8s-hooks
-            chalkos-k8s-registry
-            docs
-            image-options-doc
-            ;
-          # All kubelets at once: nix build .#kubelet-releases.
-          kubelet-releases = pkgs.linkFarm "kubelet-releases" (
-            lib.mapAttrsToList (name: path: { inherit name path; }) kubelets
-          );
-        };
+      packages.${system} = packagesFor pkgs images // {
+        inherit docs image-options-doc;
+      };
+      packages.${armSystem} = packagesFor armPkgs armImages;
 
-      # The evaluated NixOS systems of the images, for building single parts such as an image's
-      # schemas:
+      # The evaluated NixOS systems of the x86-64 images, for building single parts such as an
+      # image's schemas:
       # nix build .#nixosConfigurations.k8s-1-37-kvm.config.system.build.chalkosSchemas
       nixosConfigurations = chalkos.lib.nixosOf images;
 
@@ -147,6 +178,11 @@
               }
               touch $out
             '';
+        # Evaluates the arm64 release images, which need an arm64 builder to be built.
+        arm64-eval = import ./nix/checks/arm64-eval.nix {
+          inherit pkgs;
+          images = self.releaseImages.${armSystem};
+        };
         # Evaluates the flakes of the templates and examples against this one.
         templates = import ./nix/checks/templates.nix {
           inherit (pkgs) lib;
@@ -170,11 +206,19 @@
         k8s = self.nixosModules.k8s;
       };
 
-      # The images a release publishes; see nix/release.nix.
-      releaseImages.${system} = import ./nix/release.nix {
-        inherit self lib chalkos;
-        images = imageList;
+      # Builds the newest minor's arm64 images and verifies them, on an arm64 builder.
+      checks.${armSystem} = import ./nix/checks/arm64.nix {
+        pkgs = armPkgs;
+        inherit chalkos;
+        inherit (armImages) installer;
+        metal = armImages.${imageName newest "metal"};
+        kvm = armImages.${imageName newest "kvm"};
+        container = armImages.${imageName newest "container"};
       };
+
+      # The images of a release. It publishes the x86-64 ones; the arm64 ones are only checked so
+      # far.
+      releaseImages = lib.genAttrs [ system armSystem ] releaseImagesFor;
 
       apps.${system} = {
         container-test = {

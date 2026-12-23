@@ -4,7 +4,7 @@
 # maintainer marks it ready and merges it, release-please creates the tag and the GitHub release.
 # The same run then publishes:
 #
-# - each image of the flake output releaseImages, below ghcr.io/chalkos-dev/chalkos-k8s,
+# - each x86-64 image of the flake output releaseImages, below ghcr.io/chalkos-dev/chalkos-k8s,
 # - a KubeVirt containerDisk for each KVM image,
 # - the images' SBOMs and checksums as release assets,
 # - the images' digests in the release notes.
@@ -12,6 +12,10 @@
 # The images are signed with cosign and have provenance attestations. All but the containerDisks
 # also have an SBOM attestation. The installer and the programs, such as chalkctl, are part of
 # chalkos's own release.
+#
+# The arm64 images of releaseImages are not published yet. They belong under the same names and
+# tags, as an OCI image index. That needs a chalkos-controller release with
+# chalkos-dev/chalkos-controller#150, since older controllers refuse an index.
 #
 # release-please uses a GitHub App's token (RELEASE_APP_ID, RELEASE_APP_PRIVATE_KEY). Events made
 # with the workflow's own token start no workflows, so CI would not run on the release pull request.

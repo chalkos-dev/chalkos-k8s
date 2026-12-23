@@ -29,6 +29,13 @@ The flake checks include Go tests and vet, the newest minor's KVM image tests, s
 fixtures, feature and template evaluation, strict docs, lint and the CI matrix. To test
 workflow selection alone, run `nix build --no-link .#checks.x86_64-linux.ci-matrix`.
 
+`nix flake check` only evaluates the arm64 images. On an arm64 builder, this builds those of the
+newest minor and verifies their disks, tests and OCI layouts. No test boots them:
+
+```sh
+nix build --no-link --print-build-logs .#checks.aarch64-linux.arm64-images
+```
+
 The following checks boot VMs separately. For example, run
 `nix build --no-link --print-build-logs .#vmChecks.node` locally or add `vm:node` to a PR.
 
@@ -87,10 +94,11 @@ request. Adding a [test label](#run-the-tests) starts a new run.
 
 Every pull request that is not a draft also runs `nix run .#govulncheck`, which checks the Go code
 against the Go vulnerability database and fails when the code calls a function with a known
-vulnerability. Run it the same way before you push a dependency change. The release pull request
-also runs `release-pr`, as [Release](#release) describes.
+vulnerability. Run it the same way before you push a dependency change. On the same pull requests,
+the job `arm64` [builds the arm64 images](#run-the-tests) on an arm64 runner. The release pull
+request also runs `release-pr`, as [Release](#release) describes.
 
-A push to `main` runs `nix flake check`, govulncheck and the container test. The nightly
+A push to `main` runs `nix flake check`, govulncheck, the container test and `arm64`. The nightly
 workflow runs daily at 02:17 UTC or on manual dispatch. It adds every VM and end-to-end
 check exported by the flake, including HA, each in a separate job. A failure opens
 the issue labelled `ci-failure`, or comments on the open one. The nightly run also scans the
