@@ -272,13 +272,13 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 	return workloads, nil
 }
 
-// rootCAsDigest returns a digest of the CAs in bundle that does not depend on their order.
+// rootCAsDigest returns a digest of the CAs in bundle in their order. The issuing CA comes first, so
+// the accept and the switch of a rotation, which trust the same CAs, have different digests.
 func rootCAsDigest(bundle string) (string, error) {
 	fingerprints, err := pki.Fingerprints(bundle)
 	if err != nil {
 		return "", err
 	}
-	slices.Sort(fingerprints)
 	sum := sha256.Sum256([]byte(strings.Join(fingerprints, "\n")))
 	return hex.EncodeToString(sum[:]), nil
 }

@@ -157,15 +157,14 @@ phase's materials and its static pods are Ready. A gate that looks at the node a
 the phase pass, with add-on pods that read the ConfigMap of the phase before.
 
 Two things close this gap. The restart writes the annotation `chalkos.dev/root-cas` into each pod
-template, a digest of the CAs that the control plane trusted then. The gate of the last control
-plane gets the argument `addons`, and answers RETRY while a workload's annotation differs from
+template, a digest of the CAs that the control plane trusted then, the issuing one first. The gate
+of the last control plane gets the argument `addons`, and answers RETRY while a workload's annotation differs from
 the digest of the node's CAs now. When the rotation is taken up again, the engine first asks
 whether cp-2 is through its turn. The gate's RETRY says it is not, so the engine runs the turn
 again: the delivery, which changes nothing, the hook and the gate.
 
-The digest tells the accept and the finish from the phase before. In the switch a control plane
-trusts the same two CAs as in the accept, so the digest stays the same. A restart that fails in
-the switch is found later: the guard `podsTrustCA` names the add-ons' pods before the finish.
+In the switch a control plane trusts the same two CAs as in the accept, but the new one issues. The
+digest covers the order of the CAs, so it differs in every phase that restarts the add-ons.
 
 `modules/k8s/sim/rotate-cas-restart-fails.yaml` scripts the first call of `restart-addons` on
 cp-2 to fail. A failed call prints no line, so the trail of cp-2 begins with the gate:
