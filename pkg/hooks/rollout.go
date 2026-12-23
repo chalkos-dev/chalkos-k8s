@@ -11,6 +11,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/strs"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
@@ -174,9 +175,11 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 	return hook.OK(hook.None{}, "its Node is Ready")
 }
 
-// ComponentsArgs are the arguments of components-current. Addons also asks whether every workload of
-// the cluster's add-ons was restarted with the current Kubernetes CAs.
+// ComponentsArgs are the arguments of components-current. Files also asks whether a control plane's
+// static pods run on the node's current files. Addons also asks whether every workload of the
+// cluster's add-ons was restarted with the current Kubernetes CAs.
 type ComponentsArgs struct {
+	Files  bool `json:"files,omitempty"`
 	Addons bool `json:"addons,omitempty"`
 }
 
@@ -193,6 +196,12 @@ func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, args Compone
 	})
 	if err != nil {
 		return hook.Retry[hook.None](agentRetry, "%v", err)
+	}
+	if args.Files && s.Kind == kubernetes.KindControlPlane {
+		err := rollout.ControlPlaneOnFiles(rollout.OnFiles{Phase: s.Phase, State: s.State, ControlPlane: s.ControlPlane, ControlPlaneCurrent: s.ControlPlaneCurrent})
+		if err != nil {
+			return hook.Retry[hook.None](agentRetry, "%v", err)
+		}
 	}
 	if !args.Addons {
 		return hook.OK(hook.None{}, "its components are current")
