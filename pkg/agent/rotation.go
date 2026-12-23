@@ -54,17 +54,21 @@ func (a *Agent) TokenSecrets(ctx context.Context) ([]string, error) {
 }
 
 // PodsTrustCA are the running pods, as namespace/name, that read their service account's CAs
-// (kube-root-ca.crt) before a rotation of the Kubernetes CAs began. They trust only the old
-// Kubernetes CA and lose the API server when the rotation finishes, unless they are restarted.
+// (kube-root-ca.crt) before a rotation of the Kubernetes CAs had put the new CA there. They trust
+// only the old Kubernetes CA and lose the API server when the rotation finishes, unless they are
+// restarted.
 type PodsTrustCA struct {
 	Pods []string `json:"pods"`
 }
 
-// PodsTrustCA lists the cluster's running pods that mount kube-root-ca.crt and started before the
-// issuing Kubernetes CA was made. After a rotation's switch, these are the pods from before the
-// rotation. Pods started since then read both the old and the new CA, like the add-ons restarted in
-// the accept phase.
-func (a *Agent) PodsTrustCA(ctx context.Context) (PodsTrustCA, error) {
+// PodsTrustCA lists the cluster's running pods that mount kube-root-ca.crt and started before
+// accepted, the time when every node had applied the accept phase of the rotation. By then,
+// kube-root-ca.crt has both the old and the new CA. The add-ons restart again in the switch phase, so
+// they are not in the list.
+//
+// accepted is zero for a rotation that began with a chalkos version that does not record it. The list
+// then has the pods that started before the issuing Kubernetes CA was made.
+func (a *Agent) PodsTrustCA(ctx context.Context, accepted time.Time) (PodsTrustCA, error) {
 	client, cp, err := a.k.apiClient(a.k.etcdMember)
 	if err != nil {
 		return PodsTrustCA{}, err
@@ -73,7 +77,11 @@ func (a *Agent) PodsTrustCA(ctx context.Context) (PodsTrustCA, error) {
 	if err != nil {
 		return PodsTrustCA{}, fmt.Errorf("the Kubernetes CA: %w", err)
 	}
-	return podsTrustCA(ctx, client.CoreV1(), pki.IssuedAt(ca))
+	since := pki.IssuedAt(ca)
+	if accepted.After(since) {
+		since = accepted
+	}
+	return podsTrustCA(ctx, client.CoreV1(), since)
 }
 
 // Tokens are the service-account tokens that may still be signed by the old key after a rotation's

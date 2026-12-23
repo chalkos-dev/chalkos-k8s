@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"testing"
 	"time"
@@ -168,6 +169,8 @@ func serveAgent(t *testing.T, answers map[string]any) string {
 		switch v := a.(type) {
 		case *agent.Refusal:
 			w.WriteHeader(http.StatusConflict)
+		case func(query url.Values) any:
+			a = v(r.URL.Query())
 		case func(body map[string]any) any:
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)

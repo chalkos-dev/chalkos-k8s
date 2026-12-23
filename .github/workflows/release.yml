@@ -14,8 +14,8 @@
 # chalkos's own release.
 #
 # The arm64 images of releaseImages are not published yet. They belong under the same names and
-# tags, as an OCI image index. That needs a chalkos-controller release with
-# chalkos-dev/chalkos-controller#150, since older controllers refuse an index.
+# tags, as an OCI image index. That needs chalkos-controller v0.9.0 or later, since older controllers
+# refuse an index.
 #
 # release-please uses a GitHub App's token (RELEASE_APP_ID, RELEASE_APP_PRIVATE_KEY). Events made
 # with the workflow's own token start no workflows, so CI would not run on the release pull request.

@@ -10,7 +10,7 @@
 #     the finish the API server also serves the new Kubernetes CA cross-signed by the old one, so
 #     kubeconfigs and pods that trust only the old CA keep working. The finish waits until the
 #     kubeconfigs written by k8s kubeconfig (derivesFrom) are refreshed. It also waits for
-#     podsTrustCA: no running pod may have read its service account's CAs before the rotation.
+#     podsTrustCA: no running pod may have read its service account's CAs before they had the new CA.
 #   - serviceAccountKey restarts the add-ons after the refresh, so that their pods get tokens signed
 #     with the new key. The finish waits for the cluster's longest token lifetime after the switch,
 #     and for tokensCurrent: no pod may hold a projected token of the old key, and no Secret may
@@ -48,12 +48,16 @@ in
       # Every kubelet, including the workers', gets a serving certificate from the new CA. After the
       # finish the API server trusts only that CA for exec, logs and port forwards.
       refresh = hooks.renew-kubelet-serving.on (on.each (cel "true")) { };
-      # Pods that started before the rotation trust only the old Kubernetes CA and would lose the
-      # API server at the finish. The add-ons restart in the accept phase. Other workloads have to
-      # be restarted by the cluster's users.
-      finishGuards.podsTrustCA = hooks.pods-trust-ca.on anyControlPlane { } // {
-        expectWithin = "30m";
-      };
+      # Pods that started before every node accepted the new Kubernetes CA may trust only the old one
+      # and would lose the API server at the finish. The add-ons restart in the switch phase. Other
+      # workloads have to be restarted by the cluster's users.
+      finishGuards.podsTrustCA =
+        hooks.pods-trust-ca.on anyControlPlane {
+          args.accepted = cel "string(rotation.accepted)";
+        }
+        // {
+          expectWithin = "30m";
+        };
     };
     serviceAccountKey = inTurn // {
       refresh = hooks.restart-addons.on anyControlPlane { };

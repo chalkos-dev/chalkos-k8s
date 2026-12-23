@@ -84,7 +84,7 @@ The finish waits for two guards:
 | Guard | Holds while | What passes it |
 | --- | --- | --- |
 | `outputs` | A kubeconfig that `chalkctl k8s kubeconfig` wrote to a file was issued by the old Kubernetes CA. chalkctl records each such file in `runs/<cluster>.outputs.json` beside the run record. | The command the guard prints, which writes the kubeconfig again. A kubeconfig that expired, or whose file is gone, no longer counts. |
-| `podsTrustCA` | A running pod that mounts `kube-root-ca.crt` started before the rotation began. It read the old CA alone and loses the API server at the finish. It expects to pass within 30 minutes. | Restarting or deleting the pods it names. |
+| `podsTrustCA` | A running pod that mounts `kube-root-ca.crt` started before the accept phase was done. It may trust the old CA alone and lose the API server at the finish. It expects to pass within 30 minutes. If the rotation began with a chalkos version before 0.40.0, it names only the pods that started before the new CA was made. | Restarting or deleting the pods it names. After a rotation that began with an older version, also restart the pods that started during its accept phase. |
 
 A rotation on a cluster with a recorded kubeconfig and one pod of its own stops at the guards,
 here with the file paths shortened:
@@ -104,7 +104,7 @@ lab/cas: the switch phase
   …
 lab/cas: every node applied the refresh phase
 rotation lab/cas: the finish waits for 2 guards:
-  podsTrustCA (pods-trust-ca on cp1): DENIED NEEDS_RESTART "restart the pods that started before the rotation, which trust the old Kubernetes CA alone and lose the API server at the finish (1 pod): default/report-7c9f5d-x2lq"
+  podsTrustCA (pods-trust-ca on cp1): DENIED NEEDS_RESTART "restart the pods that started before every node accepted the new Kubernetes CA; they may trust the old one alone and lose the API server at the finish (1 pod): default/report-7c9f5d-x2lq"
   outputs: 1 output derived from ca was issued by the old value, which the finish stops trusting; refresh it:
     chalkctl run k8s kubeconfig --cluster lab --user admin --validity 8h --kubeconfig /home/op/lab/admin.kubeconfig --overwrite --secrets lab.json
 chalkctl rotate lab/cas --resume finishes the rotation once they pass; --finish-now finishes it now.
@@ -124,7 +124,7 @@ covers the recorded kubeconfigs and those chalkctl does not record.
 
 After a leak of the Kubernetes CA's key, run the whole rotation in one command with
 `--finish-now`. It passes both guards without waiting: the kubeconfigs it lists stop working at
-the finish, and so do the pods that started before the rotation until they restart.
+the finish, and the pods that `podsTrustCA` names may lose the API server until they restart.
 
 ## Rotate the service-account key
 
@@ -278,8 +278,8 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
   `chalkctl status` that etcd and every control plane are healthy, then run the same command
   again.
 - A workload that talks to the API server fails with `certificate signed by unknown authority`
-  after the finish: it started before the rotation and trusts the old CA alone, and `--finish-now`
-  passed `podsTrustCA`. Restart it.
+  after the finish: it started before the new CA was accepted and trusts the old CA alone, and
+  `--finish-now` passed `podsTrustCA`. Restart it.
 
 ## What next
 

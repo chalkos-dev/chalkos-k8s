@@ -52,8 +52,9 @@ func kubeAPIAccess(expirationSeconds int64) corev1.Volume {
 	}}}}
 }
 
-// TestPodsTrustCA checks that the list has the running pods that started before the issuing
-// Kubernetes CA was made and mount kube-root-ca.crt, through kube-api-access or a ConfigMap volume.
+// TestPodsTrustCA checks that the list has the running pods that mount kube-root-ca.crt, through
+// kube-api-access or a ConfigMap volume, and started before every node had applied the accept phase.
+// Without that time, it has those that started before the issuing Kubernetes CA was made.
 func TestPodsTrustCA(t *testing.T) {
 	s, _, _ := memberNode(t)
 	share, err := s.k.state.ReadSecrets()
@@ -65,23 +66,33 @@ func TestPodsTrustCA(t *testing.T) {
 		t.Fatal(err)
 	}
 	made := pki.IssuedAt(ca)
-	before, after := made.Add(-time.Minute), made.Add(time.Minute)
+	accepted := made.Add(10 * time.Minute)
+	before, between, after := made.Add(-time.Minute), made.Add(time.Minute), accepted.Add(time.Minute)
 	rootCA := corev1.Volume{Name: "ca", VolumeSource: corev1.VolumeSource{ConfigMap: &corev1.ConfigMapVolumeSource{LocalObjectReference: corev1.LocalObjectReference{Name: "kube-root-ca.crt"}}}}
 	other := corev1.Volume{Name: "data", VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}}
 	withAPI(s,
 		startedPod("b", "api-access", &before, corev1.PodRunning, kubeAPIAccess(3607)),
 		startedPod("a", "root-ca", &before, corev1.PodRunning, rootCA),
+		startedPod("a", "during-the-accept", &between, corev1.PodRunning, kubeAPIAccess(3607)),
 		startedPod("a", "restarted", &after, corev1.PodRunning, kubeAPIAccess(3607)),
 		startedPod("a", "no-ca", &before, corev1.PodRunning, other),
 		startedPod("a", "done", &before, corev1.PodSucceeded, kubeAPIAccess(3607)),
 		startedPod("a", "pending", nil, corev1.PodPending, kubeAPIAccess(3607)),
 	)
-	p, err := agentOf(s).PodsTrustCA(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(p.Pods, []string{"a/root-ca", "b/api-access"}) {
-		t.Errorf("pods that trust the old CA alone: %v", p.Pods)
+	for name, tc := range map[string]struct {
+		accepted time.Time
+		want     []string
+	}{
+		"accept recorded":     {accepted, []string{"a/during-the-accept", "a/root-ca", "b/api-access"}},
+		"accept not recorded": {time.Time{}, []string{"a/root-ca", "b/api-access"}},
+	} {
+		p, err := agentOf(s).PodsTrustCA(context.Background(), tc.accepted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(p.Pods, tc.want) {
+			t.Errorf("%s: pods that trust the old CA alone: %v, want %v", name, p.Pods, tc.want)
+		}
 	}
 }
 
