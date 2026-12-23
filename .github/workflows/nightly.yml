@@ -59,20 +59,31 @@ jobs:
               ".#releaseImages.x86_64-linux.\"$name\".nixos.config.system.build.toplevel"
           done
       # vulnix exits with 2 when it finds a CVE that is not whitelisted, and with 1 when it fails.
+      #
+      # It does not retry a download from the National Vulnerability Database, whose server at times
+      # answers late or with 404. The scan therefore runs up to five times, with a longer pause after
+      # each failure.
       - name: Scan the systems
         run: |
           chalkos=$(nix flake archive --json | jq -r .inputs.chalkos.path)
           mkdir reports
           for system in systems/*; do
             name=$(basename "$system")
-            status=0
-            nix run --inputs-from . nixpkgs#vulnix -- --closure --json \
-              --whitelist "$chalkos/.github/vulnix-whitelist.toml" \
-              --whitelist .github/vulnix-whitelist.toml "$system" >"reports/$name.json" || status=$?
-            if [ "$status" != 0 ] && [ "$status" != 2 ]; then
-              echo "::error title=vulnix failed::vulnix could not scan $name"
-              exit 1
-            fi
+            for attempt in 1 2 3 4 5; do
+              status=0
+              nix run --inputs-from . nixpkgs#vulnix -- --closure --json \
+                --whitelist "$chalkos/.github/vulnix-whitelist.toml" \
+                --whitelist .github/vulnix-whitelist.toml "$system" >"reports/$name.json" || status=$?
+              if [ "$status" = 0 ] || [ "$status" = 2 ]; then
+                break
+              fi
+              if [ "$attempt" = 5 ]; then
+                echo "::error title=vulnix failed::vulnix could not scan $name"
+                exit 1
+              fi
+              echo "vulnix could not scan $name; trying again in $((attempt * 2)) minutes"
+              sleep "$((attempt * 2))m"
+            done
           done
       - name: Summarise the findings
         run: |
