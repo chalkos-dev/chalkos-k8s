@@ -4,7 +4,7 @@
 # maintainer marks it ready and merges it, release-please creates the tag and the GitHub release.
 # The same run then publishes:
 #
-# - each x86-64 image of the flake output releaseImages, below ghcr.io/chalkos-dev/chalkos-k8s,
+# - each image of the flake output releaseImages, below ghcr.io/chalkos-dev/chalkos-k8s,
 # - a KubeVirt containerDisk for each KVM image,
 # - the images' SBOMs and checksums as release assets,
 # - the images' digests in the release notes.
@@ -13,9 +13,14 @@
 # also have an SBOM attestation. The installer and the programs, such as chalkctl, are part of
 # chalkos's own release.
 #
-# The arm64 images of releaseImages are not published yet. They belong under the same names and
-# tags, as an OCI image index. That needs chalkos-controller v0.9.0 or later, since older controllers
-# refuse an index.
+# Each image is built for x86-64 and arm64, each on a runner of that architecture. A build is pushed
+# by its digest, without a tag. Once every build of the release is pushed and signed, the job tag
+# joins the two builds of each image in an OCI image index, which the release's tag names. The
+# registry then shows the images that an index names as untagged. Do not delete them, since the
+# index only refers to them.
+#
+# The images need chalkctl v0.40.0 or later and chalkos-controller v0.9.1 or later, since older
+# versions refuse their orchestration descriptor. The release notes name these versions too.
 #
 # release-please uses a GitHub App's token (RELEASE_APP_ID, RELEASE_APP_PRIVATE_KEY). Events made
 # with the workflow's own token start no workflows, so CI would not run on the release pull request.
@@ -26,9 +31,10 @@
 # - With dry-run (the default) it builds everything and keeps the assets as an artifact, but
 #   publishes nothing.
 # - On main without dry-run it does the same as a push.
-# - With tag, such as v0.7.0, and dry-run off, it publishes an existing release again. Start it on
+# - With tag, such as v0.15.2, and dry-run off, it publishes an existing release again. Start it on
 #   main. Use this when a run failed or was cancelled after the tag was created, since later runs do
-#   not pick that release up.
+#   not pick that release up. A release whose flake has no arm64 images gets no index: its tags name
+#   the x86-64 images, as before.
 name: release
 
 on:
@@ -41,7 +47,7 @@ on:
         type: boolean
         default: true
       tag:
-        description: An existing release's tag, such as v0.7.0, to build and publish instead of running release-please
+        description: An existing release's tag, such as v0.15.2, to build and publish instead of running release-please
         type: string
         default: ""
 
@@ -107,9 +113,10 @@ jobs:
             gh pr ready --undo "$number"
           done
 
-  # Decides which commit to build, its tag, whether to publish, and which images to build. In the
-  # list of images, disk is the repository of a KVM image's containerDisk and empty for other
-  # platforms.
+  # Decides which commit to build, its tag, whether to publish, and which images to build. The output
+  # builds has an entry for each image and architecture, and the output images one for each image. In
+  # both, disk is the repository of a KVM image's containerDisk and empty for other platforms. The
+  # output chalkos is the chalkos release that the images are built from.
   #
   # Publishing runs one at a time and is never cancelled. Dry runs queue per ref. The lock is on
   # this job so that a long build does not hold up release-please.
@@ -127,7 +134,9 @@ jobs:
       sha: ${{ steps.plan.outputs.sha }}
       tag: ${{ steps.plan.outputs.tag }}
       publish: ${{ steps.plan.outputs.publish }}
+      builds: ${{ steps.plan.outputs.builds }}
       images: ${{ steps.plan.outputs.images }}
+      chalkos: ${{ steps.plan.outputs.chalkos }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -147,11 +156,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          images=$(nix eval --json .#releaseImages.x86_64-linux --apply \
-            'images: builtins.attrValues (builtins.mapAttrs (name: image: { inherit name; inherit (image) repository tag platform; disk = image.containerDisk.repository or ""; }) images)')
-          jq . <<<"$images"
+          set -euo pipefail
+          # The systems come from the flake, since older releases have x86-64 images only.
+          evaluated=$(nix eval --json .#releaseImages --apply \
+            'systems: builtins.concatLists (builtins.attrValues (builtins.mapAttrs (system: images: builtins.attrValues (builtins.mapAttrs (name: image: { inherit name system; inherit (image) repository tag platform; disk = image.containerDisk.repository or ""; }) images)) systems))')
+          # Architectures have chalkos's names. x86-64 comes first.
+          builds=$(jq -c '
+            {
+              "x86_64-linux": {architecture: "x86-64", runner: "ubuntu-latest"},
+              "aarch64-linux": {architecture: "arm64", runner: "ubuntu-24.04-arm"}
+            } as $systems
+            | map(. + ($systems[.system] // error("no runner for the system \(.system)")))
+            | sort_by(.architecture) | reverse | sort_by(.name)' <<<"$evaluated")
+          images=$(jq -c 'group_by(.name) | map((.[0] | {name, repository, tag, disk}) + {architectures: (map(.architecture) | join(" "))})' <<<"$builds")
+          jq . <<<"$builds"
+          chalkos=$(jq -r '.nodes[.nodes.root.inputs.chalkos] | .original.ref // .locked.rev' flake.lock)
           tag=v$(nix eval --raw --file version.nix)
-          jq -e --arg tag "$tag" 'all(.tag == $tag)' <<<"$images" >/dev/null || {
+          jq -e --arg tag "$tag" 'all(.tag == $tag)' <<<"$builds" >/dev/null || {
             echo "::error title=Wrong tag::the release images record another tag than $tag, the version of version.nix"
             exit 1
           }
@@ -193,18 +214,20 @@ jobs:
             echo "sha=$(git rev-parse HEAD)"
             echo "tag=$tag"
             echo "publish=$publish"
-            echo "images=$(jq -c . <<<"$images")"
+            echo "builds=$builds"
+            echo "images=$images"
+            echo "chalkos=$chalkos"
           } >>"$GITHUB_OUTPUT"
 
-  # Builds a release image and its SBOM. When publishing, it also pushes the image, signs it, and
-  # attests its provenance and SBOM. Manifests that refer to the image, such as a container image's
-  # contract, are signed too. For a KVM image it does the same for the containerDisk, but without an
-  # SBOM.
+  # Builds a release image and its SBOM for one architecture. When publishing, it also pushes the
+  # image by its digest, signs it, and attests its provenance and SBOM. Manifests that refer to the
+  # image, such as a container image's contract, are signed too. For a KVM image it does the same for
+  # the containerDisk, but without an SBOM. The job tag then gives the pushed images their tag.
   image:
     needs: plan
     if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && needs.plan.result == 'success' && needs.plan.outputs.images != '[]' }}
-    name: image ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    name: image ${{ matrix.name }} (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 180
     permissions:
       contents: read
@@ -216,7 +239,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.images) }}
+        include: ${{ fromJSON(needs.plan.outputs.builds) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,12 +253,14 @@ jobs:
         id: build
         env:
           NAME: ${{ matrix.name }}
+          SYSTEM: ${{ matrix.system }}
+          ARCHITECTURE: ${{ matrix.architecture }}
           REPOSITORY: ${{ matrix.repository }}
           TAG: ${{ matrix.tag }}
           PLATFORM: ${{ matrix.platform }}
         run: |
           set -euo pipefail
-          installable=".#releaseImages.x86_64-linux.\"$NAME\".oci"
+          installable=".#releaseImages.$SYSTEM.\"$NAME\".oci"
           if ! nix build --print-build-logs -o oci "$installable"; then
             echo "::warning title=Retried $NAME::the build of $NAME failed; building it once more"
             nix build --print-build-logs -o oci "$installable"
@@ -248,20 +273,23 @@ jobs:
           digest=$(jq -r .manifest <<<"$layout")
           referrers=$(jq -c '.referrers | if type == "array" then map(.digest | if type == "string" then . else error("a referrer names no digest") end) else error("chalkbuild inspect reports no referrers array") end' <<<"$layout")
           mkdir image
-          jq -n --arg name "$NAME" --arg repository "$REPOSITORY" --arg tag "$TAG" --arg digest "$digest" --argjson referrers "$referrers" \
-            '{$name, $repository, $tag, $digest, $referrers}' >"image/$NAME.json"
+          jq -n --arg name "$NAME" --arg architecture "$ARCHITECTURE" --arg repository "$REPOSITORY" --arg tag "$TAG" --arg digest "$digest" --argjson referrers "$referrers" \
+            '{$name, $architecture, $repository, $tag, $digest, $referrers}' >"image/$NAME.$ARCHITECTURE.json"
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
           echo "referrers=$referrers" >>"$GITHUB_OUTPUT"
-          echo "- \`$REPOSITORY:$TAG@$digest\` ($PLATFORM)" >>"$GITHUB_STEP_SUMMARY"
-      # The SBOM lists the packages of the image's system and its kernel.
+          echo "- \`$REPOSITORY@$digest\` ($PLATFORM, $ARCHITECTURE)" >>"$GITHUB_STEP_SUMMARY"
+      # The SBOM lists the packages of the image's system and its kernel. The file of the x86-64 image
+      # is named after the image alone, as in releases without arm64 images.
       - name: Build the SBOM
         env:
           NAME: ${{ matrix.name }}
+          SYSTEM: ${{ matrix.system }}
+          FILE: ${{ matrix.name }}${{ matrix.architecture != 'x86-64' && format('-{0}', matrix.architecture) || '' }}.spdx.json
         run: |
-          nix build --print-build-logs -o sbom.spdx.json ".#releaseImages.x86_64-linux.\"$NAME\".sbom"
+          nix build --print-build-logs -o sbom.spdx.json ".#releaseImages.$SYSTEM.\"$NAME\".sbom"
           mkdir sbom
-          cp sbom.spdx.json "sbom/$NAME.spdx.json"
-          chmod 0644 "sbom/$NAME.spdx.json"
+          cp sbom.spdx.json "sbom/$FILE"
+          chmod 0644 "sbom/$FILE"
           jq -r '"  SBOM: \(.packages | length - 1) packages, \([.packages[1:][] | select(.licenseDeclared != "NOASSERTION")] | length) with a licence"' \
             sbom.spdx.json >>"$GITHUB_STEP_SUMMARY"
       - name: Push the image
@@ -270,11 +298,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ACTOR: ${{ github.actor }}
           REPOSITORY: ${{ matrix.repository }}
-          TAG: ${{ matrix.tag }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN"
-          pushed=$(chalkbuild/bin/chalkbuild push oci "$REPOSITORY:$TAG")
+          pushed=$(chalkbuild/bin/chalkbuild push oci "$REPOSITORY@$DIGEST")
           if [ "$pushed" != "$REPOSITORY@$DIGEST" ]; then
             echo "::error title=Wrong digest::chalkbuild pushed $pushed, not $REPOSITORY@$DIGEST"
             exit 1
@@ -323,31 +350,32 @@ jobs:
           sbom-path: sbom.spdx.json
           push-to-registry: true
           create-storage-record: false
-      # The KVM image's raw disk as a KubeVirt containerDisk, pushed to <name>-disk with the same
-      # tag. It is pushed with crane because chalkbuild only pushes chalkos images. It has no SBOM
-      # of its own: the SBOM of the image pushed above describes its content.
+      # The KVM image's raw disk as a KubeVirt containerDisk, pushed to <name>-disk. It is pushed with
+      # crane because chalkbuild only pushes chalkos images. It has no SBOM of its own: the SBOM of
+      # the image pushed above describes its content.
       - name: Build the containerDisk
         if: matrix.disk != ''
         id: disk
         env:
           NAME: ${{ matrix.name }}
+          SYSTEM: ${{ matrix.system }}
+          ARCHITECTURE: ${{ matrix.architecture }}
           DISK: ${{ matrix.disk }}
           TAG: ${{ matrix.tag }}
         run: |
-          nix build --print-build-logs -o disk ".#releaseImages.x86_64-linux.\"$NAME\".containerDisk"
+          nix build --print-build-logs -o disk ".#releaseImages.$SYSTEM.\"$NAME\".containerDisk"
           digest=$(jq -r '.manifests[0].digest' disk/index.json)
-          jq -n --arg name "$NAME-disk" --arg repository "$DISK" --arg tag "$TAG" --arg digest "$digest" \
-            '{$name, $repository, $tag, $digest}' >"image/$NAME-disk.json"
+          jq -n --arg name "$NAME-disk" --arg architecture "$ARCHITECTURE" --arg repository "$DISK" --arg tag "$TAG" --arg digest "$digest" \
+            '{$name, $architecture, $repository, $tag, $digest}' >"image/$NAME-disk.$ARCHITECTURE.json"
           echo "digest=$digest" >>"$GITHUB_OUTPUT"
-          echo "- \`$DISK:$TAG@$digest\`, the containerDisk of $NAME" >>"$GITHUB_STEP_SUMMARY"
+          echo "- \`$DISK@$digest\`, the containerDisk of $NAME ($ARCHITECTURE)" >>"$GITHUB_STEP_SUMMARY"
       - name: Push the containerDisk
         if: matrix.disk != '' && needs.plan.outputs.publish == 'true'
         env:
           DISK: ${{ matrix.disk }}
-          TAG: ${{ matrix.tag }}
           DIGEST: ${{ steps.disk.outputs.digest }}
         run: |
-          pushed=$(nix run --inputs-from . nixpkgs#crane -- push disk "$DISK:$TAG")
+          pushed=$(nix run --inputs-from . nixpkgs#crane -- push disk "$DISK@$DIGEST")
           if [ "$pushed" != "$DISK@$DIGEST" ]; then
             echo "::error title=Wrong digest::crane pushed $pushed, not $DISK@$DIGEST"
             exit 1
@@ -367,14 +395,157 @@ jobs:
           create-storage-record: false
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-${{ matrix.name }}
+          name: image-${{ matrix.name }}-${{ matrix.architecture }}
           path: image/
           retention-days: 7
       # The assets job also publishes the SBOM as a release asset.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: sbom-${{ matrix.name }}
+          name: sbom-${{ matrix.name }}-${{ matrix.architecture }}
           path: sbom/
+          retention-days: 7
+
+  # Gives the pushed images the release's tag. This waits for every image of the release, so that a
+  # failed build leaves no tag that lacks an architecture. The images of both architectures are joined
+  # in an OCI image index, which is signed and has a provenance attestation, like the images. The
+  # index has no SBOM: each image has its own. When there is one architecture, the tag names its
+  # image and there is no index.
+  tag:
+    needs: [plan, image]
+    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && needs.plan.outputs.publish == 'true' && needs.image.result == 'success' }}
+    name: tag ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      # Hestia checks which cached packs GitHub has evicted.
+      actions: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.images) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: ./.github/actions/nix
+        with:
+          read-only: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: image-${{ matrix.name }}-*
+          path: images
+          merge-multiple: true
+      # The outputs image and disk are the digests of the indexes, and empty without one.
+      - name: Tag the image and its containerDisk
+        id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+          NAME: ${{ matrix.name }}
+          REPOSITORY: ${{ matrix.repository }}
+          DISK: ${{ matrix.disk }}
+          TAG: ${{ matrix.tag }}
+          ARCHITECTURES: ${{ matrix.architectures }}
+        run: |
+          set -euo pipefail
+          docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN"
+          nix build -o chalkbuild --inputs-from . chalkos#chalkbuild
+          crane=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#crane)/bin/crane
+          mkdir tags
+
+          # tag_images <output> <name> <repository>: tags the images of <name>, all in <repository>.
+          tag_images() {
+            local output=$1 name=$2 repository=$3 images found previous tagged digest expected actual ref
+            local refs=() manifests=()
+            # x86-64 comes first, for clients that take the first image of an index.
+            images=$(jq -s --arg name "$name" 'map(select(.name == $name)) | sort_by(.architecture) | reverse' images/*.json)
+            found=$(jq -r 'map(.architecture) | join(" ")' <<<"$images")
+            if [ "$found" != "$ARCHITECTURES" ]; then
+              echo "::error title=Missing image::$name has images for '$found', not for '$ARCHITECTURES'"
+              exit 1
+            fi
+            for digest in $(jq -r '.[].digest' <<<"$images"); do
+              refs+=("$repository@$digest")
+            done
+            previous=$("$crane" digest "$repository:$TAG" 2>/dev/null || true)
+            if [ "${#refs[@]}" = 1 ]; then
+              "$crane" tag "${refs[0]}" "$TAG"
+              tagged=${refs[0]}
+            elif [ "$output" = disk ]; then
+              # chalkbuild only joins chalkos images. crane takes the platform of each containerDisk
+              # from its config.
+              for ref in "${refs[@]}"; do
+                manifests+=(--manifest "$ref")
+              done
+              tagged=$("$crane" index append --tag "$repository:$TAG" "${manifests[@]}")
+            else
+              # Fails unless the images are builds of the same revision, name and tag.
+              tagged=$(chalkbuild/bin/chalkbuild index "$repository:$TAG" "${refs[@]}")
+            fi
+            digest=${tagged#"$repository@"}
+            actual=$("$crane" digest "$repository:$TAG")
+            if [ "$actual" != "$digest" ]; then
+              echo "::error title=Wrong digest::$repository:$TAG names $actual, not $digest"
+              exit 1
+            fi
+            if [ -n "$previous" ] && [ "$previous" != "$digest" ]; then
+              echo "::warning title=Moved tag::$repository:$TAG named $previous before and now names $digest"
+            fi
+            if [ "${#refs[@]}" -gt 1 ]; then
+              expected=$(jq -c 'map([.digest, "linux", ({"x86-64": "amd64"}[.architecture] // .architecture)])' <<<"$images")
+              actual=$("$crane" manifest "$tagged" | jq -c '.manifests | map([.digest, .platform.os, .platform.architecture])')
+              if [ "$actual" != "$expected" ]; then
+                echo "::error title=Wrong index::the index $tagged holds $actual, not $expected"
+                exit 1
+              fi
+              echo "$output=$digest" >>"$GITHUB_OUTPUT"
+            fi
+            jq -n --arg name "$name" --arg repository "$repository" --arg tag "$TAG" --arg digest "$digest" \
+              '{$name, $repository, $tag, $digest}' >"tags/$name.json"
+            echo "- \`$repository:$TAG@$digest\` ($found)" >>"$GITHUB_STEP_SUMMARY"
+          }
+
+          tag_images image "$NAME" "$REPOSITORY"
+          if [ -n "$DISK" ]; then
+            tag_images disk "$NAME-disk" "$DISK"
+          fi
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        if: steps.tag.outputs.image != ''
+      - name: Sign the index
+        if: steps.tag.outputs.image != ''
+        env:
+          REPOSITORY: ${{ matrix.repository }}
+          DIGEST: ${{ steps.tag.outputs.image }}
+        run: cosign sign --yes "$REPOSITORY@$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.tag.outputs.image != ''
+        with:
+          subject-name: ${{ matrix.repository }}
+          subject-digest: ${{ steps.tag.outputs.image }}
+          push-to-registry: true
+          create-storage-record: false
+      - name: Sign the containerDisk's index
+        if: steps.tag.outputs.disk != ''
+        env:
+          DISK: ${{ matrix.disk }}
+          DIGEST: ${{ steps.tag.outputs.disk }}
+        run: cosign sign --yes "$DISK@$DIGEST"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        if: steps.tag.outputs.disk != ''
+        with:
+          subject-name: ${{ matrix.disk }}
+          subject-digest: ${{ steps.tag.outputs.disk }}
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tag-${{ matrix.name }}
+          path: tags/
           retention-days: 7
 
   # Collects the SBOMs and their checksums as release assets. When publishing, it also signs them,
@@ -390,7 +561,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      # The images' SBOMs, <image>.spdx.json.
+      # The images' SBOMs, <image>.spdx.json for x86-64 and <image>-arm64.spdx.json for arm64.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.plan.outputs.images != '[]'
         with:
@@ -442,10 +613,11 @@ jobs:
           retention-days: 7
 
   # Lists the images with their digests and explains how to verify them. The list goes to the run's
-  # summary and, when publishing, to the end of the release notes.
+  # summary and, when publishing, to the end of the release notes. A dry run pushes no index, so its
+  # list has <digest> in place of an index's digest.
   notes:
-    needs: [plan, image, assets]
-    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && (needs.image.result == 'success' || needs.image.result == 'skipped') && needs.assets.result == 'success' }}
+    needs: [plan, image, tag, assets]
+    if: ${{ !cancelled() && github.repository == 'chalkos-dev/chalkos-k8s' && (needs.image.result == 'success' || needs.image.result == 'skipped') && (needs.tag.result == 'success' || needs.tag.result == 'skipped') && needs.assets.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -457,39 +629,79 @@ jobs:
           pattern: image-*
           path: images
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.images != '[]' && needs.plan.outputs.publish == 'true'
+        with:
+          pattern: tag-*
+          path: tags
+          merge-multiple: true
       - name: Write the section on the images
         env:
           TAG: ${{ needs.plan.outputs.tag }}
+          CHALKOS: ${{ needs.plan.outputs.chalkos }}
           REPOSITORY: ${{ github.repository }}
           SERVER: ${{ github.server_url }}
         run: |
+          set -euo pipefail
+          shopt -s nullglob
           identity="$SERVER/$REPOSITORY/.github/workflows/release.yml@refs/heads/main"
-          # A release without images lists only its assets.
-          first=
-          if compgen -G 'images/*.json' >/dev/null; then
-            first=$(jq -rs 'sort_by(.name) | .[0] | "\(.repository)@\(.digest)"' images/*.json)
-          fi
+          # images.json has the image of each architecture, x86-64 first. tags.json has what each tag
+          # names. A release without images lists only its assets.
+          cat /dev/null images/*.json | jq -s 'sort_by(.architecture) | reverse | sort_by(.name)' >images.json
+          cat /dev/null tags/*.json | jq -s --slurpfile images images.json '
+            if length > 0 then sort_by(.name)
+            else $images[0] | group_by(.name) | map((.[0] | {name, repository, tag}) + {digest: (if length == 1 then .[0].digest else "<digest>" end)})
+            end' >tags.json
+          first=$(jq -r '.[0] // empty | "\(.repository)@\(.digest)"' tags.json)
+          # An SBOM belongs to the image of one architecture.
+          first_image=$(jq -r '.[0] // empty | "\(.repository)@\(.digest)"' images.json)
+          indexed=$(jq 'group_by(.name) | any(length > 1)' images.json)
+          # by_architecture <jq filter>: the lines the filter gives for each image. With several
+          # architectures, the name of each stands above its lines.
+          by_architecture() {
+            jq -r --argjson indexed "$indexed" "
+              group_by(.architecture) | reverse | .[] | .[0].architecture as \$architecture
+              | map($1) | select(length > 0)
+              | (if \$indexed then \"# \\(\$architecture)\" else empty end), .[]" images.json
+          }
           {
             echo '<!-- chalkos-k8s release images -->'
             if [ -n "$first" ]; then
               echo '## Images'
               echo
-              echo "Name an image by its digest in the Cluster's \`images\`. An image \`<name>-disk\` holds the disk of the KVM image \`<name>\` as a KubeVirt containerDisk, for a VM's DataVolume or containerDisk volume:"
+              if [ "$indexed" = true ]; then
+                echo "Name an image by its digest in the Cluster's \`images\`. Each digest covers the x86-64 and the arm64 image, and a machine gets the one of its \`architecture\`, which is x86-64 unless the machine or its MachinePool sets \`arm64\`:"
+              else
+                echo "Name an image by its digest in the Cluster's \`images\`:"
+              fi
               echo
               echo '```text'
-              jq -rs 'sort_by(.name) | .[] | "\(.repository):\(.tag)@\(.digest)"' images/*.json
+              jq -r '.[] | "\(.repository):\(.tag)@\(.digest)"' tags.json
               echo '```'
               echo
-              if jq -se 'any(.referrers // [] | length > 0)' images/*.json >/dev/null; then
+              if [ "$indexed" = true ]; then
+                echo "The images are built from chalkos $CHALKOS, so use the chalkctl and chalkbuild of that release. They need at least chalkctl v0.40.0 and chalkos-controller v0.9.1. Older versions refuse them, so upgrade these programs first. Nodes need no upgrade first. No test boots the arm64 images."
+                echo
+              fi
+              echo "An image \`<name>-disk\` holds the disk of the KVM image \`<name>\` as a KubeVirt containerDisk, for a VM's containerDisk volume or DataVolume. A DataVolume takes the digest without the tag, as in \`docker://<repository>@sha256:<digest>\`."
+              if [ "$indexed" = true ]; then
+                echo "If the Kubernetes cluster that runs the VMs has nodes of both architectures, also set the DataVolume's \`source.registry.platform.architecture\` to the VM's, \`amd64\` or \`arm64\`. That needs CDI v1.63.0 or later. With an older CDI, use the digest of a single architecture."
+                echo
+                echo 'The digests of the single architectures:'
+                echo
+                echo '```text'
+                by_architecture '"\(.repository)@\(.digest)"'
+                echo '```'
+              fi
+              echo
+              if jq -e 'any(.referrers // [] | length > 0)' images.json >/dev/null; then
                 echo 'A container image carries its contract as an OCI referrer, which cosign signed too:'
                 echo
                 echo '```text'
-                jq -rs 'sort_by(.name) | .[] | .repository as $r | (.referrers // [])[] | "\($r)@\(.)"' images/*.json
+                by_architecture '.repository + "@" + (.referrers // [])[]'
                 echo '```'
                 echo
               fi
-            fi
-            if [ -n "$first" ]; then
               echo '## Verify'
               echo
               echo 'Each image and asset is signed with cosign by this workflow and has a provenance attestation:'
@@ -503,14 +715,18 @@ jobs:
               echo
               echo '## SBOMs'
               echo
-              echo "Each image has an SPDX SBOM, as the asset \`<image>.spdx.json\` and as attestations on its digest; an image \`<name>-disk\` has none of its own, since the SBOM of \`<name>\` describes it:"
+              if [ "$indexed" = true ]; then
+                echo "The image of each architecture has an SPDX SBOM, as an asset and as attestations on its own digest. The asset is \`<image>.spdx.json\` for x86-64 and \`<image>-arm64.spdx.json\` for arm64. An image \`<name>-disk\` has none of its own, since the SBOM of \`<name>\` describes it:"
+              else
+                echo "Each image has an SPDX SBOM, as the asset \`<image>.spdx.json\` and as attestations on its digest; an image \`<name>-disk\` has none of its own, since the SBOM of \`<name>\` describes it:"
+              fi
               echo
               echo '```sh'
-              echo "cosign verify-attestation $first --type spdxjson \\"
+              echo "cosign verify-attestation $first_image --type spdxjson \\"
               echo "  --certificate-identity $identity \\"
               echo '  --certificate-oidc-issuer https://token.actions.githubusercontent.com |'
               echo "  jq -r .payload | base64 -d | jq .predicate >sbom.spdx.json"
-              echo "gh attestation verify oci://$first --repo $REPOSITORY \\"
+              echo "gh attestation verify oci://$first_image --repo $REPOSITORY \\"
               echo '  --predicate-type https://spdx.dev/Document/v2.3'
               echo '```'
               echo

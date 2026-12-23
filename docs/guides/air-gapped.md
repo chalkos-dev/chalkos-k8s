@@ -108,7 +108,8 @@ the image match. The copy holds the cluster files, the config files, `cluster.js
 
 Your own build is an image directory already, and the copy above carries it. A chalkos-k8s release
 publishes one image per Kubernetes minor and platform below `ghcr.io/chalkos-dev/chalkos-k8s`,
-such as `k8s-1-37-metal`, and lists each with its digest in the release notes. Check its signature
+such as `k8s-1-37-metal`, and lists each with its digest in the release notes. The digest covers
+the images of x86-64 and arm64, and the notes also list the digest of each. Check its signature
 on the connected machine with the `cosign verify` command of the release notes. Inside the air
 gap, the digest that the cluster files name is what you trust: every pull checks the image's
 parts against it.
@@ -116,7 +117,9 @@ parts against it.
 A published image carries no Bootstrap CA. chalkos-k8s publishes no installer: take the installer
 of the chalkos release that the chalkos-k8s release builds on, as
 [Download chalkctl and the installer](https://chalkos.dev/get-started/releases/#download-chalkctl-and-the-installer)
-shows, or build your own.
+shows, or build your own. chalkos's installer boots x86-64 machines only. For arm64 machines, build
+it yourself on an arm64 builder, with [`system`](https://chalkos.dev/reference/mkimages/#system) set
+to `aarch64-linux`.
 
 ### As an image directory
 
@@ -128,31 +131,32 @@ repository before the copy, with the reference and digest of the release notes:
 chalkbuild pull ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest> images/node-metal
 ```
 
-`images/node-metal` must not exist yet, so pull before you build there or after you remove the
-build's link. Name the directory as the image's source in `chalkos.yaml`,
-`node-metal: {source: {directory: images/node-metal}}`. chalkctl then reads the image without a
-network and sends it to the installer and, on an upgrade, to each node.
+This pulls the x86-64 image. Add `--arch arm64` for the arm64 one. `images/node-metal` must not
+exist yet, so pull before you build there or after you remove the build's link. Name the directory
+as the image's source in `chalkos.yaml`, `node-metal: {source: {directory: images/node-metal}}`.
+chalkctl then reads the image without a network and sends it to the installer and, on an upgrade, to
+each node.
 
 ### As an OCI layout for the cluster registry
 
 Once the control planes run, the cluster registry serves the OS image to chalkctl and the nodes
-under its canonical reference. `--layout` writes the OCI layout that the registry serves, whose
-manifest keeps its digest:
+under its canonical reference.
+[`chalkbuild copy`](https://chalkos.dev/reference/cli/chalkbuild_copy/) copies the images of both
+architectures into an OCI layout and keeps the digest of the release notes:
 
 ```sh
-chalkbuild pull --layout ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest> oci/node-metal
+chalkbuild copy --to oci/os ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>
 ```
 
-Carry `oci/node-metal` across. Inside the air gap, push it to every control plane with
-[`chalkbuild push`](https://chalkos.dev/reference/cli/chalkbuild_push/) and an admin client file,
-whose cluster CA verifies the registry:
+To carry one architecture only, use that image's digest from the release notes, here and in every
+step below. Carry `oci/os` across. Inside the air gap, copy it to every control plane with an admin
+client file, whose cluster CA verifies the registry:
 
 ```sh
 chalkctl client new --name push --role admin --ttl 8h --out admin.json --secrets cluster.json
-for endpoint in 192.168.1.11 192.168.1.12 192.168.1.13; do
-  chalkbuild push --client-file admin.json oci/node-metal \
-    "$endpoint:5000/ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>"
-done
+chalkbuild copy --from oci/os --client-file admin.json \
+  --to 192.168.1.11:5000 --to 192.168.1.12:5000 --to 192.168.1.13:5000 \
+  ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal:<tag>@sha256:<digest>
 ```
 
 Then add the `Mirror` of `ghcr.io` and the `Registry` documents of the endpoints, and name the
@@ -163,10 +167,10 @@ describes. chalkctl and every node read the image from the cluster registry thro
 documents, and never reach ghcr.io. The first control planes install from an image directory,
 because no registry runs before them.
 
-A registry of the site's own inside the air gap serves the image too. Push the layout there with
-`chalkbuild push oci/node-metal registry.site.example/chalkos-k8s/k8s-1-37-metal:<tag>` and name
-the reference by digest that it prints. A registry that asks for credentials needs them on each
-node, in a `Registry` document, as
+A registry of the site's own inside the air gap serves the image too. Copy the layout there with the
+same command, `--to registry.site.example` and no `--client-file`, and name the image
+`registry.site.example/ghcr.io/chalkos-dev/chalkos-k8s/k8s-1-37-metal@sha256:<digest>`. A registry
+that asks for credentials needs them on each node, in a `Registry` document, as
 [Registries and mirrors](https://chalkos.dev/operate/registries/) describes.
 
 The layout holds no cosign signatures. To keep them with the image, copy it with
@@ -292,6 +296,11 @@ host.
 Every change that brings something new starts on the connected machine.
 
 ### Upgrade the OS image
+
+Set the tag of `inputs.chalkos-k8s.url` in the cluster's `flake.nix` to the new release, run
+`nix flake update chalkos-k8s` and enter the shell again with `nix develop`, so that the connected
+machine's chalkbuild matches the release. Carry the release's chalkctl and chalkbuild in with the
+image, as [Prepare on a connected machine](#prepare-on-a-connected-machine) copies them.
 
 Build or pull the new image on the connected machine, bring it across as
 [Bring a published image across](#bring-a-published-image-across) describes, and point the cluster

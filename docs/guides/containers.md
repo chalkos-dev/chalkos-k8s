@@ -71,7 +71,9 @@ You need:
 
 - an x86-64 Linux host with Docker 27.0 or later on cgroup v2, and root on it to load kernel
   modules and set sysctls. `--cgroupns` needs Docker 20.10, and an IPv6 network without settings
-  in the Docker daemon's configuration needs 27.0;
+  in the Docker daemon's configuration needs 27.0. An arm64 host can run the published arm64
+  image, which no test covers; [Use a published image instead](#use-a-published-image-instead)
+  says what to set;
 - [Nix](https://nixos.org/download/) with flakes, chalkctl of the chalkos release chalkos-k8s
   pins, and kubectl;
 - about 2 GiB of free memory and 5 GiB of free disk for the two nodes and their images.
@@ -184,9 +186,16 @@ docker pull "$image"
 
 Pin the image by its digest in both places. chalkctl resolves a tag once per command and Docker
 at each pull, so a tag that moves in between would give the container another image than the one
-`chalkctl node state` wrote the config slot for. The digest also fixes the contract, because the
-runnable image pins it. `cosign verify` checks the image as the release notes show; the contract's
-digest, which the notes list too, verifies the same way.
+`chalkctl node state` wrote the config slot for. The digest names an index with a runnable image for
+x86-64 and one for arm64, and each pins its own contract, so the digest fixes the contract too.
+`cosign verify` checks the image as the release notes show; the digests of the contracts, which the
+notes list too, verify the same way.
+
+Docker pulls the image of its host's architecture, and chalkctl takes the x86-64 one unless the
+cluster files set
+[`architecture: arm64`](https://chalkos.dev/reference/cluster-files/#architecture). On an arm64
+host, set it on the nodes' MachinePool so that both use the same image. No test runs the arm64
+container image.
 
 ## Write the cluster files
 

@@ -216,8 +216,8 @@
         container = armImages.${imageName newest "container"};
       };
 
-      # The images of a release. It publishes the x86-64 ones; the arm64 ones are only checked so
-      # far.
+      # The images of a release, by system. .github/workflows/release.yml publishes those of all
+      # systems.
       releaseImages = lib.genAttrs [ system armSystem ] releaseImagesFor;
 
       apps.${system} = {

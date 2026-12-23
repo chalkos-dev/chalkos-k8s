@@ -32,7 +32,7 @@
       }
       ''
         cd ${outPath}
-        actionlint -shellcheck shellcheck .github/workflows/{ci,nightly}.yml
+        actionlint -shellcheck shellcheck .github/workflows/{ci,nightly,release}.yml
         selectChecks() {
           jq -ce --arg event "$1" --argjson labels "$2" -f .github/scripts/k8s-checks.jq <<<"$exports"
         }
