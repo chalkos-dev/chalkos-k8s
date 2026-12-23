@@ -94,7 +94,7 @@ $ chalkctl rotate lab/cas --secrets=lab.json
 lab.json records rotation lab/cas; …
 lab/cas: the accept phase
   cp1: hooks[0] restart-addons on cp1: OK "restarted 4 workloads"
-  cp1: gate components-current on cp1: OK "its components are current"
+  cp1: gate components-current on cp1: OK "its components are current, and the add-ons restarted with the current CAs"
   cp1 applied the accept phase
   w1 applied the accept phase
 lab/cas: every node applied the accept phase
@@ -267,6 +267,9 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
 - `its control plane: kube-apiserver is not Ready` for longer than a restart takes: the control
   plane's API server does not start on its new files. `chalkctl logs cp1 --unit kubelet.service`
   and `chalkctl status cp1` show why.
+- `components-current` answers RETRY with `<n> add-on workloads did not restart with the current
+  Kubernetes CAs`: the restart of the add-ons failed. Continue with `--resume`, which restarts them
+  again.
 - The service-account key's finish waits at `finishAfter`: the cluster's token lifetime has not
   passed since the switch. Wait and run `--resume`, or pass `--finish-now` knowing that tokens not
   renewed yet are refused.

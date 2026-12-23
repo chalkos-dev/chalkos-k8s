@@ -270,8 +270,10 @@ materials after them.
   and the finish, the add-ons' workloads restart once `kube-root-ca.crt` holds that node's CAs,
   since their pods read the CAs at start. Only the leading controller-manager publishes
   `kube-root-ca.crt`, and by the last turn every control plane runs on the phase's CAs, whichever
-  one leads. Once every node applied the refresh, every kubelet, the workers' included, removes
-  its serving certificate and requests a new one, which the new kubelet serving CA signs.
+  one leads. That control plane's `components-current` also waits until every add-on workload was
+  restarted with the CAs of the phase. If the restart fails, the control plane's turn runs again.
+  Once every node applied the refresh, every kubelet, the workers' included, removes its serving
+  certificate and requests a new one, which the new kubelet serving CA signs.
 - `serviceAccountKey` replaces the key that signs service-account tokens. Once every control plane
   applied the refresh, the add-ons' workloads restart, so their pods get tokens of the new key.
 - `encryptionKey` replaces the key that encrypts Secrets in etcd. Once every control plane applied

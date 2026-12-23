@@ -21,7 +21,8 @@ import (
 //   - drainTimeout: the longest time a drain waits for pods, plus a minute for the cordon and the
 //     evictions.
 //
-// node-ready and components-current read the node's status and use statusTimeout.
+// node-ready and components-current read the node's status and use statusTimeout. For the add-ons,
+// components-current also asks the API server, within apiTimeout.
 const (
 	etcdStateTimeout = 2*agent.DefaultEtcdTimeout + 15*time.Second
 	apiTimeout       = agent.DefaultEtcdTimeout + 15*time.Second
@@ -173,9 +174,15 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 	return hook.OK(hook.None{}, "its Node is Ready")
 }
 
+// ComponentsArgs are the arguments of components-current. Addons also asks whether every workload of
+// the cluster's add-ons was restarted with the current Kubernetes CAs.
+type ComponentsArgs struct {
+	Addons bool `json:"addons,omitempty"`
+}
+
 // componentsCurrent checks that the node's Node is Ready and that its control plane runs what its
 // config names.
-func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, args ComponentsArgs) hook.Result[hook.None] {
 	var s agent.StatusAnswer
 	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
 		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
@@ -187,5 +194,15 @@ func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, _ hook.None)
 	if err != nil {
 		return hook.Retry[hook.None](agentRetry, "%v", err)
 	}
-	return hook.OK(hook.None{}, "its components are current")
+	if !args.Addons {
+		return hook.OK(hook.None{}, "its components are current")
+	}
+	var left []string
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/addons-to-restart", nil, &left); err != nil {
+		return hook.Retry[hook.None](agentRetry, "list the add-ons that still have to restart: %v", err)
+	}
+	if len(left) > 0 {
+		return hook.Retry[hook.None](agentRetry, "%s did not restart with the current Kubernetes CAs: %s", strs.Count(len(left), "add-on workload"), listed(left))
+	}
+	return hook.OK(hook.None{}, "its components are current, and the add-ons restarted with the current CAs")
 }

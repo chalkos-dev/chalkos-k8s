@@ -1,0 +1,31 @@
+lab/cas: the accept phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the accept phase
+  cp-2: gate components-current on cp-2: RETRY "1 add-on workload did not restart with the current Kubernetes CAs: kube-system/Deployment/coredns"
+  cp-2: hooks[0] restart-addons on cp-2: OK "restarted 4 workloads"
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the accept phase
+lab/cas: every node applied the accept phase
+lab/cas: the switch phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the switch phase
+  cp-2: hooks[0] restart-addons on cp-2: OK "restarted 4 workloads"
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the switch phase
+lab/cas: every node applied the switch phase
+lab/cas: the refresh phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the refresh phase
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the refresh phase
+  refresh renew-kubelet-serving on cp-1: OK ""
+  refresh renew-kubelet-serving on cp-2: OK ""
+lab/cas: every node applied the refresh phase
+lab/cas: the finish phase
+  cp-1: gate components-current on cp-1: OK ""
+  cp-1 applied the finish phase
+  cp-2: hooks[0] restart-addons on cp-2: OK "restarted 4 workloads"
+  cp-2: gate components-current on cp-2: OK ""
+  cp-2 applied the finish phase
+lab/cas: every node applied the finish phase
+rotation lab/cas is finished: every holder has the new value only
