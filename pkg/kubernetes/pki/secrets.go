@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package pki issues the certificates of a chalkos Kubernetes cluster from the materials on its
 // nodes: the control plane's certificates and kubeconfigs, the kubelets' client certificates, and
 // admin kubeconfigs.
@@ -193,6 +195,8 @@ func (s Secrets) secrets() k8ssecrets.KubernetesSecrets {
 	return k
 }
 
+// --8<-- [start:cross]
+
 // servingCross returns the cross certificate that the API server sends after its own, or "" if
 // there is none. It is CACross from the rotation's switch to its finish, while the CA it certifies
 // issues. A client that trusts only the old Kubernetes CA can then verify the API server.
@@ -213,6 +217,8 @@ func (s Secrets) servingCross() (string, error) {
 	}
 	return s.CACross, nil
 }
+
+// --8<-- [end:cross]
 
 // CABundle returns the Kubernetes CAs the node trusts, starting with the issuing one.
 // FrontProxyCABundle, EtcdCABundle and KubeletServingCABundle do the same for the front-proxy, etcd

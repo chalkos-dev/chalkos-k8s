@@ -55,6 +55,7 @@ nav = [
     { "Deep dives" = [
       { "The cluster registry and the air gap" = "how-it-works/course/the-cluster-registry-and-the-air-gap.md" },
       { "The BGP extension" = "how-it-works/course/the-bgp-extension.md" },
+      { "Rotating the Kubernetes CAs" = "how-it-works/course/rotating-the-kubernetes-cas.md" },
     ] },
     { "Mechanisms" = [
       { "Kubernetes on a node" = "how-it-works/overview.md" },

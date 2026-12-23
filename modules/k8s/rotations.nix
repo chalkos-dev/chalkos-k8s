@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The rotations of the flavor's materials, run with chalkctl rotate lab/<target>. Each has the
 # phases accept, switch, refresh and finish, which deliver the materials to every node that holds
 # them. In each phase the control planes go one at a time, and each counts once its components run
@@ -32,6 +34,7 @@ let
 in
 {
   chalkos.orchestration.rotations = {
+    # --8<-- [start:cas]
     cas = inTurn // {
       # Restart the add-ons only in the last control plane's turn. Pods get the CAs from
       # kube-root-ca.crt, which only the leading controller-manager publishes, using the CAs it read
@@ -59,6 +62,7 @@ in
           expectWithin = "30m";
         };
     };
+    # --8<-- [end:cas]
     serviceAccountKey = inTurn // {
       refresh = hooks.restart-addons.on anyControlPlane { };
       # The longest token lifetime the API server issues, from the Cluster document or 3600 seconds

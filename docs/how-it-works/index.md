@@ -40,14 +40,16 @@ The course has seven chapters, to read in this order. Each one builds on the cha
 7. [The agent, the hooks and operations](course/the-agent-the-hooks-and-operations.md): the Go
    programs of the flavor and what calls each.
 
-Two deep dives go one level below a chapter. They are optional, and each one stands alone once
-its chapter is read:
+Three deep dives go one level below a chapter. They are optional, and each one stands alone once
+its chapters are read:
 
 - [The cluster registry and the air gap](course/the-cluster-registry-and-the-air-gap.md), after
   chapter 2: how the control planes serve images, and how a cluster comes up without the
   internet.
 - [The BGP extension](course/the-bgp-extension.md), after chapter 5: how a node announces
   addresses with chalkos-router's FRR, and how an image extends that.
+- [Rotating the Kubernetes CAs](course/rotating-the-kubernetes-cas.md), after chapters 4 and 7:
+  how one rotation replaces the four CAs phase by phase, and what its finish waits for.
 
 ## Mechanisms
 
