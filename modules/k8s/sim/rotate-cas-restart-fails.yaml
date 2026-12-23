@@ -1,0 +1,21 @@
+# Rotates the cluster's CAs while the first restart of the add-ons fails. By then cp-2 already has
+# its materials. Its gate finds the add-on that did not restart, so cp-2's turn runs again and
+# restarts the add-ons before the phase counts as applied. Expected trail:
+# rotate-cas-restart-fails.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: rotate-cas-restart-fails
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - {name: cp-1}
+      - {name: cp-2}
+runs:
+  - {name: rotate, cluster: lab, kind: rotate, target: cas}
+hooks:
+  - {hook: restart-addons, on: cp-2, answers: [FAILED the agent does not answer, OK restarted 4 workloads]}
+  - {hook: components-current, on: cp-2, answers: ["RETRY 10s 1 add-on workload did not restart with the current Kubernetes CAs: kube-system/Deployment/coredns", OK]}
+golden: rotate-cas-restart-fails.golden
+expect:
+  - trail: {run: rotate, has: ["  cp-2: gate components-current on cp-2: RETRY", "  cp-2: hooks[0] restart-addons on cp-2: OK", "lab/cas: every node applied the accept phase", "rotation lab/cas is finished"]}

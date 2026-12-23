@@ -3,6 +3,8 @@ package agent
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log"
 	"slices"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
@@ -27,10 +30,22 @@ import (
 // annotation of kubectl rollout restart.
 const restartedAnnotation = "chalkos.dev/restarted-at"
 
+// rootCAsAnnotation is set together with restartedAnnotation. It has the digest of the Kubernetes CAs
+// that kube-root-ca.crt had at the restart, so a later check sees which CAs the pods read.
+const rootCAsAnnotation = "chalkos.dev/root-cas"
+
 // workload is a Deployment, DaemonSet or StatefulSet that chalkd applied.
 type workload struct {
 	kind, namespace, name string
 	uid                   types.UID
+	// rootCAs is the workload's rootCAsAnnotation.
+	rootCAs string
+}
+
+// identity returns the workload without what a restart changes, to compare it across lists.
+func (w workload) identity() workload {
+	w.rootCAs = ""
+	return w
 }
 
 func (w workload) verify(m metav1.ObjectMeta) error {
@@ -62,6 +77,10 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 		return nil, nil, err
 	}
 	stamp := r.now().UTC().Format(time.RFC3339)
+	cas, err := rootCAsDigest(bundle)
+	if err != nil {
+		return nil, nil, err
+	}
 	var rollouts []workload
 	for _, w := range workloads {
 		// The workload may have been replaced since the list by one that chalkd did not apply.
@@ -74,7 +93,7 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 			return restarted, notWaited, err
 		}
 		// The UID binds the patch to the object that was checked, even if the name is reused.
-		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q},"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`, w.uid, restartedAnnotation, stamp)
+		patch := fmt.Appendf(nil, `{"metadata":{"uid":%q},"spec":{"template":{"metadata":{"annotations":{%q:%q,%q:%q}}}}}`, w.uid, restartedAnnotation, stamp, rootCAsAnnotation, cas)
 		rollsOut, err := patchWorkload(ctx, r.apps, w, patch)
 		if err != nil {
 			return restarted, notWaited, fmt.Errorf("restart %s: %w", w, err)
@@ -124,10 +143,10 @@ func (r addonRollout) discover(ctx context.Context, bundle string) ([]workload, 
 		// Do not lose a controller while waiting for namespace trust.
 		current := make(map[workload]bool, len(workloads))
 		for _, w := range workloads {
-			current[w] = true
+			current[w.identity()] = true
 		}
 		for _, w := range previous {
-			if !current[w] {
+			if !current[w.identity()] {
 				return nil, fmt.Errorf("%s disappeared or changed ownership during rotation", w)
 			}
 		}
@@ -214,13 +233,12 @@ func appliedByChalkd(meta metav1.ObjectMeta) bool {
 // plane's Addon documents, which may differ between control planes.
 func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]workload, error) {
 	var workloads []workload
-	add := func(kind string, metas []metav1.ObjectMeta) {
-		start := len(workloads)
-		for _, m := range metas {
-			if appliedByChalkd(m) {
-				workloads = append(workloads, workload{kind, m.Namespace, m.Name, m.UID})
-			}
+	add := func(kind string, m metav1.ObjectMeta, template corev1.PodTemplateSpec) {
+		if appliedByChalkd(m) {
+			workloads = append(workloads, workload{kind, m.Namespace, m.Name, m.UID, template.Annotations[rootCAsAnnotation]})
 		}
+	}
+	sorted := func(start int) {
 		slices.SortFunc(workloads[start:], func(a, b workload) int {
 			return cmp.Or(strings.Compare(a.namespace, b.namespace), strings.Compare(a.name, b.name))
 		})
@@ -229,30 +247,60 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 	if err != nil {
 		return nil, err
 	}
-	var metas []metav1.ObjectMeta
 	for _, d := range deployments.Items {
-		metas = append(metas, d.ObjectMeta)
+		add("Deployment", d.ObjectMeta, d.Spec.Template)
 	}
-	add("Deployment", metas)
+	sorted(0)
 	daemonSets, err := apps.DaemonSets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
-	metas = nil
+	start := len(workloads)
 	for _, d := range daemonSets.Items {
-		metas = append(metas, d.ObjectMeta)
+		add("DaemonSet", d.ObjectMeta, d.Spec.Template)
 	}
-	add("DaemonSet", metas)
+	sorted(start)
 	statefulSets, err := apps.StatefulSets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
-	metas = nil
+	start = len(workloads)
 	for _, s := range statefulSets.Items {
-		metas = append(metas, s.ObjectMeta)
+		add("StatefulSet", s.ObjectMeta, s.Spec.Template)
 	}
-	add("StatefulSet", metas)
+	sorted(start)
 	return workloads, nil
+}
+
+// rootCAsDigest returns a digest of the CAs in bundle that does not depend on their order.
+func rootCAsDigest(bundle string) (string, error) {
+	fingerprints, err := pki.Fingerprints(bundle)
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(fingerprints)
+	sum := sha256.Sum256([]byte(strings.Join(fingerprints, "\n")))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// notRestarted returns the workloads chalkd applied that were not restarted with the CAs in bundle,
+// as namespace/kind/name.
+func notRestarted(ctx context.Context, apps appsclient.AppsV1Interface, bundle string) ([]string, error) {
+	want, err := rootCAsDigest(bundle)
+	if err != nil {
+		return nil, err
+	}
+	workloads, err := appliedWorkloads(ctx, apps)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, w := range workloads {
+		if w.rootCAs != want {
+			names = append(names, w.String())
+		}
+	}
+	return names, nil
 }
 
 // rootCAHolds checks that a namespace's kube-root-ca.crt has exactly the CAs with the fingerprints

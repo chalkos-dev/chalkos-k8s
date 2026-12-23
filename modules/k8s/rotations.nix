@@ -23,6 +23,8 @@ let
   inherit (chalkosLib) cel on;
   inherit (config.chalkos) hooks;
   anyControlPlane = on.anyOf (cel "role.coordinator");
+  # Whether the node is the last control plane, which takes its turn after all others.
+  lastControlPlane = cel "cel.bind(cps, cluster.nodes.filter(n, n.role.coordinator), cps[size(cps) - 1].name == node.name)";
   inTurn = {
     each = cel "role.coordinator";
     gate = hooks.components-current.on on.target { };
@@ -37,9 +39,12 @@ in
       # controller-managers already run on the phase's CAs, so any leader publishes the right ones.
       hooks = [
         (hooks.restart-addons.on on.target {
-          when = cel "cel.bind(cps, cluster.nodes.filter(n, n.role.coordinator), cps[size(cps) - 1].name == node.name)";
+          when = lastControlPlane;
         })
       ];
+      # If the restart failed, the node already has its materials when the rotation resumes. The gate
+      # then finds the add-ons that did not restart, and the node's turn runs again.
+      gate = hooks.components-current.on on.target { args.addons = lastControlPlane; };
       # Every kubelet, including the workers', gets a serving certificate from the new CA. After the
       # finish the API server trusts only that CA for exec, logs and port forwards.
       refresh = hooks.renew-kubelet-serving.on (on.each (cel "true")) { };

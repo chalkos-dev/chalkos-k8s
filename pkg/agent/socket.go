@@ -174,7 +174,7 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 //     operator
 //   - POST /drain, POST /uncordon: drain and uncordon a Node
 //   - POST /retire: the Kubernetes part of retiring a name
-//   - POST /restart-addons, GET /token-secrets, GET /encrypted, POST /reencrypt,
+//   - POST /restart-addons, GET /addons-to-restart, GET /token-secrets, GET /encrypted, POST /reencrypt,
 //     POST /renew-kubelet-serving: the steps of rotations
 //   - GET /pods-trust-ca, GET /tokens: what the end of a rotation waits for. The query parameter
 //     switched of /tokens is the time of the switch, in RFC 3339.
@@ -263,6 +263,10 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 	mux.HandleFunc("POST /restart-addons", func(w http.ResponseWriter, r *http.Request) {
 		res, err := a.RestartAddons(r.Context())
 		answer(w, res, err)
+	})
+	mux.HandleFunc("GET /addons-to-restart", func(w http.ResponseWriter, r *http.Request) {
+		names, err := a.AddonsToRestart(r.Context())
+		answer(w, names, err)
 	})
 	mux.HandleFunc("GET /token-secrets", func(w http.ResponseWriter, r *http.Request) {
 		names, err := a.TokenSecrets(r.Context())

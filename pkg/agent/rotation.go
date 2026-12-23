@@ -30,6 +30,18 @@ func (a *Agent) RestartAddons(ctx context.Context) (Restarted, error) {
 	return Restarted{Restarted: orEmpty(restarted), NotWaited: orEmpty(notWaited)}, err
 }
 
+// AddonsToRestart lists the workloads of the cluster's add-ons, as namespace/kind/name, that
+// RestartAddons has not restarted with the control plane's current Kubernetes CAs. It does not check
+// their rollouts.
+func (a *Agent) AddonsToRestart(ctx context.Context) ([]string, error) {
+	client, cp, err := a.k.apiClient(a.k.etcdMember)
+	if err != nil {
+		return nil, err
+	}
+	names, err := notRestarted(ctx, client.AppsV1(), cp.share.CABundle())
+	return orEmpty(names), err
+}
+
 // TokenSecrets lists the cluster's Secrets of type kubernetes.io/service-account-token, as
 // namespace/name. After a rotation of the service-account key, nothing signs their tokens again.
 func (a *Agent) TokenSecrets(ctx context.Context) ([]string, error) {

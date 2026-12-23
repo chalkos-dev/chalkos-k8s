@@ -85,3 +85,23 @@ func TestFinishGuards(t *testing.T) {
 		t.Errorf("tokens-current without tokens of the old key: %v", r)
 	}
 }
+
+// TestComponentsCurrentAddons checks the gate of the last control plane in the rotation of the
+// Kubernetes CAs. It waits while an add-on did not restart with the current CAs. Without the
+// argument addons, the hook does not ask for them.
+func TestComponentsCurrentAddons(t *testing.T) {
+	status := agent.StatusAnswer{Kind: "worker", NodeReady: "True"}
+	addons := map[string]any{"addons": true}
+	left := serveAgent(t, map[string]any{"GET /status": status, "GET /addons-to-restart": []string{"kube-system/Deployment/coredns"}})
+	if r := runWith(t, left, "components-current", addons); r.GetResult() != hookv1.RunResponse_RESULT_RETRY ||
+		r.GetMessage() != "1 add-on workload did not restart with the current Kubernetes CAs: kube-system/Deployment/coredns" {
+		t.Errorf("components-current with an add-on to restart: %v", r)
+	}
+	if r := run(t, left, "components-current"); !ok(r) {
+		t.Errorf("components-current without addons: %v", r)
+	}
+	none := serveAgent(t, map[string]any{"GET /status": status, "GET /addons-to-restart": []string{}})
+	if r := runWith(t, none, "components-current", addons); !ok(r) {
+		t.Errorf("components-current after the restart: %v", r)
+	}
+}

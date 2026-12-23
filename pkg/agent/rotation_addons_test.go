@@ -37,7 +37,9 @@ func TestRestartAddons(t *testing.T) {
 		other := secretsCA(t)
 		meta := func(namespace, name, manager string) metav1.ObjectMeta {
 			return metav1.ObjectMeta{Namespace: namespace, Name: name,
-				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: manager, Operation: metav1.ManagedFieldsOperationApply}}}
+				// The fake API drops an incomplete entry when the object is patched.
+				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: manager, Operation: metav1.ManagedFieldsOperationApply, APIVersion: "apps/v1",
+					FieldsType: "FieldsV1", FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:replicas":{}}}`)}}}}
 		}
 		client := withAPI(s,
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
@@ -88,12 +90,29 @@ func TestRestartAddons(t *testing.T) {
 			}
 			return handled, ds, nil
 		})
+		addons := []string{"kube-system/Deployment/coredns", "monitoring/Deployment/exporter", "kube-flannel/DaemonSet/kube-flannel-ds"}
+		if left, err := agentOf(s).AddonsToRestart(ctx); err != nil || !slices.Equal(left, addons) {
+			t.Errorf("to restart: %v, %v, want %v", left, err, addons)
+		}
 		resp, err := agentOf(s).RestartAddons(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"kube-system/Deployment/coredns", "monitoring/Deployment/exporter", "kube-flannel/DaemonSet/kube-flannel-ds"}; !slices.Equal(resp.Restarted, want) {
-			t.Errorf("restarted %v, want %v", resp.Restarted, want)
+		if left, err := agentOf(s).AddonsToRestart(ctx); err != nil || len(left) != 0 {
+			t.Errorf("to restart after the restart: %v, %v", left, err)
+		}
+		// The next phase of a rotation changes the CAs. Their order does not matter.
+		both, swapped := share.CABundle()+other, other+share.CABundle()
+		if left, err := notRestarted(ctx, client.AppsV1(), both); err != nil || !slices.Equal(left, addons) {
+			t.Errorf("to restart with another CA: %v, %v, want %v", left, err, addons)
+		}
+		if a, err := rootCAsDigest(both); err != nil {
+			t.Error(err)
+		} else if b, err := rootCAsDigest(swapped); err != nil || a != b {
+			t.Errorf("the digest depends on the order of the CAs: %s, %s, %v", a, b, err)
+		}
+		if !slices.Equal(resp.Restarted, addons) {
+			t.Errorf("restarted %v, want %v", resp.Restarted, addons)
 		}
 		if d, _ := client.AppsV1().Deployments("default").Get(ctx, "web", metav1.GetOptions{}); d.Spec.Template.Annotations[restartedAnnotation] != "" {
 			t.Error("the cluster's own workload restarted")
