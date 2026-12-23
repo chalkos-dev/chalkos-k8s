@@ -31,6 +31,9 @@ The `material` lines are the node's materials, and the last six are the control 
 certificates, which the image names in `chalkos.certificates`. The line `control plane: current`
 of the Kubernetes section says that the API server and etcd serve those certificates and the API
 server answers ready.
+[Certificates and kubeconfigs](course/certificates-and-kubeconfigs.md), a chapter of the course,
+shows what comes from each CA and steps through a control plane's certificates from a boot to
+their renewal.
 
 ## The CAs and keys of a cluster come from the secrets file
 
@@ -107,8 +110,9 @@ chalkd keeps the materials on STATE. It grants the Kubernetes materials to `k8s-
 `material_ca.cross.pem` the new Kubernetes CA cross-signed by the old one. The node issuer stays
 with chalkd, which renews node certificates with it.
 
-A worker holds no CA key, so it issues nothing itself. It uses the kubelet serving CA's certificate
-only to name the issuer of its kubelet's serving certificate in its status.
+A worker holds no CA key, so it issues nothing itself. Its preparation checks that the share holds
+the kubelet serving CA's certificate without its key, and nothing else on a worker reads that
+certificate.
 
 chalkctl issues the `kubeletClient` leaf from the Kubernetes CA each time it delivers a worker's
 materials: common name `system:node:<node>`, organisation `system:nodes`, client use alone, valid
@@ -143,20 +147,20 @@ lock on the certificates, it makes the same check as the rollout's `etcd-quorum`
 other voters keep a healthy quorum without this member. Then it takes etcd's restart reservation,
 the key `/chalkos/k8s/etcd-restart`, for five minutes, which leaves the kubelet time to notice the
 changed manifests and stop the member. A rollout's reboot of a control plane takes the same
-reservation for its drain and reboot, as
-[Upgrades](upgrades.md#one-etcd-member-restarts-at-a-time) describes, so one reservation covers
-every planned restart of an etcd member. While a node holds it, other control planes hold their
-renewals and reboots, and the gate counts the holder's member as unhealthy. A renewal tried again
-while its node holds the reservation renews it for another five minutes, and never shortens a
-longer reservation the node holds for its reboot. Once the renewal wrote the certificates and the
-static pods, and not before, the agent checks once a minute whether the restart is over: its etcd
-member serves the certificate the renewal wrote and is a healthy voter. Then it deletes the
-reservation, as long as it is still on the lease the renewal took, which leaves a reservation that
-a reboot took in the node's name since alone. It also deletes the renewal's mark, which keeps a
-reboot's completion from releasing the reservation while the restart may still be ahead. A renewal's reservation thus lasts
-about a minute or two, and five minutes when the agent cannot release it. When the reservation cannot be read, both the renewal and the gate wait. A renewal
-that has to wait is tried again with the agent's usual backoff, from one minute up to an hour,
-and chalkd logs:
+reservation for its drain and reboot, as [Upgrades](upgrades.md#one-etcd-member-restarts-at-a-time)
+describes, so one reservation covers every planned restart of an etcd member. While a node holds it,
+other control planes hold their renewals and reboots, and the gate counts the holder's member as
+unhealthy. A renewal tried again while its node holds the reservation renews it for another five
+minutes, and never shortens a longer reservation the node holds for its reboot. Once the renewal
+wrote the certificates and the static pods, and not before, the agent checks once a minute whether
+the restart is over: its etcd member serves the certificate the renewal wrote and is a healthy
+voter. Then it deletes the reservation, as long as it is still on the lease the renewal took, which
+leaves a reservation that a reboot took in the node's name since alone. It also deletes the
+renewal's mark, which keeps a reboot's completion from releasing the reservation while the restart
+may still be ahead. A renewal's reservation thus lasts about a minute or two, and five minutes when
+the agent cannot release it. When the reservation cannot be read, both the renewal and the gate
+wait. A renewal that has to wait is tried again with the agent's usual backoff, from one minute up
+to an hour, and chalkd logs:
 
 ```text
 Kubernetes control-plane certificates: renewal failing: waiting for etcd's quorum: without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; expires 2027-11-02T09:14:05Z; trying again in 1m0s
@@ -325,7 +329,7 @@ The revocation lists are chalkos's: chalkd on every node enforces them, as
 describes. The Kubernetes API server reads neither list: it accepts a kubelet client certificate of
 the Kubernetes CA until the certificate expires. The flavor therefore takes part in a revocation
 only for a retired name, through the descriptor's `revoke` phase. A cutoff needs nothing from
-Kubernetes, and the hook answers so.
+Kubernetes, so the phase skips its action for one.
 
 ### A cutoff leaves the kubelet's client certificates valid
 
@@ -438,8 +442,8 @@ that of a refused write with `writing to the registry needs a client certificate
 The registry also serves reads to certificates of the `ClusterRegistry`'s `readerCAs`, the CAs of
 other clusters. Such a certificate never writes, and the node's lists do not apply to it.
 
-An admin pushes images over TLS with an admin client file, as `chalkbuild copy` does, which [Push the
-images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s
+An admin pushes images over TLS with an admin client file, as `chalkbuild copy` does, which [Push
+the images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s
 registry-list`, `registry-delete` and `registry-gc` do not reach the registry's port: their hooks
 ask the registry's socket on each node, and chalkd checks the role each hook declares:
 `registry-list` needs the reader role, `registry-delete` and `registry-gc` the admin role.

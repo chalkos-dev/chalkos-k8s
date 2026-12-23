@@ -30,9 +30,9 @@ metadata: {name: system}
 spec:
   disk: {serial: chalkos-node3}
 ---
-# node0 has the node's address, and the API's VIP while this node holds it. chalkd adds the VIP with
-# a preferred lifetime of 0, which networkd treats as a dynamic address. keepConfiguration: yes
-# stops networkd from removing it when it configures the link again.
+# node0 has the node's address, and the API's VIP while this node holds it. k8s-vip adds the VIP
+# with a preferred lifetime of 0, which networkd treats as a dynamic address. keepConfiguration:
+# yes stops networkd from removing it when it configures the link again.
 apiVersion: networkd.chalkos.dev/v1alpha1
 kind: NetDev
 metadata: {name: 30-node0}

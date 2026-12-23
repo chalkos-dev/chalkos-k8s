@@ -1,0 +1,158 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 496" role="img">
+  <title>The programs of chalkos-k8s on a node and outside it</title>
+  <desc>On the operator's machine, chalkctl reads the descriptor and the hook table from the image and holds the secrets file. On a control-plane node, chalkd serves the node API, runs the renderer chalkos-k8s render cluster at each delivery and starts the program chalkos-k8s-hooks in a transient unit for each call of a hook. The hook program asks one of three sockets: the agent's, of the unit k8s-agent, the VIP election's, of the unit k8s-vip, or the cluster registry's, of the unit k8s-registry. The agent reads the output k8s-cluster and its credentials, and reaches the API server and etcd, which the kubelet runs as static pods. The VIP election runs in etcd. containerd pulls from the registry.</desc>
+  <defs>
+    <marker id="programs-on-a-node-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-zone" x="10" y="10" width="740" height="88" rx="6"/>
+  <text class="cf-note" x="22" y="27">on the operator's machine</text>
+
+  <rect class="cf-machine" x="10" y="110" width="740" height="376" rx="8"/>
+  <text class="cf-title" x="24" y="136">A control-plane node</text>
+  <text class="cf-sub" x="736" y="136" text-anchor="end">a worker runs the same units, and no static pods</text>
+
+  <g data-part="f-descriptor">
+    <path class="cf-flow" d="M264,61 H256" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-secrets">
+    <path class="cf-flow" d="M496,61 H504" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-api">
+    <path class="cf-flow" d="M380,86 V148" marker-end="url(#programs-on-a-node-arrow)"/>
+    <text class="cf-note" x="388" y="125">node API</text>
+  </g>
+  <g data-part="f-render">
+    <path class="cf-flow" d="M496,177 H504" marker-end="url(#programs-on-a-node-arrow)"/>
+    <path class="cf-flow" d="M264,177 H256" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-run">
+    <path class="cf-flow" d="M380,204 V224" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-inputs">
+    <path class="cf-flow" d="M80,280 V314" marker-end="url(#programs-on-a-node-arrow)"/>
+    <text class="cf-note" x="88" y="302">reads</text>
+  </g>
+  <g data-part="f-agent">
+    <path class="cf-flow" d="M310,280 V298 H190 V314" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-vip">
+    <path class="cf-flow" d="M380,280 V314" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-registry">
+    <path class="cf-flow" d="M450,280 V298 H622 V314" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-apiserver">
+    <path class="cf-flow" d="M98,382 V418" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-etcd">
+    <path class="cf-flow" d="M220,382 V418" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-election">
+    <path class="cf-flow" d="M300,382 V418" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-pods">
+    <path class="cf-flow" d="M346,447 H338" marker-end="url(#programs-on-a-node-arrow)"/>
+  </g>
+  <g data-part="f-pull">
+    <path class="cf-flow" d="M622,418 V384" marker-end="url(#programs-on-a-node-arrow)"/>
+    <text class="cf-note" x="630" y="405">pulls</text>
+  </g>
+
+  <g data-part="descriptor">
+    <rect class="cf-box" x="22" y="36" width="232" height="50" rx="5"/>
+    <path class="cf-glyph" transform="translate(222,49)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="57">descriptor and hook table</text>
+    <text class="cf-sub" x="34" y="74" data-label="descriptor-note">files of the image</text>
+  </g>
+  <g data-part="chalkctl">
+    <rect class="cf-box" x="264" y="36" width="232" height="50" rx="5"/>
+    <text class="cf-label" x="276" y="57">chalkctl</text>
+    <text class="cf-sub" x="276" y="74" data-label="chalkctl-note">the stock one, without a plugin</text>
+  </g>
+  <g data-part="secrets">
+    <rect class="cf-box" x="506" y="36" width="232" height="50" rx="5"/>
+    <path class="cf-glyph" transform="translate(706,49)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="518" y="57">secrets file</text>
+    <text class="cf-sub" x="518" y="74">the CAs of the cluster</text>
+  </g>
+
+  <g data-part="outputs">
+    <rect class="cf-box" x="22" y="150" width="232" height="54" rx="5"/>
+    <path class="cf-glyph" transform="translate(222,165)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label" x="34" y="170">output k8s-cluster</text>
+    <text class="cf-sub cf-mono" x="34" y="187">cluster.json, node.json</text>
+  </g>
+  <g data-part="chalkd">
+    <rect class="cf-box" x="264" y="150" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="276" y="170">chalkd</text>
+    <text class="cf-sub" x="276" y="185">the node API and the hook service</text>
+    <text class="cf-sub" x="276" y="198" data-label="chalkd-note">checks the role of each caller</text>
+  </g>
+  <g data-part="renderer">
+    <rect class="cf-box" x="506" y="150" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="518" y="170">the renderer</text>
+    <text class="cf-sub cf-mono" x="518" y="187">chalkos-k8s render cluster</text>
+  </g>
+
+  <g data-part="credentials">
+    <rect class="cf-box" x="22" y="226" width="232" height="54" rx="5"/>
+    <path class="cf-glyph" transform="translate(222,241)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="34" y="246">credentials</text>
+    <text class="cf-sub" x="34" y="263">materials and Addon documents</text>
+  </g>
+  <g data-part="hooks">
+    <rect class="cf-box" x="264" y="226" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="276" y="246">chalkos-k8s-hooks</text>
+    <text class="cf-sub" x="276" y="261">a transient unit for each call</text>
+    <text class="cf-sub" x="276" y="274" data-label="hooks-note">33 hooks in one program</text>
+  </g>
+  <g data-part="units">
+    <rect class="cf-box" x="506" y="226" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="518" y="246">oneshot units</text>
+    <text class="cf-sub cf-mono" x="518" y="263">chalkos-k8s prepare</text>
+    <text class="cf-sub" x="518" y="275">and its other commands, at boot</text>
+  </g>
+
+  <g data-part="agent">
+    <rect class="cf-box" x="22" y="316" width="232" height="66" rx="5"/>
+    <text class="cf-label" x="34" y="336">k8s-agent</text>
+    <text class="cf-sub cf-mono" x="34" y="353">chalkos-k8s agent</text>
+    <text class="cf-sub cf-mono" x="34" y="370" data-label="agent-note">/run/k8s/agent.sock</text>
+  </g>
+  <g data-part="vip">
+    <rect class="cf-box" x="264" y="316" width="232" height="66" rx="5"/>
+    <text class="cf-label" x="276" y="336">k8s-vip</text>
+    <text class="cf-sub cf-mono" x="276" y="353">chalkos-k8s vip</text>
+    <text class="cf-sub cf-mono" x="276" y="370" data-label="vip-note">/run/k8s/vip.sock</text>
+  </g>
+  <g data-part="registry">
+    <rect class="cf-box" x="506" y="316" width="232" height="66" rx="5"/>
+    <text class="cf-label" x="518" y="336">k8s-registry</text>
+    <text class="cf-sub cf-mono" x="518" y="353">chalkos-k8s-registry serve</text>
+    <text class="cf-sub" x="518" y="370" data-label="registry-note">a socket, and TLS on port 5000</text>
+  </g>
+
+  <g data-part="apiserver">
+    <rect class="cf-box" x="22" y="420" width="152" height="54" rx="5"/>
+    <text class="cf-label" x="34" y="441">API server</text>
+    <text class="cf-sub" x="34" y="458" data-label="apiserver-note">a static pod</text>
+  </g>
+  <g data-part="etcd">
+    <rect class="cf-box" x="184" y="420" width="152" height="54" rx="5"/>
+    <text class="cf-label" x="196" y="441">etcd</text>
+    <text class="cf-sub" x="196" y="458" data-label="etcd-note">a static pod</text>
+  </g>
+  <g data-part="kubelet">
+    <rect class="cf-box" x="346" y="420" width="150" height="54" rx="5"/>
+    <text class="cf-label" x="358" y="441">kubelet</text>
+    <text class="cf-sub" x="358" y="458">runs the static pods</text>
+  </g>
+  <g data-part="containerd">
+    <rect class="cf-box" x="506" y="420" width="232" height="54" rx="5"/>
+    <text class="cf-label" x="518" y="441">containerd</text>
+    <text class="cf-sub" x="518" y="458">runs the containers of the pods</text>
+  </g>
+</svg>

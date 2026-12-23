@@ -25,6 +25,8 @@ whether its static pods run the config's images and are Ready. `control plane: c
 the API server and etcd serve the certificates the node holds now and the API server answers
 ready. `etcd` names the node's part in etcd and the etcd cluster's ID. A control plane of a cluster
 with a VIP adds `vip: holder` or `vip: standby`.
+[Bringing up a control plane](course/bringing-up-a-control-plane.md), a chapter of the course,
+steps through a bring-up and plays the trail of a simulated one.
 
 ## The static pods run from /run/k8s
 
@@ -206,8 +208,9 @@ node's delivery check answers `RETRY`, so no delivery restarts the agent in the 
 
 ## A stale etcd member stops a join
 
-The join stops when etcd has a member of the node's name that the node did not add itself. Such a
-member belongs to a control plane that was reinstalled without leaving etcd. The node's status
+The join stops when etcd has a member of the node's name, or at the node's address, that the node
+did not add itself. Such a member belongs to a control plane that was reinstalled without leaving
+etcd. The node's status
 names it and the command that removes it, such as
 `remove it with chalkctl k8s etcd-remove-member --member cp2`. chalkos-k8s never removes that
 member on its own, because only the operator knows whether the machine that owned it is gone.
@@ -337,7 +340,7 @@ stateDiagram-v2
     Waiting --> Joining: finds the cluster
     Joining --> Bootstrapped: promoted to voter
     Bootstrapped --> Left: chalkctl k8s etcd-leave
-    Bootstrapped --> Missing: VAR lost
+    Bootstrapped --> Missing: /var/lib/etcd emptied
 ```
 
 A control plane that joined reports `bootstrapped` like the first one, since both render their

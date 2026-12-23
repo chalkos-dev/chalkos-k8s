@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package pki
 
 import (
@@ -101,6 +103,7 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 		FileKubeletServingCASigning: []byte(s.KubeletServingCA.Certificate),
 		FileKubeletServingCAKey:     []byte(s.KubeletServingCA.Key),
 	}
+	// --8<-- [start:leaves]
 	leaves := []struct {
 		cert, key string
 		ca        pki.CertKey
@@ -113,6 +116,7 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 		{FileEtcdServer, FileEtcdServerKey, *s.EtcdCA, pki.Leaf{CommonName: n.Name, DNSNames: etcdNames, IPs: certificateIPs(etcdIPs), Server: true, Client: true}},
 		{FileEtcdPeer, FileEtcdPeerKey, *s.EtcdCA, pki.Leaf{CommonName: n.Name, DNSNames: etcdNames, IPs: certificateIPs(etcdIPs), Server: true, Client: true}},
 	}
+	// --8<-- [end:leaves]
 	for _, l := range leaves {
 		ck, err := pki.IssueLeaf(l.ca, l.leaf, now)
 		if err != nil {

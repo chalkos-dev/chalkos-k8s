@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 package agent
 
 import (
@@ -241,6 +243,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 			return err
 		}
 	}
+	// --8<-- [start:join]
 	// Write the marker first. From here on the node may be a member, even if the reply to its
 	// addition is lost, so it must never bootstrap its own cluster.
 	if err := k.state.MarkJoining(c.Endpoint); err != nil {
@@ -290,6 +293,7 @@ func (k *side) joinOnce(ctx context.Context) error {
 	// This comes last: a node marked as bootstrapped renders its static pods at boot and no longer
 	// joins.
 	return k.state.MarkJoined(time.Now())
+	// --8<-- [end:join]
 }
 
 // etcdEndpoints lists the client URLs of the etcd members other than the node's own. It reads them

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 340" role="img">
+  <title>A cluster of three control planes and two workers that a run changes one node at a time</title>
+  <desc>On the left, chalkctl with the run it drives: the command, the plan, the stage and the wave. On the right, a frame of three control planes, cp1, cp2 and cp3. Each shows the API server and the kubelet it runs, the state of its etcd member and what the run does with it. A bar below them stands for etcd: how many voters are healthy, how many a quorum needs, and who holds the restart reservation. A second frame holds the workers w1 and w2, each with its kubelet. An arrow leads from chalkctl to each frame.</desc>
+  <defs>
+    <marker id="upgrade-waves-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="run">
+    <rect class="cf-box" x="6" y="8" width="144" height="324" rx="5"/>
+    <text class="cf-label" x="16" y="30">chalkctl</text>
+    <text class="cf-sub" x="16" y="46">the engine follows</text>
+    <text class="cf-sub" x="16" y="60">the descriptor</text>
+    <text class="cf-mono" x="16" y="96" data-label="run-cmd">no run</text>
+    <text class="cf-sub" x="16" y="120" data-label="run-plan">no plan yet</text>
+    <text class="cf-sub" x="16" y="136" data-label="run-stage"> </text>
+    <text class="cf-sub" x="16" y="152" data-label="run-wave"> </text>
+  </g>
+
+  <g data-part="f-cp">
+    <path class="cf-flow" d="M150,110 H174" marker-end="url(#upgrade-waves-arrow)"/>
+  </g>
+  <g data-part="f-w">
+    <path class="cf-flow" d="M150,288 H174" marker-end="url(#upgrade-waves-arrow)"/>
+  </g>
+
+  <rect class="cf-machine" x="176" y="8" width="578" height="206" rx="6"/>
+  <text class="cf-title" x="188" y="27">control planes</text>
+
+  <g data-part="cp1">
+    <rect class="cf-box" x="188" y="36" width="178" height="104" rx="5"/>
+    <text class="cf-label" x="200" y="56">cp1</text>
+    <text class="cf-sub" x="200" y="74" data-label="cp1-api">API server 1.36.7</text>
+    <text class="cf-sub" x="200" y="90" data-label="cp1-kubelet">kubelet 1.36.7</text>
+    <text class="cf-sub" x="200" y="106" data-label="cp1-etcd">etcd: voter, leads</text>
+    <text class="cf-note cf-mono" x="200" y="128" data-label="cp1-note">serves</text>
+  </g>
+  <g data-part="cp2">
+    <rect class="cf-box" x="376" y="36" width="178" height="104" rx="5"/>
+    <text class="cf-label" x="388" y="56">cp2</text>
+    <text class="cf-sub" x="388" y="74" data-label="cp2-api">API server 1.36.7</text>
+    <text class="cf-sub" x="388" y="90" data-label="cp2-kubelet">kubelet 1.36.7</text>
+    <text class="cf-sub" x="388" y="106" data-label="cp2-etcd">etcd: voter</text>
+    <text class="cf-note cf-mono" x="388" y="128" data-label="cp2-note">serves</text>
+  </g>
+  <g data-part="cp3">
+    <rect class="cf-box" x="564" y="36" width="178" height="104" rx="5"/>
+    <text class="cf-label" x="576" y="56">cp3</text>
+    <text class="cf-sub" x="576" y="74" data-label="cp3-api">API server 1.36.7</text>
+    <text class="cf-sub" x="576" y="90" data-label="cp3-kubelet">kubelet 1.36.7</text>
+    <text class="cf-sub" x="576" y="106" data-label="cp3-etcd">etcd: voter</text>
+    <text class="cf-note cf-mono" x="576" y="128" data-label="cp3-note">serves</text>
+  </g>
+
+  <g data-part="etcd">
+    <rect class="cf-box" x="188" y="150" width="554" height="54" rx="5"/>
+    <text class="cf-label" x="200" y="171">etcd</text>
+    <text class="cf-sub" x="244" y="171" data-label="etcd-quorum">3 of 3 voters healthy; a quorum needs 2</text>
+    <text class="cf-sub" x="200" y="191" data-label="etcd-lock">restart reservation: free</text>
+  </g>
+
+  <rect class="cf-machine" x="176" y="226" width="578" height="106" rx="6"/>
+  <text class="cf-title" x="188" y="245">workers</text>
+
+  <g data-part="w1">
+    <rect class="cf-box" x="188" y="254" width="178" height="68" rx="5"/>
+    <text class="cf-label" x="200" y="274">w1</text>
+    <text class="cf-sub" x="200" y="290" data-label="w1-kubelet">kubelet 1.36.7</text>
+    <text class="cf-note cf-mono" x="200" y="310" data-label="w1-note">runs pods</text>
+  </g>
+  <g data-part="w2">
+    <rect class="cf-box" x="376" y="254" width="178" height="68" rx="5"/>
+    <text class="cf-label" x="388" y="274">w2</text>
+    <text class="cf-sub" x="388" y="290" data-label="w2-kubelet">kubelet 1.36.7</text>
+    <text class="cf-note cf-mono" x="388" y="310" data-label="w2-note">runs pods</text>
+  </g>
+
+  <text class="cf-note" x="566" y="282">A worker is no etcd member.</text>
+  <text class="cf-note" x="566" y="298">It is drained and rebooted,</text>
+  <text class="cf-note" x="566" y="314">and no gate asks etcd first.</text>
+</svg>

@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The firewall of Kubernetes images. It opens the ports of the kubelet and the NodePorts, and on
 # control planes also the control plane's ports. flannel's VXLAN is accepted only when sent to the
 # node's addresses.
@@ -73,6 +75,7 @@ in
       };
     };
 
+    # --8<-- [start:accept]
     networking.firewall = {
       allowedTCPPorts = [ 10250 ];
       allowedTCPPortRanges = [
@@ -93,6 +96,7 @@ in
         ++ lib.optional flannel "udp dport 8472 meta mark & ${vxlanMark} == ${vxlanMark} accept"
       );
     };
+    # --8<-- [end:accept]
 
     # k8s-controlplane reads the Node document only when it starts. The document references no
     # Secret, so comparing the specs is enough.

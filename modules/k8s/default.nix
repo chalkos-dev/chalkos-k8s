@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # The Kubernetes flavor. An image that imports this module has the flavor k8s and accepts the kinds
 # of k8s.chalkos.dev, which kinds.nix declares. chalkos.k8s.version selects the Kubernetes release
 # of the kubelet: releases.nix pins the releases and kubelet.nix builds them.
@@ -68,6 +70,7 @@ in
   config = {
     _module.args = { inherit k8sTypes chalkos-k8s; };
 
+    # --8<-- [start:flavor]
     chalkos.flavor = "k8s";
     chalkos.forwarding.enable = true;
     # The Kubernetes properties that are fixed in the image. Orchestration expressions read them as
@@ -76,6 +79,7 @@ in
       kubernetes = cfg.package.version;
       cni = cfg.cni.provider;
     };
+    # --8<-- [end:flavor]
     # Records the Kubernetes release on the image's OCI manifest, for registries and their users.
     chalkos.imageDirectory.annotations."dev.chalkos.k8s.version" = cfg.package.version;
 

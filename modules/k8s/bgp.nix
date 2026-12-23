@@ -1,3 +1,5 @@
+# The comments # --8<-- mark the section the docs include.
+
 # BGP with FRR, while chalkos.k8s.bgp.enable is true. FRR comes from chalkos-router's
 # nixosModules.frr. It runs the sessions of the node's BGPSpeaker with its BGPPeers. chalkos-k8s
 # render frr renders its config into the output k8s-frr.
@@ -41,6 +43,7 @@ in
         chalkos.kinds = kinds;
         chalkos.tests = import ./bgp-tests.nix { inherit firewall; };
 
+        # --8<-- [start:frr]
         chalkos.router.frr = {
           enable = true;
           rendered = "${config.chalkos.outputs.k8s-frr.dir}/frr.conf";
@@ -65,6 +68,7 @@ in
           ];
           inherit (config.chalkos.router.frr) check;
         };
+        # --8<-- [end:frr]
         # If frr.service has failed, the reload restarts it instead, which also applies the new
         # config.
         chalkos.effects.k8s-frr = {

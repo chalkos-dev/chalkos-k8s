@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 420" role="img">
+  <title>One image pull through the mirrors of a node</title>
+  <desc>On the left is the worker w1 with its kubelet, containerd, the hosts file of registry.k8s.io and the node certificate that containerd presents. The hosts file lists four places in order: the control plane cp1, the control plane cp2, the endpoints of a Mirror and the host registry.k8s.io itself. On the right is the control plane cp1 with the cluster registry, the check it makes of every request and its storage. Below cp1 are the three other places: cp2, a Mirror and the host. Arrows lead from containerd to each place.</desc>
+  <defs>
+    <marker id="registry-pull-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="250" height="400" rx="8"/>
+  <text class="cf-title" x="24" y="35">Worker w1</text>
+
+  <rect class="cf-machine" x="300" y="10" width="450" height="222" rx="8"/>
+  <text class="cf-title" x="314" y="35">Control plane cp1</text>
+  <text class="cf-sub" x="566" y="34">192.168.1.11, the first endpoint</text>
+
+  <g data-part="f-ask">
+    <path class="cf-flow" d="M135,100 V118" marker-end="url(#registry-pull-arrow)"/>
+  </g>
+  <g data-part="f-cp1">
+    <path class="cf-flow" d="M246,140 H312" marker-end="url(#registry-pull-arrow)"/>
+    <text class="cf-note" x="263" y="133">TLS</text>
+  </g>
+  <g data-part="f-check">
+    <path class="cf-flow" d="M446,133 H456" marker-end="url(#registry-pull-arrow)"/>
+  </g>
+  <g data-part="f-serve">
+    <path class="cf-flow" d="M598,133 H608" marker-end="url(#registry-pull-arrow)"/>
+  </g>
+  <g data-part="f-cp2">
+    <path class="cf-flow" d="M246,282 H298" marker-end="url(#registry-pull-arrow)"/>
+  </g>
+  <g data-part="f-mirror">
+    <path class="cf-flow" d="M246,290 H282 V352 H525 V334" marker-end="url(#registry-pull-arrow)"/>
+  </g>
+  <g data-part="f-up">
+    <path class="cf-flow" d="M246,298 H272 V368 H680 V334" marker-end="url(#registry-pull-arrow)"/>
+  </g>
+  <text class="cf-note" x="300" y="392">containerd tries the places in the order of the hosts file</text>
+
+  <g data-part="kubelet">
+    <rect class="cf-box" x="24" y="48" width="222" height="52" rx="5"/>
+    <text class="cf-label" x="36" y="69">kubelet</text>
+    <text class="cf-sub" x="36" y="87" data-label="kubelet-note">starts the pods of the node</text>
+  </g>
+  <g data-part="containerd">
+    <rect class="cf-box" x="24" y="120" width="222" height="52" rx="5"/>
+    <text class="cf-label" x="36" y="141">containerd</text>
+    <text class="cf-sub" x="36" y="159" data-label="ctr-note">pulls the image of a pod</text>
+  </g>
+  <g data-part="hosts">
+    <rect class="cf-box" x="24" y="190" width="222" height="116" rx="5"/>
+    <path class="cf-glyph" transform="translate(216,194)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label cf-mono" x="36" y="211">registry.k8s.io/hosts.toml</text>
+    <text class="cf-sub" x="36" y="233">1. https://192.168.1.11:5000, cp1</text>
+    <text class="cf-sub" x="36" y="250">2. https://192.168.1.12:5000, cp2</text>
+    <text class="cf-sub" x="36" y="267">3. the endpoints of a Mirror</text>
+    <text class="cf-sub" x="36" y="284">4. registry.k8s.io itself</text>
+  </g>
+  <g data-part="client">
+    <rect class="cf-box" x="24" y="322" width="222" height="76" rx="5"/>
+    <path class="cf-glyph" transform="translate(216,326)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label" x="36" y="343">The node certificate</text>
+    <text class="cf-sub cf-mono" x="36" y="361">k8s-registry-client.pem</text>
+    <text class="cf-sub" x="36" y="379" data-label="client-note">chain and key, for root alone</text>
+  </g>
+
+  <g data-part="registry">
+    <rect class="cf-box" x="314" y="48" width="132" height="170" rx="5"/>
+    <text class="cf-label" x="326" y="69">Cluster registry</text>
+    <text class="cf-sub cf-mono" x="326" y="88">k8s-registry</text>
+    <text class="cf-sub" x="326" y="112">port 5000, TLS 1.3</text>
+    <text class="cf-sub" x="326" y="129">serves the node</text>
+    <text class="cf-sub" x="326" y="144">certificate of cp1</text>
+    <text class="cf-sub" x="326" y="168" data-label="reg-note">asks for a certificate</text>
+  </g>
+  <g data-part="check">
+    <rect class="cf-box" x="458" y="48" width="140" height="170" rx="5"/>
+    <path class="cf-glyph" transform="translate(568,52)" d="M12,3l7,3v5c0,5 -3,8 -7,10c-4,-2 -7,-5 -7,-10v-5zM9,12l2,2l4,-4"/>
+    <text class="cf-label" x="470" y="69">The check</text>
+    <text class="cf-sub" x="470" y="88">of every request</text>
+    <text class="cf-sub" x="470" y="112" data-label="check-1">chain: the cluster CAs</text>
+    <text class="cf-sub" x="470" y="129" data-label="check-2">lists: revoked, retired</text>
+    <text class="cf-sub" x="470" y="146" data-label="check-3">role: who may do this</text>
+    <text class="cf-sub cf-mono" x="470" y="182">/run/chalkos/node</text>
+    <text class="cf-sub" x="470" y="199">read at each request</text>
+  </g>
+  <g data-part="store">
+    <rect class="cf-box" x="610" y="48" width="128" height="170" rx="5"/>
+    <text class="cf-label" x="622" y="69">Storage</text>
+    <text class="cf-sub cf-mono" x="622" y="88">/var/lib/</text>
+    <text class="cf-sub cf-mono" x="622" y="103">k8s-registry</text>
+    <text class="cf-sub" x="622" y="129">an image lives</text>
+    <text class="cf-sub" x="622" y="144">below its host</text>
+    <text class="cf-sub" x="622" y="168" data-label="store-note">filled by pushes</text>
+  </g>
+
+  <g data-part="cp2">
+    <rect class="cf-box" x="300" y="262" width="140" height="72" rx="5"/>
+    <text class="cf-label" x="312" y="283">cp2</text>
+    <text class="cf-sub" x="312" y="301">192.168.1.12:5000</text>
+    <text class="cf-sub" x="312" y="319" data-label="cp2-note">the second endpoint</text>
+  </g>
+  <g data-part="mirror">
+    <rect class="cf-box" x="455" y="262" width="140" height="72" rx="5"/>
+    <text class="cf-label" x="467" y="283">A Mirror</text>
+    <text class="cf-sub" x="467" y="301">of registry.k8s.io</text>
+    <text class="cf-sub" x="467" y="319" data-label="mirror-note">its endpoints, if any</text>
+  </g>
+  <g data-part="upstream">
+    <rect class="cf-box" x="610" y="262" width="140" height="72" rx="5"/>
+    <text class="cf-label" x="622" y="283">registry.k8s.io</text>
+    <text class="cf-sub" x="622" y="301">the host itself</text>
+    <text class="cf-sub" x="622" y="319" data-label="up-note">on the internet</text>
+  </g>
+</svg>

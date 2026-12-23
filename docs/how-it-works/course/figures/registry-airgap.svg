@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" role="img">
+  <title>What comes into an air gap, and where each image goes</title>
+  <desc>On the left is a connected machine. It holds the OS image and the installer, the container images that chalkbuild copy collected, and the programs chalkctl and chalkbuild. A dotted frame on the right is the air gap. Inside it is a workstation with an image directory, an OCI layout of the container images and an admin client file. Beside the workstation is the control plane cp1 with the programs of its OS image, the cluster registry, the static pods and the add-ons. Arrows lead from the image directory to the OS image, from the OCI layout to the cluster registry, and from the cluster registry to the static pods and to the add-ons.</desc>
+  <defs>
+    <marker id="registry-airgap-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <rect class="cf-machine" x="10" y="10" width="180" height="380" rx="8"/>
+  <text class="cf-title" x="22" y="35">Connected</text>
+
+  <rect class="cf-zone" x="212" y="10" width="538" height="380" rx="8"/>
+  <text class="cf-title" x="228" y="35">The air gap</text>
+
+  <rect class="cf-machine" x="228" y="48" width="180" height="330" rx="8"/>
+  <text class="cf-label" x="240" y="69">Workstation</text>
+
+  <rect class="cf-machine" x="440" y="48" width="298" height="330" rx="8"/>
+  <text class="cf-label" x="452" y="69">Control plane cp1</text>
+
+  <g data-part="f-carry">
+    <path class="cf-flow" d="M178,200 H238" marker-end="url(#registry-airgap-arrow)"/>
+  </g>
+  <g data-part="f-install">
+    <path class="cf-flow" d="M396,117 H450" marker-end="url(#registry-airgap-arrow)"/>
+    <text class="cf-note" x="406" y="110">install</text>
+  </g>
+  <g data-part="f-push">
+    <path class="cf-flow" d="M396,200 H450" marker-end="url(#registry-airgap-arrow)"/>
+    <text class="cf-note" x="410" y="193">push</text>
+    <path class="cf-trust" d="M396,300 H424 V204"/>
+  </g>
+  <g data-part="f-pods">
+    <path class="cf-flow" d="M584,226 V236" marker-end="url(#registry-airgap-arrow)"/>
+  </g>
+  <g data-part="f-addons">
+    <path class="cf-flow" d="M716,194 H727 V340 H718" marker-end="url(#registry-airgap-arrow)"/>
+  </g>
+
+  <g data-part="out-os">
+    <rect class="cf-box" x="22" y="48" width="156" height="84" rx="5"/>
+    <text class="cf-label" x="34" y="69">The OS image</text>
+    <text class="cf-sub" x="34" y="87">and the installer</text>
+    <text class="cf-sub" x="34" y="104">built with Nix,</text>
+    <text class="cf-sub" x="34" y="119">or pulled from a release</text>
+  </g>
+  <g data-part="out-ctr">
+    <rect class="cf-box" x="22" y="146" width="156" height="100" rx="5"/>
+    <text class="cf-label" x="34" y="167">Container images</text>
+    <text class="cf-sub cf-mono" x="34" y="186">chalkbuild copy</text>
+    <text class="cf-sub" x="34" y="203">every reference of</text>
+    <text class="cf-sub cf-mono" x="34" y="219">refs.txt</text>
+    <text class="cf-sub" x="34" y="235">by its digest</text>
+  </g>
+  <g data-part="out-tools">
+    <rect class="cf-box" x="22" y="260" width="156" height="68" rx="5"/>
+    <text class="cf-label" x="34" y="281">The programs</text>
+    <text class="cf-sub" x="34" y="299">chalkctl and chalkbuild,</text>
+    <text class="cf-sub" x="34" y="314">copied as files</text>
+  </g>
+  <text class="cf-note" x="22" y="352">reaches the registries</text>
+  <text class="cf-note" x="22" y="366">and the Nix caches</text>
+
+  <g data-part="ws-image" data-state="empty">
+    <rect class="cf-box" x="240" y="82" width="156" height="70" rx="5"/>
+    <text class="cf-label cf-mono" x="252" y="103">images/node-metal</text>
+    <text class="cf-sub" x="252" y="121">an image directory</text>
+    <text class="cf-sub" x="252" y="138" data-label="ws-image-note">not here yet</text>
+  </g>
+  <g data-part="ws-ctr" data-state="empty">
+    <rect class="cf-box" x="240" y="166" width="156" height="84" rx="5"/>
+    <text class="cf-label cf-mono" x="252" y="187">images/containers</text>
+    <text class="cf-sub" x="252" y="205">one OCI layout,</text>
+    <text class="cf-sub" x="252" y="220">beside refs.txt</text>
+    <text class="cf-sub" x="252" y="237" data-label="ws-ctr-note">not here yet</text>
+  </g>
+  <g data-part="ws-admin" data-state="empty">
+    <rect class="cf-box" x="240" y="264" width="156" height="84" rx="5"/>
+    <path class="cf-glyph" transform="translate(366,268)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label cf-mono" x="252" y="285">admin.json</text>
+    <text class="cf-sub" x="252" y="303">an admin client file</text>
+    <text class="cf-sub" x="252" y="320" data-label="admin-note">not issued yet</text>
+  </g>
+
+  <g data-part="os" data-state="empty">
+    <rect class="cf-box" x="452" y="86" width="264" height="64" rx="5"/>
+    <text class="cf-label" x="464" y="107">Programs of the OS image</text>
+    <text class="cf-sub" x="464" y="125">containerd, the kubelet, the CNI plugins</text>
+    <text class="cf-sub" x="464" y="140" data-label="os-note">and the registry: not installed</text>
+  </g>
+  <g data-part="reg" data-state="empty">
+    <rect class="cf-box" x="452" y="162" width="264" height="64" rx="5"/>
+    <text class="cf-label" x="464" y="183">Cluster registry</text>
+    <text class="cf-sub" x="464" y="201">port 5000, one on each control plane</text>
+    <text class="cf-sub" x="464" y="216" data-label="reg-note">not running</text>
+  </g>
+  <g data-part="pods" data-state="empty">
+    <rect class="cf-box" x="452" y="238" width="264" height="64" rx="5"/>
+    <text class="cf-label" x="464" y="259">Static pods</text>
+    <text class="cf-sub" x="464" y="277">pause, etcd, the API server and its two peers</text>
+    <text class="cf-sub" x="464" y="292" data-label="pods-note">not started</text>
+  </g>
+  <g data-part="addons" data-state="empty">
+    <rect class="cf-box" x="452" y="312" width="264" height="56" rx="5"/>
+    <text class="cf-label" x="464" y="333">Add-ons and workloads</text>
+    <text class="cf-sub" x="464" y="351" data-label="addons-note">kube-proxy, flannel, CoreDNS: not applied</text>
+  </g>
+</svg>

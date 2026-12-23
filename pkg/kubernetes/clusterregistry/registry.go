@@ -1,3 +1,5 @@
+// The comments // --8<-- mark the section the docs include.
+
 // Package clusterregistry is the Kubernetes flavor's cluster registry. It reads the ClusterRegistry
 // kind and provides the endpoints from which containerd pulls the images of the mirrored hosts.
 package clusterregistry
@@ -143,6 +145,8 @@ func (r Registry) Serving(static []netip.Addr) (endpoint netip.Addr, ok bool) {
 	return netip.Addr{}, false
 }
 
+// --8<-- [start:ordered]
+
 // Ordered returns the endpoints in the order in which a node with the static addresses pulls from
 // them: the one it serves itself first, then the others in their given order.
 func (r Registry) Ordered(static []netip.Addr) []netip.Addr {
@@ -158,6 +162,8 @@ func (r Registry) Ordered(static []netip.Addr) []netip.Addr {
 	}
 	return out
 }
+
+// --8<-- [end:ordered]
 
 // Host returns an endpoint's host and port for URLs and image references, with an IPv6 address in
 // brackets.
