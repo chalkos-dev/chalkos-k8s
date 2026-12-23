@@ -17,6 +17,10 @@ image runs nodes as Docker containers for tests and labs, as
 [Run a cluster in containers](guides/containers.md) describes. The flavor's operations run as
 `chalkctl k8s <operation>`, such as `chalkctl k8s kubeconfig`, which writes an admin kubeconfig.
 
+The published images are for x86-64. For arm64 machines, build an image of your own on an arm64
+builder, with [`system`](https://chalkos.dev/reference/mkimages/#system) set to `aarch64-linux`. CI
+builds and verifies arm64 images of the newest minor, but no test boots them.
+
 ## Where to start
 
 The [quick start](get-started/quick-start.md) runs a control plane and a worker as virtual

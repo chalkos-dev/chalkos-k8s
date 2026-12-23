@@ -7,7 +7,7 @@
 #   the nightly run. Adding a label starts the workflow again.
 # - The container test runs on main, in the nightly run and on pull requests labelled e2e or
 #   e2e:container. It needs Docker, so it cannot be a flake check.
-# - govulncheck is skipped on draft pull requests.
+# - govulncheck and the arm64 images are skipped on draft pull requests.
 #
 # A failure on main or in the nightly run opens or updates the issue labelled ci-failure.
 #
@@ -146,6 +146,24 @@ jobs:
       - name: Bring a cluster up in containers
         run: nix run .#container-test
 
+  # Builds the newest minor's arm64 images and verifies them, without booting them. The other jobs
+  # run on x86-64, where nix flake check only evaluates the arm64 images.
+  arm64:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      # Hestia checks which cached packs GitHub has evicted.
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/nix
+      - name: Build and verify the arm64 images
+        run: nix build --print-build-logs --no-link .#checks.aarch64-linux.arm64-images
+
   # Checks that the release pull request matches the current main before it merges. Its changelog
   # and versions must cover every change merged so far, but GitHub does not rerun checks when main
   # moves.
@@ -247,9 +265,9 @@ jobs:
         run: .github/scripts/dco.sh "$BASE" "$HEAD"
 
   # A skipped job counts as passed where it does not apply: pull request jobs on a push or in the
-  # nightly run, and govulncheck on a draft.
+  # nightly run, and govulncheck and arm64 on a draft.
   result:
-    needs: [check, e2e-checks, e2e, govulncheck, container, release-pr, pr-title, dco]
+    needs: [check, e2e-checks, e2e, govulncheck, container, arm64, release-pr, pr-title, dco]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -262,23 +280,25 @@ jobs:
           E2E: ${{ needs.e2e.result }}
           GOVULNCHECK: ${{ needs.govulncheck.result }}
           CONTAINER: ${{ needs.container.result }}
+          ARM64: ${{ needs.arm64.result }}
           RELEASE_PR: ${{ needs.release-pr.result }}
           PR_TITLE: ${{ needs.pr-title.result }}
           DCO: ${{ needs.dco.result }}
         run: |
-          echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, govulncheck: $GOVULNCHECK, container: $CONTAINER, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
+          echo "checks: $CHECK, e2e: $E2E_CHECKS $E2E, govulncheck: $GOVULNCHECK, container: $CONTAINER, arm64: $ARM64, release pull request: $RELEASE_PR, title: $PR_TITLE, sign-offs: $DCO"
           passed() { [ "$1" = success ] || { [ "$EVENT" != pull_request ] && [ "$1" = skipped ]; }; }
           # On a pull request, e2e and container are skipped without a matching label. release-pr
           # runs only on the release pull request.
           [ "$CHECK" = success ] && passed "$PR_TITLE" && passed "$DCO" && passed "$E2E_CHECKS" &&
             { [ "$E2E" = success ] || [ "$E2E" = skipped ]; } &&
             { [ "$GOVULNCHECK" = success ] || { [ "$DRAFT" = true ] && [ "$GOVULNCHECK" = skipped ]; }; } &&
+            { [ "$ARM64" = success ] || { [ "$DRAFT" = true ] && [ "$ARM64" = skipped ]; }; } &&
             { [ "$CONTAINER" = success ] || { [ "$EVENT" = pull_request ] && [ "$CONTAINER" = skipped ]; }; } &&
             { [ "$RELEASE_PR" = success ] || [ "$RELEASE_PR" = skipped ]; }
 
   # Opens the issue labelled ci-failure, or comments on it if it is already open.
   report:
-    needs: [check, e2e-checks, e2e, govulncheck, container]
+    needs: [check, e2e-checks, e2e, govulncheck, container, arm64]
     if: always() && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

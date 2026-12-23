@@ -1,7 +1,7 @@
-# The images a chalkos-k8s release publishes: k8s-<minor>-<platform> for each Kubernetes minor of
-# releases.nix, on metal, KVM and the container platform. Each goes to its own repository below
-# ghcr.io/chalkos-dev/chalkos-k8s. This adds the repository and the tag, v<version> of version.nix,
-# to mkImages's result.
+# The images of a chalkos-k8s release for one system: k8s-<minor>-<platform> for each Kubernetes
+# minor of releases.nix, on metal, KVM and the container platform. Each goes to its own repository
+# below ghcr.io/chalkos-dev/chalkos-k8s. This adds the repository and the tag, v<version> of
+# version.nix, to mkImages's result. Both are the same for every system.
 #
 # - The images record the tag and the commit's revision.
 # - Their manifests record the source, the licence and the commit's time as the creation time.
@@ -14,6 +14,8 @@
   self,
   lib,
   chalkos,
+  # The system the images are built for, such as aarch64-linux.
+  system,
   # The images of the flake, in the form mkImages takes.
   images,
 }:
@@ -36,7 +38,7 @@ let
     "org.opencontainers.image.created" = created;
   };
   built = chalkos.lib.mkImages {
-    inherit tag images;
+    inherit system tag images;
     revision = self.rev or self.dirtyRev or null;
     modules = [ { chalkos.imageDirectory.annotations = annotations; } ];
   };

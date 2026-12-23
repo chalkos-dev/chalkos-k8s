@@ -28,7 +28,8 @@ nix flake init -t github:chalkos-dev/chalkos-k8s#lab
 The `cluster-metal` template runs three control planes on real machines, the `homelab` example a
 router and three nodes on an IPv6 fabric, and the `bgp-extension` example a BGP speaker of your
 own. Each release also publishes signed images, `k8s-<minor>-kvm`, `k8s-<minor>-metal` and
-`k8s-<minor>-container`, to `ghcr.io/chalkos-dev/chalkos-k8s`.
+`k8s-<minor>-container`, to `ghcr.io/chalkos-dev/chalkos-k8s`. They are for x86-64. The flake builds
+the same images for arm64. CI verifies those of the newest minor, but no test boots them.
 
 ## Releases
 
@@ -42,6 +43,7 @@ checksums with provenance attestations. The release notes list each image's dige
 
 ```text
 nix build .#k8s-1-37-kvm       # the image of Kubernetes 1.37 for KVM
+nix build .#packages.aarch64-linux.k8s-1-37-kvm  # the same image for arm64, on an arm64 builder
 nix build .#kubelet-1-37       # the kubelet of Kubernetes 1.37, built from source
 nix flake check                # the image's tests, the Go tests and the lint
 nix run .#update-pins          # after a change of releases.nix: the hashes of the releases' sources
