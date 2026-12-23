@@ -532,12 +532,12 @@ name, so change every document that names the port in the same delivery:
 chalkctl config apply router -c edge --try 5m
 ```
 
-New images reach the lab as on any cluster: update the flake's lock, enter the shell again, build
-the images again, [sign them](../k8s/secure-boot.md#upgrade-with-secure-boot) when the lab uses
-Secure Boot, and roll them out with
-[`chalkctl upgrade`](https://chalkos.dev/reference/cli/chalkctl_upgrade/). While the router
-reboots, the nodes lose each other, the Kubernetes API and the internet, so upgrade the router in a
-step of its own:
+New images reach the lab as on any cluster: set the tag of `inputs.chalkos-k8s.url` in `flake.nix`
+to the new release, update the flake's lock, enter the shell again, build the images again,
+[sign them](../k8s/secure-boot.md#upgrade-with-secure-boot) when the lab uses Secure Boot, and roll
+them out with [`chalkctl upgrade`](https://chalkos.dev/reference/cli/chalkctl_upgrade/). While the
+router reboots, the nodes lose each other, the Kubernetes API and the internet, so upgrade the
+router in a step of its own:
 
 ```sh
 nix flake update chalkos-k8s
