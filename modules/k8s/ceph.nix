@@ -4,6 +4,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 {
@@ -20,5 +21,34 @@
       "nbd"
     ];
     services.lvm.enable = true;
+
+    # LVM archives a volume group's metadata before it creates the first logical volume. Its default
+    # directories are on the read-only /etc.
+    environment.etc."lvm/lvm.conf".text = ''
+      backup {
+        archive_dir = "/var/lib/lvm/archive"
+        backup_dir = "/var/lib/lvm/backup"
+      }
+    '';
+    systemd.tmpfiles.rules = [ "d /var/lib/lvm 0700 root root -" ];
+
+    # ceph-volume runs LVM through nsenter. The host's system profile is
+    # outside the container's search path, even with LVM enabled.
+    chalkos.k8s.hostTools = lib.genAttrs [
+      "pvchange"
+      "pvcreate"
+      "pvremove"
+      "pvs"
+      "pvscan"
+      "vgcreate"
+      "vgextend"
+      "vgreduce"
+      "vgremove"
+      "vgs"
+      "lvchange"
+      "lvcreate"
+      "lvremove"
+      "lvs"
+    ] (name: "${lib.getBin pkgs.lvm2}/bin/${name}");
   };
 }

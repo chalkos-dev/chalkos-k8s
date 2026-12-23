@@ -53,8 +53,10 @@ images = chalkos.lib.mkImages {
 
 `chalkos.k8s.ceph.enable` is on by default. The image loads the `rbd`, `ceph` and `nbd` modules at
 boot, so ceph-csi, which checks `/sys/module` before it calls `modprobe`, finds them loaded. LVM
-stays on for Rook's OSDs on encrypted or metadata devices. `/lib/modules` holds the image's module
-tree on every chalkos-k8s image, so the charts' `hostPath` mounts of it work as they are.
+stays on for Rook's OSDs on encrypted or metadata devices. The image links the LVM commands that
+`ceph-volume` runs in the host's mount namespace into `/usr/bin` and `/usr/sbin`, and LVM keeps its
+metadata archives and backups in `/var/lib/lvm`. `/lib/modules` holds the image's module tree on
+every chalkos-k8s image, so the charts' `hostPath` mounts of it work as they are.
 
 Install Rook and Ceph CSI with their charts' default values. They need no values specific to
 chalkos-k8s.
