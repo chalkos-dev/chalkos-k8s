@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -74,12 +75,20 @@ func TestFinishGuards(t *testing.T) {
 		t.Errorf("tokens-current while kubelets renew tokens: %v", r)
 	}
 
+	// The agent gets the time of the accept, or the zero time if the rotation has none.
+	var accepted string
 	current := serveAgent(t, map[string]any{
-		"GET /pods-trust-ca": agent.PodsTrustCA{Pods: []string{}},
-		"GET /tokens":        agent.Tokens{Pods: []string{}, Secrets: []string{}},
+		"GET /pods-trust-ca": func(query url.Values) any {
+			accepted = query.Get("accepted")
+			return agent.PodsTrustCA{Pods: []string{}}
+		},
+		"GET /tokens": agent.Tokens{Pods: []string{}, Secrets: []string{}},
 	})
-	if r := run(t, current, "pods-trust-ca"); !ok(r) {
-		t.Errorf("pods-trust-ca without pods from before the rotation: %v", r)
+	if r := run(t, current, "pods-trust-ca"); !ok(r) || accepted != "0001-01-01T00:00:00Z" {
+		t.Errorf("pods-trust-ca without pods from before the rotation: %v, accepted %q", r, accepted)
+	}
+	if r := runWith(t, current, "pods-trust-ca", map[string]any{"accepted": "2026-12-09T10:10:01.5Z"}); !ok(r) || accepted != "2026-12-09T10:10:01.5Z" {
+		t.Errorf("pods-trust-ca with the time of the accept: %v, accepted %q", r, accepted)
 	}
 	if r := runWith(t, current, "tokens-current", args); !ok(r) {
 		t.Errorf("tokens-current without tokens of the old key: %v", r)

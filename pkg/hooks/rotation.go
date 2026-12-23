@@ -32,9 +32,15 @@ type SwitchedArgs struct {
 	Switched time.Time `json:"switched"`
 }
 
-// switchedQuery returns the query that passes the time of the switch to the agent.
-func switchedQuery(t time.Time) string {
-	return "?switched=" + url.QueryEscape(t.UTC().Format(time.RFC3339Nano))
+// AcceptedArgs are the arguments of pods-trust-ca: the time when every node had applied the
+// rotation's accept. It is zero if the rotation does not record it.
+type AcceptedArgs struct {
+	Accepted time.Time `json:"accepted,omitzero"`
+}
+
+// timeQuery returns the query that passes the time t to the agent as the parameter name.
+func timeQuery(name string, t time.Time) string {
+	return "?" + name + "=" + url.QueryEscape(t.UTC().Format(time.RFC3339Nano))
 }
 
 // listedAtMost is how many pods or Secrets a guard's message names at most.
@@ -105,16 +111,16 @@ func (h *Hooks) encryptedCurrent(ctx context.Context, _ hook.Call, _ hook.None) 
 	return hook.OK(e, "every encrypted object uses %s", e.Current)
 }
 
-// podsTrustCA checks that no running pod read its service account's CAs before the rotation of the
-// Kubernetes CAs began. Such a pod trusts only the old CA and would lose the API server at the
-// finish unless it is restarted.
-func (h *Hooks) podsTrustCA(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[agent.PodsTrustCA] {
+// podsTrustCA checks that no running pod started before every node had accepted the new Kubernetes
+// CA. Such a pod may trust only the old CA and would then lose the API server at the finish unless it
+// is restarted.
+func (h *Hooks) podsTrustCA(ctx context.Context, _ hook.Call, a AcceptedArgs) hook.Result[agent.PodsTrustCA] {
 	var p agent.PodsTrustCA
-	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/pods-trust-ca", nil, &p); err != nil {
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/pods-trust-ca"+timeQuery("accepted", a.Accepted), nil, &p); err != nil {
 		return failed[agent.PodsTrustCA](err)
 	}
 	if len(p.Pods) > 0 {
-		return hook.Denied[agent.PodsTrustCA](ReasonNeedsRestart, "restart the pods that started before the rotation, which trust the old Kubernetes CA alone and lose the API server at the finish (%s): %s",
+		return hook.Denied[agent.PodsTrustCA](ReasonNeedsRestart, "restart the pods that started before every node accepted the new Kubernetes CA; they may trust the old one alone and lose the API server at the finish (%s): %s",
 			strs.Count(len(p.Pods), "pod"), listed(p.Pods))
 	}
 	return hook.OK(p, "every running pod trusts the new Kubernetes CA")
@@ -124,7 +130,7 @@ func (h *Hooks) podsTrustCA(ctx context.Context, _ hook.Call, _ hook.None) hook.
 // that no Secret of type kubernetes.io/service-account-token contains one.
 func (h *Hooks) tokensCurrent(ctx context.Context, _ hook.Call, a SwitchedArgs) hook.Result[agent.Tokens] {
 	var t agent.Tokens
-	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/tokens"+switchedQuery(a.Switched), nil, &t); err != nil {
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodGet, "/tokens"+timeQuery("switched", a.Switched), nil, &t); err != nil {
 		return failed[agent.Tokens](err)
 	}
 	switch {

@@ -289,7 +289,7 @@ that answers DENIED until someone acts. While a guard holds, chalkctl prints it 
 | Rotation | Guard | Holds while |
 | --- | --- | --- |
 | `cas` | `outputs` | a kubeconfig that `chalkctl k8s kubeconfig` wrote to a file was issued by the old Kubernetes CA |
-| `cas` | `podsTrustCA`, hook `pods-trust-ca` | a running pod that mounts `kube-root-ca.crt` started before the rotation began, when the new Kubernetes CA was made, so it read the old CA alone; DENIED `NEEDS_RESTART` with the pods |
+| `cas` | `podsTrustCA`, hook `pods-trust-ca` | a running pod that mounts `kube-root-ca.crt` started before every node had applied the accept, so it may have read the old CA alone; DENIED `NEEDS_RESTART` with the pods |
 | `serviceAccountKey` | `finishAfter` | `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default, has not passed since the switch |
 | `serviceAccountKey` | `tokensCurrent`, hook `tokens-current` | a pod that started before the switch may hold a projected token of the old key, RETRY until its kubelet renews it; or a Secret of type `kubernetes.io/service-account-token` created before the switch holds one, DENIED `RECREATE` |
 | `encryptionKey` | `encryptedCurrent`, hook `encrypted-current` | etcd holds an object encrypted with the old key; RETRY, which rewrites the objects again; `--finish-now` does not pass it |

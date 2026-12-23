@@ -176,8 +176,9 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 //   - POST /retire: the Kubernetes part of retiring a name
 //   - POST /restart-addons, GET /addons-to-restart, GET /token-secrets, GET /encrypted, POST /reencrypt,
 //     POST /renew-kubelet-serving: the steps of rotations
-//   - GET /pods-trust-ca, GET /tokens: what the end of a rotation waits for. The query parameter
-//     switched of /tokens is the time of the switch, in RFC 3339.
+//   - GET /pods-trust-ca, GET /tokens: what the end of a rotation waits for. The query parameters
+//     accepted of /pods-trust-ca and switched of /tokens are the times when every node had applied
+//     the accept and the switch, in RFC 3339.
 func (a *Agent) Serve(ctx context.Context, path string) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /busy", func(w http.ResponseWriter, _ *http.Request) {
@@ -273,7 +274,12 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		answer(w, names, err)
 	})
 	mux.HandleFunc("GET /pods-trust-ca", func(w http.ResponseWriter, r *http.Request) {
-		p, err := a.PodsTrustCA(r.Context())
+		accepted, err := time.Parse(time.RFC3339, r.URL.Query().Get("accepted"))
+		if err != nil {
+			answer(w, nil, fmt.Errorf("accepted: %w", err))
+			return
+		}
+		p, err := a.PodsTrustCA(r.Context(), accepted)
 		answer(w, p, err)
 	})
 	mux.HandleFunc("GET /tokens", func(w http.ResponseWriter, r *http.Request) {

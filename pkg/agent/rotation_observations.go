@@ -11,8 +11,8 @@ import (
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
 )
 
-func podsTrustCA(ctx context.Context, client coreclient.PodsGetter, issued time.Time) (PodsTrustCA, error) {
-	pods, err := podsStartedBefore(ctx, client, issued)
+func podsTrustCA(ctx context.Context, client coreclient.PodsGetter, since time.Time) (PodsTrustCA, error) {
+	pods, err := podsStartedBefore(ctx, client, since)
 	if err != nil {
 		return PodsTrustCA{}, err
 	}
