@@ -5,7 +5,7 @@ description: "A deep dive of the course: how a node finds each image it pulls, h
 
 # The cluster registry and the air gap
 
-A deep dive of [Part 2 of the course](../index.md#the-course), to read after
+A deep dive of [the course](../index.md#the-course), to read after
 [chapter 2](from-seven-kinds-to-a-running-kubelet.md). It takes about 35 minutes: 15 for this
 page and 20 for its readings. The homework is optional.
 
@@ -381,4 +381,4 @@ These pages go deeper:
 - [Registries and mirrors](https://chalkos.dev/operate/registries/) describes the `Mirror` and
   `Registry` documents, which chalkd reads for OS images too.
 - [Rotation and revocation](https://chalkos.dev/how-it-works/course/rotation-and-revocation/),
-  a deep dive of Part 1, explains the lists that the registry reads at every request.
+  a deep dive of the chalkos course, explains the lists that the registry reads at every request.

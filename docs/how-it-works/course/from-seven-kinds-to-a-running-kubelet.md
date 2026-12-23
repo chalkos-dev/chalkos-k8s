@@ -5,7 +5,7 @@ description: "How a node's documents become the files under /run/k8s, and how k8
 
 # From seven kinds to a running kubelet
 
-Chapter 2 of [Part 2 of the course](../index.md#the-course). It takes about 35 minutes: 15 for
+Chapter 2 of [the course](../index.md#the-course). It takes about 35 minutes: 15 for
 this page and 20 for its readings. The homework is optional.
 
 ## The problem
@@ -124,7 +124,7 @@ directory stays empty until the node is bootstrapped or has joined, which
 [Addresses, the VIP and pod traffic](addresses-the-vip-and-pod-traffic.md) the address a node
 picks. The pipeline around the steps is the one of
 [A delivery from end to end](https://chalkos.dev/how-it-works/course/a-delivery-from-end-to-end/)
-in Part 1.
+in the chalkos course.
 
 ## Read
 

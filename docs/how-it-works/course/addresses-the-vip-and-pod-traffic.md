@@ -1,11 +1,11 @@
 ---
 title: "Addresses, the VIP and pod traffic"
-description: "Chapter 5 of Part 2: how a node picks its addresses, how one control plane holds the VIP, and how flannel and the firewall carry pod traffic"
+description: "Chapter 5 of the course: how a node picks its addresses, how one control plane holds the VIP, and how flannel and the firewall carry pod traffic"
 ---
 
 # Addresses, the VIP and pod traffic
 
-Chapter 5 of [Part 2 of the course](../index.md#the-course). It takes about 45 minutes: 15 for
+Chapter 5 of [the course](../index.md#the-course). It takes about 45 minutes: 15 for
 this page and 30 for its readings. The homework is optional.
 
 ## The problem
@@ -157,7 +157,7 @@ Read these sections in this order. They take about 30 minutes. Each one comes wi
 look for.
 
 1. [The firewall drops what it does not accept](https://chalkos.dev/how-it-works/node/networking/#the-firewall-drops-what-it-does-not-accept)
-   in Part 1, 2 minutes. Look for what a reload of the firewall replaces.
+   on the chalkos site, 2 minutes. Look for what a reload of the firewall replaces.
 2. [Each node picks one address per family before the kubelet starts](../networking.md#each-node-picks-one-address-per-family-before-the-kubelet-starts),
    6 minutes. Look for the addresses a node takes only as a last resort, and why.
 3. [A control plane's addresses are pinned once it joins etcd](../networking.md#a-control-planes-addresses-are-pinned-once-it-joins-etcd),

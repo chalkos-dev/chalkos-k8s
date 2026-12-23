@@ -1,11 +1,11 @@
 ---
 title: "Bringing up a control plane"
-description: "Chapter 3 of Part 2 of the course: how chalkctl config apply brings a cluster up, with one bootstrap, control planes that join etcd on their own, and workers that need no step"
+description: "Chapter 3 of the course: how chalkctl config apply brings a cluster up, with one bootstrap, control planes that join etcd on their own, and workers that need no step"
 ---
 
 # Bringing up a control plane
 
-Chapter 3 of [Part 2 of the course](../index.md#the-course). It takes about 45 minutes: 15 for
+Chapter 3 of [the course](../index.md#the-course). It takes about 45 minutes: 15 for
 this page and 30 for its readings. The homework is optional.
 
 ## The problem

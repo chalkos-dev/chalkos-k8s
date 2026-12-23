@@ -1,11 +1,11 @@
 ---
 title: "A flavor's anatomy"
-description: "Chapter 1 of Part 2 of the course: what the k8s flavor puts on each extension point of chalkos, and why chalkd knows nothing of Kubernetes"
+description: "Chapter 1 of the course: what the k8s flavor puts on each extension point of chalkos, and why chalkd knows nothing of Kubernetes"
 ---
 
 # A flavor's anatomy
 
-Chapter 1 of [Part 2 of the course](../index.md#the-course). It takes about 40 minutes: 15 for
+Chapter 1 of [the course](../index.md#the-course). It takes about 40 minutes: 15 for
 this page and 25 for its readings. The homework is optional.
 
 ## The problem
@@ -19,8 +19,8 @@ chalkos runs all of this, and yet its programs do not change. The chalkd of a Ku
 the chalkd of a router image, and `go list -deps ./cmd/chalkd` in chalkos names no package of
 Kubernetes. The stock chalkctl upgrades a cluster of either. Kubernetes therefore has to enter
 through the extension points that
-[chapter 8 of Part 1](https://chalkos.dev/how-it-works/course/extension-points-and-flavors/)
-lists, and through nothing else.
+[Extension points and flavors](https://chalkos.dev/how-it-works/course/extension-points-and-flavors/),
+the last chapter of the chalkos course, lists, and through nothing else.
 
 This chapter takes the same ring of points and fills it in: what chalkos-k8s puts on each point,
 and which file of the repository puts it there. The other six chapters each follow one mechanism
@@ -161,7 +161,7 @@ The programs { data-part="prog-k8s" data-lit="prog-hooks prog-registry outputs u
     imports none of theirs.
 
 Engine { data-part="engine" data-lit="f-read descriptor operations materials" }
-:   The engine of Part 1, in chalkctl and the chalkos controller. It reads the three points of
+:   The engine of chalkos, in chalkctl and the chalkos controller. It reads the three points of
     the top row from the image's files and calls the hooks they name. It acts on a hook's answer,
     such as `OK` or `RETRY`, and evaluates the descriptor's CEL over the facts the hooks return.
 
