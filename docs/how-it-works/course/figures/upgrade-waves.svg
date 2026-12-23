@@ -12,7 +12,7 @@
     <text class="cf-label" x="16" y="30">chalkctl</text>
     <text class="cf-sub" x="16" y="46">the engine follows</text>
     <text class="cf-sub" x="16" y="60">the descriptor</text>
-    <text class="cf-mono" x="16" y="96" data-label="run-cmd">no run</text>
+    <text class="cf-label cf-mono" x="16" y="96" data-label="run-cmd">no run</text>
     <text class="cf-sub" x="16" y="120" data-label="run-plan">no plan yet</text>
     <text class="cf-sub" x="16" y="136" data-label="run-stage"> </text>
     <text class="cf-sub" x="16" y="152" data-label="run-wave"> </text>

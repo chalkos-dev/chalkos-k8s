@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 452" role="img">
+  <title>Every place that holds a Kubernetes CA during a rotation of the cluster's CAs</title>
+  <desc>At the top left, an admin kubeconfig that was written before the rotation. Beside it, chalkctl with the secrets file: the phase of the rotation, the CAs that issue, the CAs that are accepted besides, the cross certificate and the guards of the finish. An arrow leads from chalkctl to each of three nodes, and one from the kubeconfig to the API server of a control plane. In the middle, a frame of two control planes, cp-1 and cp-2, and a frame of the worker w-1. Each control plane shows the CAs it trusts, the CAs it issues from, what its API server serves and the state of its static pods. The worker shows the CAs it trusts and the issuers of its kubelet's two certificates. Below the nodes, a bar stands for the ConfigMap kube-root-ca.crt, which the control planes publish. Two boxes below it read the ConfigMap: the pods of the add-ons, and the pod of a workload that a user owns.</desc>
+  <defs>
+    <marker id="rotate-phases-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path class="cf-arrow" d="M0,0 L10,5 L0,10 z"/>
+    </marker>
+  </defs>
+
+  <g data-part="kubeconfig">
+    <rect class="cf-box" x="6" y="8" width="184" height="96" rx="5"/>
+    <path class="cf-glyph" transform="translate(158,12)" d="M3,4h18v12h-18zM7,8h10M7,12h5M14.5,16v5l2,-1.5l2,1.5v-5"/>
+    <text class="cf-label cf-mono" x="16" y="28">admin.kubeconfig</text>
+    <text class="cf-sub" x="16" y="46" data-label="kc-age">written before the rotation</text>
+    <text class="cf-sub" x="16" y="62" data-label="kc-trust">trusts: the old CA</text>
+    <text class="cf-sub" x="16" y="78" data-label="kc-cert">certificate: of the old CA</text>
+    <text class="cf-note cf-mono" x="16" y="96" data-label="kc-note">reaches the API server</text>
+  </g>
+
+  <g data-part="secrets">
+    <rect class="cf-box" x="202" y="8" width="552" height="96" rx="5"/>
+    <path class="cf-glyph" transform="translate(722,12)" d="M11,12a4,4 0 1,0 -8,0a4,4 0 1,0 8,0M11,12H21M17.5,12v4M21,12v3"/>
+    <text class="cf-label" x="214" y="28">chalkctl and the secrets file</text>
+    <text class="cf-sub cf-mono" x="214" y="46" data-label="ctl-phase">no rotation</text>
+    <text class="cf-sub" x="214" y="62" data-label="s-issues">issue: the old CAs</text>
+    <text class="cf-sub" x="214" y="78" data-label="s-accepts">accepted besides: nothing</text>
+    <text class="cf-sub" x="214" y="94" data-label="s-cross">cross certificate: none</text>
+    <text class="cf-sub" x="470" y="46" data-label="g-title">guards of the finish: not asked</text>
+    <text class="cf-sub" x="470" y="62" data-label="g-outputs"> </text>
+    <text class="cf-sub" x="470" y="78" data-label="g-pods"> </text>
+  </g>
+
+  <rect class="cf-machine" x="6" y="114" width="494" height="146" rx="6"/>
+  <text class="cf-title" x="16" y="134">control planes</text>
+  <rect class="cf-machine" x="510" y="114" width="244" height="146" rx="6"/>
+  <text class="cf-title" x="520" y="134">worker</text>
+
+  <g data-part="f-kc">
+    <path class="cf-flow" d="M178,104 V144" marker-end="url(#rotate-phases-arrow)"/>
+  </g>
+  <g data-part="f-cp1">
+    <path class="cf-flow" d="M226,104 V144" marker-end="url(#rotate-phases-arrow)"/>
+  </g>
+  <g data-part="f-cp2">
+    <path class="cf-flow" d="M374,104 V144" marker-end="url(#rotate-phases-arrow)"/>
+  </g>
+  <g data-part="f-w1">
+    <path class="cf-flow" d="M632,104 V144" marker-end="url(#rotate-phases-arrow)"/>
+  </g>
+
+  <g data-part="cp1">
+    <rect class="cf-box" x="16" y="146" width="230" height="104" rx="5"/>
+    <text class="cf-label" x="28" y="166">cp-1</text>
+    <text class="cf-sub" x="28" y="184" data-label="cp1-trust">trusts: the old CAs</text>
+    <text class="cf-sub" x="28" y="200" data-label="cp1-issues">issues from: the old CAs</text>
+    <text class="cf-sub" x="28" y="216" data-label="cp1-serves">API server serves: its leaf</text>
+    <text class="cf-note cf-mono" x="28" y="238" data-label="cp1-note">static pods: Ready</text>
+  </g>
+  <g data-part="cp2">
+    <rect class="cf-box" x="258" y="146" width="232" height="104" rx="5"/>
+    <text class="cf-label" x="270" y="166">cp-2</text>
+    <text class="cf-sub" x="270" y="184" data-label="cp2-trust">trusts: the old CAs</text>
+    <text class="cf-sub" x="270" y="200" data-label="cp2-issues">issues from: the old CAs</text>
+    <text class="cf-sub" x="270" y="216" data-label="cp2-serves">API server serves: its leaf</text>
+    <text class="cf-note cf-mono" x="270" y="238" data-label="cp2-note">static pods: Ready</text>
+  </g>
+  <g data-part="w1">
+    <rect class="cf-box" x="520" y="146" width="224" height="104" rx="5"/>
+    <text class="cf-label" x="532" y="166">w-1</text>
+    <text class="cf-sub" x="532" y="184" data-label="w1-trust">trusts: the old CAs</text>
+    <text class="cf-sub" x="532" y="200" data-label="w1-client">kubelet client: of the old CA</text>
+    <text class="cf-sub" x="532" y="216" data-label="w1-serving">kubelet serving: of the old CA</text>
+    <text class="cf-note cf-mono" x="532" y="238" data-label="w1-note">kubelet: runs</text>
+  </g>
+
+  <g data-part="f-publish">
+    <path class="cf-flow" d="M253,260 V284" marker-end="url(#rotate-phases-arrow)"/>
+    <text class="cf-note" x="262" y="277">the leading controller-manager publishes</text>
+  </g>
+
+  <g data-part="rootca">
+    <rect class="cf-box" x="6" y="286" width="748" height="52" rx="5"/>
+    <path class="cf-glyph" transform="translate(722,300)" d="M6,3h8l5,5v13h-13zM14,3v5h5M9,13h7M9,17h7"/>
+    <text class="cf-label cf-mono" x="16" y="307">kube-root-ca.crt</text>
+    <text class="cf-sub" x="150" y="307">a ConfigMap in every namespace</text>
+    <text class="cf-sub" x="16" y="326" data-label="rootca-holds">holds: the old Kubernetes CA</text>
+  </g>
+
+  <g data-part="f-addons">
+    <path class="cf-flow" d="M190,338 V362" marker-end="url(#rotate-phases-arrow)"/>
+  </g>
+  <g data-part="f-pod">
+    <path class="cf-flow" d="M570,338 V362" marker-end="url(#rotate-phases-arrow)"/>
+  </g>
+
+  <g data-part="addons">
+    <rect class="cf-box" x="6" y="364" width="368" height="80" rx="5"/>
+    <text class="cf-label" x="16" y="384">pods of the add-ons</text>
+    <text class="cf-sub" x="16" y="400">the workloads that chalkd applied, such as CoreDNS</text>
+    <text class="cf-sub" x="16" y="416" data-label="addons-read">read at their start: the old CA</text>
+    <text class="cf-note cf-mono" x="16" y="434" data-label="addons-note">started before the rotation</text>
+  </g>
+  <g data-part="pod">
+    <rect class="cf-box" x="386" y="364" width="368" height="80" rx="5"/>
+    <text class="cf-label" x="396" y="384">a pod of the Deployment default/report</text>
+    <text class="cf-sub" x="396" y="400">a workload that a user of the cluster owns</text>
+    <text class="cf-sub" x="396" y="416" data-label="pod-read">read at its start: the old CA</text>
+    <text class="cf-note cf-mono" x="396" y="434" data-label="pod-note">started before the rotation</text>
+  </g>
+</svg>

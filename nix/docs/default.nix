@@ -31,17 +31,23 @@ let
       "node.nix"
       "operations.nix"
       "orchestration.nix"
+      "rotations.nix"
       "secrets.nix"
     ];
     "pkg/agent" = [ "join.go" ];
     "pkg/hooks" = [ "etcd.go" ];
     "pkg/kubernetes/node" = [ "node_test.go" ];
-    "pkg/kubernetes/pki" = [ "controlplane.go" ];
+    "pkg/kubernetes/pki" = [
+      "controlplane.go"
+      "secrets.go"
+    ];
     "pkg/kubernetes/clusterregistry" = [ "registry.go" ];
     "pkg/registry" = [ "registry.go" ];
     "modules/k8s/sim" = [
       "bring-up.golden"
       "quorum-gate.golden"
+      "rotate-cas.golden"
+      "rotate-cas-restart-fails.golden"
     ];
   };
 in
