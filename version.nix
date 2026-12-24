@@ -1,2 +1,2 @@
 # The version of chalkos-k8s. release-please updates it.
-"0.15.2" # x-release-please-version
+"0.16.0" # x-release-please-version
