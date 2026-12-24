@@ -101,15 +101,9 @@ func TestRestartAddons(t *testing.T) {
 		if left, err := agentOf(s).AddonsToRestart(ctx); err != nil || len(left) != 0 {
 			t.Errorf("to restart after the restart: %v, %v", left, err)
 		}
-		// The next phase of a rotation changes the CAs. Their order does not matter.
-		both, swapped := share.CABundle()+other, other+share.CABundle()
-		if left, err := notRestarted(ctx, client.AppsV1(), both); err != nil || !slices.Equal(left, addons) {
+		// The accept of a rotation adds a CA.
+		if left, err := notRestarted(ctx, client.AppsV1(), share.CABundle()+other); err != nil || !slices.Equal(left, addons) {
 			t.Errorf("to restart with another CA: %v, %v, want %v", left, err, addons)
-		}
-		if a, err := rootCAsDigest(both); err != nil {
-			t.Error(err)
-		} else if b, err := rootCAsDigest(swapped); err != nil || a != b {
-			t.Errorf("the digest depends on the order of the CAs: %s, %s, %v", a, b, err)
 		}
 		if !slices.Equal(resp.Restarted, addons) {
 			t.Errorf("restarted %v, want %v", resp.Restarted, addons)
@@ -126,6 +120,31 @@ func TestRestartAddons(t *testing.T) {
 			t.Error("a workload's pod template was not changed")
 		}
 	})
+}
+
+// TestNotRestartedInTheSwitch checks that a workload restarted in the accept of a rotation still has
+// to restart in the switch. Both phases trust the same two CAs, but another one issues.
+func TestNotRestartedInTheSwitch(t *testing.T) {
+	old, next := secretsCA(t), secretsCA(t)
+	accept, err := rootCAsDigest(old + next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "coredns",
+		ManagedFields: []metav1.ManagedFieldsEntry{{Manager: kapply.FieldManager, Operation: metav1.ManagedFieldsOperationApply}}}}
+	d.Spec.Template.Annotations = map[string]string{rootCAsAnnotation: accept}
+	apps := fake.NewClientset(d).AppsV1()
+	for _, tc := range []struct {
+		phase, bundle string
+		want          []string
+	}{
+		{"accept", old + next, nil},
+		{"switch", next + old, []string{"kube-system/Deployment/coredns"}},
+	} {
+		if left, err := notRestarted(context.Background(), apps, tc.bundle); err != nil || !slices.Equal(left, tc.want) {
+			t.Errorf("to restart in the %s: %v, %v, want %v", tc.phase, left, err, tc.want)
+		}
+	}
 }
 
 // secretsCA returns the certificate of a CA from other secrets.
