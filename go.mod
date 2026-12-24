@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	cel.dev/cel-go v0.33.4
 	github.com/chalkos-dev/chalkos v0.40.3
-	github.com/chalkos-dev/chalkos-router v0.18.0
+	github.com/chalkos-dev/chalkos-router v0.18.1
 	github.com/coreos/go-systemd/v22 v22.8.0
 	github.com/distribution/distribution/v3 v3.1.3
 	github.com/google/go-containerregistry v0.22.1
