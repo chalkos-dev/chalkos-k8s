@@ -346,8 +346,8 @@ Each `hosts.toml` lists the endpoints of the registry's `Mirror` in order, then 
 itself. A registry whose `Registry` sets `insecure` is reached over plain HTTP and gets a file even
 without a `Mirror`. For HTTPS, `Registry.spec.ca` adds trust for that server even when it
 has no mirrors. A PEM bundle is stored alongside its `hosts.toml`, while `cluster` refers
-to the node's current cluster CA bundle. Other registries and mirror endpoints retain their
-own trust settings.
+to the node's current cluster CA bundle. A `Mirror` endpoint is verified with the `ca` of the
+`Registry` for the endpoint's own host, not with that of the registry it mirrors.
 
 `/lib/modules` leads to the image's module tree, so a DaemonSet that mounts it by `hostPath` reads
 the modules without the store. Programs in `chalkos.k8s.hostTools` are linked into `/usr/bin` and

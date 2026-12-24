@@ -302,7 +302,7 @@ go test ./pkg/registry -run 'TestRegistry$'
 
 ### Read: from documents to a hosts file
 
-About 20 minutes. Read `registryHosts` and `RegistryMirrors` in `pkg/kubernetes/units/units.go`,
+About 20 minutes. Read `registryFiles` and `RegistryMirrors` in `pkg/kubernetes/units/units.go`,
 `Ordered` and `MirrorURLs` in `pkg/kubernetes/clusterregistry/registry.go`, and `Local` in
 `pkg/registry/registry.go`. Answer from the code:
 
@@ -316,7 +316,7 @@ About 20 minutes. Read `registryHosts` and `RegistryMirrors` in `pkg/kubernetes/
 
 ??? success "Answers"
 
-    1. Yes. `MirrorURLs` returns the endpoints for every mirrored host, and `registryHosts`
+    1. Yes. `MirrorURLs` returns the endpoints for every mirrored host, and `registryFiles`
        hands them to `HostsTOML` as the places that come first. The file holds the host as
        `server` and one entry for each endpoint, with `override_path`, the cluster CAs and the
        client file.
@@ -346,8 +346,8 @@ go test ./pkg/kubernetes/units -run TestRegistryHostsClusterRegistry
 
 ??? note "A hint"
 
-    The failure prints the map that `registryHosts` returned, as one quoted string for each
-    host. Look for the order of the two `[host."https://…:5000/v2/docker.io"]` entries.
+    The failure prints the map that `registryFiles` returned, as one quoted string for each
+    file. Look for the order of the two `[host."https://…:5000/v2/docker.io"]` entries.
 
 ??? success "The change"
 
@@ -355,7 +355,7 @@ go test ./pkg/kubernetes/units -run TestRegistryHostsClusterRegistry
 
     ```text
     --- FAIL: TestRegistryHostsClusterRegistry (0.00s)
-        units_test.go:156: hosts = map["docker.io":"server = \"https://registry-1.docker.io\"\n\n[host.\"https://[fd00::11]:5000/v2/docker.io\"]\n
+        units_test.go:235: hosts = map["docker.io/hosts.toml":"server = \"https://registry-1.docker.io\"\n\n[host.\"https://[fd00::11]:5000/v2/docker.io\"]\n
     ```
 
     The node serves no endpoint, so `Ordered` returns the endpoints as the document lists them:

@@ -123,6 +123,48 @@ spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 	}
 }
 
+// A Mirror endpoint is verified with the ca of the Registry for the endpoint's own host. The
+// endpoints stay in the Mirror's order.
+func TestRegistryMirrorsEndpointCA(t *testing.T) {
+	ca, err := pki.NewCA("test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: private}
+spec: {host: "10.0.0.5:5000", ca: %q}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: nodes}
+spec: {host: nodes.example, ca: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: hub}
+spec:
+  registry: index.docker.io
+  endpoints: ["https://public.example", "https://10.0.0.5:5000/v2/docker.io", "https://nodes.example"]
+`, ca.Certificate)
+	certs := filepath.Join(t.TempDir(), "certs.d")
+	if err := RegistryMirrors(runtimeDocs(t, docs), certs, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n"
+	want := "server = \"https://registry-1.docker.io\"\n" +
+		fmt.Sprintf(endpoint, "https://public.example") +
+		fmt.Sprintf(endpoint+"  override_path = true\n  ca = %q\n", "https://10.0.0.5:5000/v2/docker.io", filepath.Join(certs, "10.0.0.5:5000", "ca.crt")) +
+		fmt.Sprintf(endpoint+"  ca = \"/run/chalkos/node/cluster-ca.pem\"\n", "https://nodes.example")
+	got := tree(t, certs)
+	if got["docker.io/hosts.toml"] != want {
+		t.Errorf("docker.io/hosts.toml = %q, want %q", got["docker.io/hosts.toml"], want)
+	}
+	if got["10.0.0.5:5000/ca.crt"] != ca.Certificate {
+		t.Errorf("10.0.0.5:5000/ca.crt = %q, want the Registry's ca", got["10.0.0.5:5000/ca.crt"])
+	}
+}
+
 // If a document cannot be read, the files do not change and no temporary files stay next to them.
 func TestRegistryMirrorsKeepsTheFilesOnAFailure(t *testing.T) {
 	runDir := runtimeDocs(t, mirrors)
