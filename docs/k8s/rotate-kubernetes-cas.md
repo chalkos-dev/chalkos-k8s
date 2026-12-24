@@ -266,7 +266,8 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
   nothing that is done.
 - `its control plane: kube-apiserver is not Ready` for longer than a restart takes: the control
   plane's API server does not start on its new files. `chalkctl logs cp1 --unit kubelet.service`
-  and `chalkctl status cp1` show why.
+  and `chalkctl status cp1` show why. `its control plane: etcd runs on files the node replaced`
+  means that the kubelet has not restarted that static pod yet, and the same commands show why.
 - `components-current` answers RETRY with `<n> add-on workloads did not restart with the current
   Kubernetes CAs`: the restart of the add-ons failed. Continue with `--resume`, which restarts them
   again.

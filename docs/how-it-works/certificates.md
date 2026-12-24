@@ -267,8 +267,8 @@ the cluster CA, accept, switch, refresh and finish, which
 [A rotation replaces a CA in four phases](https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases)
 explains. The descriptor's `rotations` say what each phase does beyond delivering the materials:
 the control planes take each phase one at a time, and each counts once its hook
-`components-current` finds its Node Ready and its control-plane pods current. The workers get their
-materials after them.
+`components-current` finds its Node Ready and its control-plane pods running on the phase's files.
+The workers get their materials after them.
 
 - `cas` replaces the four CAs together. In the last control plane's turn of the accept, the switch
   and the finish, the add-ons' workloads restart once `kube-root-ca.crt` holds that node's CAs,

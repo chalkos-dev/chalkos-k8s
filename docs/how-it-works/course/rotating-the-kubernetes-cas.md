@@ -43,8 +43,8 @@ Six ideas carry the rotation:
   the pod mounts, so the kubelet replaces each pod whose files changed.
 - The control planes take turns. A restart takes an API server and an etcd member down, so the
   control planes take each phase one at a time. Each counts once the gate `components-current`
-  finds its Node and its control-plane pods Ready. The workers follow side by side: their
-  kubelets restart and their pods keep running.
+  finds its Node Ready and its control-plane pods Ready on the new files. The workers follow side
+  by side: their kubelets restart and their pods keep running.
 - Pods read the Kubernetes CA from `kube-root-ca.crt`. Only the leading controller-manager
   publishes this ConfigMap, from the CA file it read at its start, and its lease does not follow
   the turns. In the last control plane's turn every other controller-manager already runs on the

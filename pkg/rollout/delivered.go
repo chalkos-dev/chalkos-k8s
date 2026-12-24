@@ -43,6 +43,31 @@ func ComponentsCurrent(c Components) error {
 	return nil
 }
 
+// OnFiles is the part of a control plane's status that ControlPlaneOnFiles reads: its phase, that
+// phase in words, whether the control plane runs on the node's current files, and what is wrong if
+// it does not.
+type OnFiles struct {
+	Phase, State        string
+	ControlPlane        string
+	ControlPlaneCurrent bool
+}
+
+// ControlPlaneOnFiles checks that a control plane has prepared its files and that its static pods
+// run on them. A rotation changes the files but no image, so until the kubelet replaces the old
+// pods, ComponentsCurrent passes. Like ComponentsCurrent, it checks nothing on a control plane that
+// is not part of the cluster yet.
+func ControlPlaneOnFiles(c OnFiles) error {
+	switch c.Phase {
+	case "preparing", "preparation-failed":
+		return errors.New("its Kubernetes files: " + c.State)
+	case "bootstrapped":
+		if !c.ControlPlaneCurrent {
+			return errors.New("its control plane: " + c.ControlPlane)
+		}
+	}
+	return nil
+}
+
 // networkOnly reports whether a Node is not Ready only because of its container network, as in a
 // cluster without a CNI. reason and message are those of the kubelet's Ready condition. The message
 // marks the network's cause with NetworkReady=false and puts several causes in brackets, so a

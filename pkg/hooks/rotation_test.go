@@ -9,6 +9,7 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
 // TestRotationHooks proves that the rotations' hooks pass on the agent's answers: the kubelet's
@@ -92,6 +93,27 @@ func TestFinishGuards(t *testing.T) {
 	}
 	if r := runWith(t, current, "tokens-current", args); !ok(r) {
 		t.Errorf("tokens-current without tokens of the old key: %v", r)
+	}
+}
+
+// TestComponentsCurrentFiles checks the gate of a control plane's turn in a rotation. The old static
+// pods are Ready and run the right images, but not on the files the rotation delivered. Only the
+// argument files makes the hook wait for the new ones.
+func TestComponentsCurrentFiles(t *testing.T) {
+	files := map[string]any{"files": true}
+	status := agent.StatusAnswer{Kind: kubernetes.KindControlPlane, Phase: agent.PhaseBootstrapped, NodeReady: "True", ControlPlanePods: "current", ControlPlanePodsCurrent: true,
+		ControlPlane: "etcd runs on files the node replaced"}
+	old := serveAgent(t, map[string]any{"GET /status": status})
+	if r := runWith(t, old, "components-current", files); r.GetResult() != hookv1.RunResponse_RESULT_RETRY ||
+		r.GetMessage() != "its control plane: etcd runs on files the node replaced" {
+		t.Errorf("components-current on the old files: %v", r)
+	}
+	if r := run(t, old, "components-current"); !ok(r) {
+		t.Errorf("components-current without files: %v", r)
+	}
+	status.ControlPlane, status.ControlPlaneCurrent = "current", true
+	if r := runWith(t, serveAgent(t, map[string]any{"GET /status": status}), "components-current", files); !ok(r) {
+		t.Errorf("components-current on the current files: %v", r)
 	}
 }
 

@@ -66,3 +66,24 @@ func TestComponentsCurrent(t *testing.T) {
 		})
 	}
 }
+
+func TestControlPlaneOnFiles(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status OnFiles
+		want   string
+	}{
+		"preparing":          {OnFiles{Phase: "preparing", State: "preparing"}, "its Kubernetes files: preparing"},
+		"preparation failed": {OnFiles{Phase: "preparation-failed", State: "preparation failed: no address"}, "its Kubernetes files: preparation failed: no address"},
+		"waiting to join":    {OnFiles{Phase: "waiting", State: "waiting"}, ""},
+		"old pods": {OnFiles{Phase: "bootstrapped", State: "bootstrapped", ControlPlane: "etcd runs on files the node replaced"},
+			"its control plane: etcd runs on files the node replaced"},
+		"current": {OnFiles{Phase: "bootstrapped", State: "bootstrapped", ControlPlane: "current", ControlPlaneCurrent: true}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := ControlPlaneOnFiles(tc.status)
+			if (err == nil) != (tc.want == "") || err != nil && err.Error() != tc.want {
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
