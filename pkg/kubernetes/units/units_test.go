@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
 	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/tool/tooltest"
 )
 
@@ -86,6 +88,83 @@ func TestRegistryMirrors(t *testing.T) {
 	}
 }
 
+// TestRegistryMirrorsPrivateCA proves that a Registry's ca applies to pulls from that registry's
+// server, with and without a Mirror, and not to the mirror's endpoints.
+func TestRegistryMirrorsPrivateCA(t *testing.T) {
+	ca, err := pki.NewCA("test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: private}
+spec: {host: "10.0.0.5:5000", ca: %q}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: hub}
+spec: {host: index.docker.io, ca: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: hub}
+spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
+`, ca.Certificate)
+	certs := filepath.Join(t.TempDir(), "certs.d")
+	if err := RegistryMirrors(runtimeDocs(t, docs), certs, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	got := tree(t, certs)
+	if got["10.0.0.5:5000/ca.crt"] != ca.Certificate || got["10.0.0.5:5000/hosts.toml"] != "ca = \"ca.crt\"\nserver = \"https://10.0.0.5:5000\"\n" {
+		t.Error("missing or changed private registry CA")
+	}
+	if !strings.HasPrefix(got["docker.io/hosts.toml"], "ca = \"/run/chalkos/node/cluster-ca.pem\"\nserver = ") {
+		t.Error("cluster CA must apply to the registry server, not its mirror")
+	}
+}
+
+// A Mirror endpoint is verified with the ca of the Registry for the endpoint's own host. The
+// endpoints stay in the Mirror's order.
+func TestRegistryMirrorsEndpointCA(t *testing.T) {
+	ca, err := pki.NewCA("test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: private}
+spec: {host: "10.0.0.5:5000", ca: %q}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: nodes}
+spec: {host: nodes.example, ca: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: hub}
+spec:
+  registry: index.docker.io
+  endpoints: ["https://public.example", "https://10.0.0.5:5000/v2/docker.io", "https://nodes.example"]
+`, ca.Certificate)
+	certs := filepath.Join(t.TempDir(), "certs.d")
+	if err := RegistryMirrors(runtimeDocs(t, docs), certs, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n"
+	want := "server = \"https://registry-1.docker.io\"\n" +
+		fmt.Sprintf(endpoint, "https://public.example") +
+		fmt.Sprintf(endpoint+"  override_path = true\n  ca = %q\n", "https://10.0.0.5:5000/v2/docker.io", filepath.Join(certs, "10.0.0.5:5000", "ca.crt")) +
+		fmt.Sprintf(endpoint+"  ca = \"/run/chalkos/node/cluster-ca.pem\"\n", "https://nodes.example")
+	got := tree(t, certs)
+	if got["docker.io/hosts.toml"] != want {
+		t.Errorf("docker.io/hosts.toml = %q, want %q", got["docker.io/hosts.toml"], want)
+	}
+	if got["10.0.0.5:5000/ca.crt"] != ca.Certificate {
+		t.Errorf("10.0.0.5:5000/ca.crt = %q, want the Registry's ca", got["10.0.0.5:5000/ca.crt"])
+	}
+}
+
 // If a document cannot be read, the files do not change and no temporary files stay next to them.
 func TestRegistryMirrorsKeepsTheFilesOnAFailure(t *testing.T) {
 	runDir := runtimeDocs(t, mirrors)
@@ -138,17 +217,17 @@ kind: Mirror
 metadata: {name: hub}
 spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 `)
-	got, err := registryHosts(runDir, "/run/containerd/certs.d", true)
+	got, err := registryFiles(runDir, "/run/containerd/certs.d", true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const endpoint = "\n[host.\"https://%s:5000/v2/%s\"]\n  capabilities = [\"pull\", \"resolve\"]\n  override_path = true\n  ca = \"/run/chalkos/node/cluster-ca.pem\"\n  client = \"/run/containerd/certs.d/k8s-registry-client.pem\"\n"
 	want := map[string]string{
-		"docker.io": "server = \"https://registry-1.docker.io\"\n" +
+		"docker.io/hosts.toml": "server = \"https://registry-1.docker.io\"\n" +
 			fmt.Sprintf(endpoint, "192.0.2.12", "docker.io") +
 			fmt.Sprintf(endpoint, "[fd00::11]", "docker.io") +
 			"\n[host.\"https://mirror.example\"]\n  capabilities = [\"pull\", \"resolve\"]\n",
-		"registry.k8s.io": "server = \"https://registry.k8s.io\"\n" +
+		"registry.k8s.io/hosts.toml": "server = \"https://registry.k8s.io\"\n" +
 			fmt.Sprintf(endpoint, "192.0.2.12", "registry.k8s.io") +
 			fmt.Sprintf(endpoint, "[fd00::11]", "registry.k8s.io"),
 	}
