@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.16.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.2...v0.16.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **release:** the published images need chalkctl v0.40.0 or later and chalkos-controller v0.9.1 or later. Older versions refuse them. Nodes need no upgrade first.
+
+### Features
+
+* **images:** build arm64 images and verify them in CI ([#156](https://github.com/chalkos-dev/chalkos-k8s/issues/156)) ([f370faa](https://github.com/chalkos-dev/chalkos-k8s/commit/f370faab83256e8d65dab4250ab904384106b8e7))
+* **release:** publish the images for x86-64 and arm64 under one tag ([#160](https://github.com/chalkos-dev/chalkos-k8s/issues/160)) ([6585194](https://github.com/chalkos-dev/chalkos-k8s/commit/65851940f43643401bc3bc0768066b04f07babeb))
+
+
+### Bug Fixes
+
+* **ceph:** let ceph-volume run LVM on the host ([#179](https://github.com/chalkos-dev/chalkos-k8s/issues/179)) ([4c45f93](https://github.com/chalkos-dev/chalkos-k8s/commit/4c45f93fba5765e70f6053138c16908af4d67a1d))
+* **nodeip:** discard interrupted network snapshots before selecting addresses ([#142](https://github.com/chalkos-dev/chalkos-k8s/issues/142)) ([8146e6a](https://github.com/chalkos-dev/chalkos-k8s/commit/8146e6acc32041d198b7940b8123e9d9ac662b17))
+* **registry:** bound catalog scans and reject pagination loops ([#143](https://github.com/chalkos-dev/chalkos-k8s/issues/143)) ([5000d3d](https://github.com/chalkos-dev/chalkos-k8s/commit/5000d3dec9d557965fe235adf8b0e4c07b0b504a)), closes [#133](https://github.com/chalkos-dev/chalkos-k8s/issues/133)
+* **registry:** close idle connections when each hook returns ([#145](https://github.com/chalkos-dev/chalkos-k8s/issues/145)) ([af830b8](https://github.com/chalkos-dev/chalkos-k8s/commit/af830b817081d9891a1957025d6ced01a48decfe)), closes [#134](https://github.com/chalkos-dev/chalkos-k8s/issues/134)
+* **registry:** honor per-server CAs in containerd pulls ([#180](https://github.com/chalkos-dev/chalkos-k8s/issues/180)) ([0bc009f](https://github.com/chalkos-dev/chalkos-k8s/commit/0bc009ff84d806bf46addd310e417246050bfeb4))
+* **rotation:** name pods that started while the new CA was accepted ([#158](https://github.com/chalkos-dev/chalkos-k8s/issues/158)) ([6c1744a](https://github.com/chalkos-dev/chalkos-k8s/commit/6c1744a9eec0ffc021d5dbc786ec298008f5c3cc))
+* **rotation:** repeat a failed restart of the add-ons ([#155](https://github.com/chalkos-dev/chalkos-k8s/issues/155)) ([be74d0c](https://github.com/chalkos-dev/chalkos-k8s/commit/be74d0cf2a0f79776bbf19898a7154ded1a78fbf)), closes [#127](https://github.com/chalkos-dev/chalkos-k8s/issues/127)
+* **rotation:** repeat a failed restart of the add-ons in the switch ([#177](https://github.com/chalkos-dev/chalkos-k8s/issues/177)) ([7b9a444](https://github.com/chalkos-dev/chalkos-k8s/commit/7b9a44482acb79beeed7a0d9dbd69d3d741fe27a)), closes [#175](https://github.com/chalkos-dev/chalkos-k8s/issues/175)
+* **rotation:** wait until the static pods run on the new files ([#178](https://github.com/chalkos-dev/chalkos-k8s/issues/178)) ([7ac3464](https://github.com/chalkos-dev/chalkos-k8s/commit/7ac34642931440d83f0c1e5d1d33b210e7b95ed2)), closes [#176](https://github.com/chalkos-dev/chalkos-k8s/issues/176)
+
+
+### Dependencies
+
+* update chalkos to v0.38.0 ([#149](https://github.com/chalkos-dev/chalkos-k8s/issues/149)) ([ee050d7](https://github.com/chalkos-dev/chalkos-k8s/commit/ee050d79d411c1f4d8a8aca36e5c0872e3cacbb9))
+* update chalkos to v0.39.0 ([#153](https://github.com/chalkos-dev/chalkos-k8s/issues/153)) ([6db4dc9](https://github.com/chalkos-dev/chalkos-k8s/commit/6db4dc90e7180f07c6efcf1ad0d5a78347bcc137))
+* update chalkos to v0.40.0 ([#157](https://github.com/chalkos-dev/chalkos-k8s/issues/157)) ([5dcd822](https://github.com/chalkos-dev/chalkos-k8s/commit/5dcd8227992cf77fccfdd5d090ccb978fedaff98))
+* update chalkos to v0.40.1 ([#161](https://github.com/chalkos-dev/chalkos-k8s/issues/161)) ([24bc529](https://github.com/chalkos-dev/chalkos-k8s/commit/24bc529782419b7c20d0c0715c054b2254c29cd1))
+* update chalkos to v0.40.2 ([#163](https://github.com/chalkos-dev/chalkos-k8s/issues/163)) ([8a55965](https://github.com/chalkos-dev/chalkos-k8s/commit/8a55965bbcc965a25b45dca7be9717bd4252f2c3))
+* update chalkos to v0.40.3 ([#181](https://github.com/chalkos-dev/chalkos-k8s/issues/181)) ([4a62923](https://github.com/chalkos-dev/chalkos-k8s/commit/4a6292380d1776b82c4c81b93810aa1558806cef))
+* update chalkos-router to v0.18.0 ([#162](https://github.com/chalkos-dev/chalkos-k8s/issues/162)) ([626428e](https://github.com/chalkos-dev/chalkos-k8s/commit/626428ea40acbbb913a49d11bcf8789da478ea85))
+* update chalkos-router to v0.18.1 ([#186](https://github.com/chalkos-dev/chalkos-k8s/issues/186)) ([4ec9bd1](https://github.com/chalkos-dev/chalkos-k8s/commit/4ec9bd1f46558d55e9b19d7361eb163edeea19fb))
+
 ## [0.15.2](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.1...v0.15.2) (2026-12-14)
 
 
