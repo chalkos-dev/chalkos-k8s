@@ -57,6 +57,11 @@ in
       defaultText = lib.literalMD "the kubelet of the release `chalkos.k8s.version` selects";
       description = "The kubelet of the image's Kubernetes release, built from its source, whose version the image's flavor facts name.";
     };
+    kubeProxy.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Whether the control planes apply kube-proxy. Turn it off for a cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement; the `Cluster` document then has no `images.proxy`.";
+    };
     cni.provider = lib.mkOption {
       type = lib.types.enum [
         "flannel"

@@ -499,6 +499,10 @@ the kubelet registered them. The agent applies CoreDNS at the primary family's a
 `Cluster` document's `dnsIPs`. The kubelet configuration of every node names the cluster's DNS
 address and domain, so pods resolve through CoreDNS.
 
+A cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement, uses an
+image built with `chalkos.k8s.kubeProxy.enable = false`. The agent then applies no kube-proxy, but
+it does not delete one that already runs.
+
 ## The control-plane ports open only on control planes
 
 Every node with Kubernetes accepts the kubelet's port 10250, the NodePort range 30000 to 32767, and
