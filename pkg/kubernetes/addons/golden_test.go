@@ -2,6 +2,8 @@ package addons
 
 import (
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
@@ -37,5 +39,29 @@ func TestRenderGolden(t *testing.T) {
 			}
 			golden.Check(t, filepath.Join(dir, "addons.json"), golden.JSON(t, objects))
 		})
+	}
+}
+
+// A cluster without an image of kube-proxy gets none of its objects and keeps the others.
+func TestRenderWithoutKubeProxy(t *testing.T) {
+	c, err := kubernetes.ReadCluster(filepath.Join("testdata", "ipv4", "cluster.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := Render(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Images.KubeProxy = ""
+	got, err := Render(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := slices.DeleteFunc(all, func(o map[string]any) bool {
+		name := o["metadata"].(map[string]any)["name"]
+		return name == "kube-proxy" || name == "chalkos:node-proxier"
+	})
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("objects without kube-proxy = %v, want %v", got, want)
 	}
 }

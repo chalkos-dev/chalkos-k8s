@@ -8,8 +8,8 @@ import (
 )
 
 // Images are the images the cluster's components run from, as given in the Cluster document: the
-// control plane's static pods, the add-ons chalkd applies and the pod sandbox. Flannel is empty for
-// a cluster without flannel.
+// control plane's static pods, the add-ons chalkd applies and the pod sandbox. KubeProxy and Flannel
+// are empty for a cluster without them.
 type Images struct {
 	Etcd                  string `json:"etcd"`
 	KubeAPIServer         string `json:"kubeAPIServer"`
@@ -47,6 +47,9 @@ func (i Images) fields() []imageField {
 func (c Cluster) validateImages() error {
 	versions := map[string]imageref.Version{}
 	for _, f := range c.Images.fields() {
+		if f.field == "proxy" && f.ref == "" {
+			continue // The schema of an image with kube-proxy requires the field.
+		}
 		if f.ref == "" {
 			return fmt.Errorf("images.%s: no image", f.field)
 		}
@@ -92,7 +95,7 @@ func checkSkew(kubelet imageref.Version, v map[string]imageref.Version) error {
 	api := v["apiServer"]
 	// Use the order of the fields, so that the error is always about the same field.
 	for _, field := range []string{"apiServer", "controllerManager", "scheduler", "proxy"} {
-		if version := v[field]; version.Major != kubelet.Major {
+		if version, ok := v[field]; ok && version.Major != kubelet.Major {
 			return fmt.Errorf("images.%s: %s is of Kubernetes %d, the image's kubelet %s of Kubernetes %d", field, version, version.Major, kubelet, kubelet.Major)
 		}
 	}
@@ -110,7 +113,10 @@ func checkSkew(kubelet imageref.Version, v map[string]imageref.Version) error {
 			return fmt.Errorf("images.%s: %s is %d minors older than images.apiServer %s; it may be at most one minor older", field, v[field], -d, api)
 		}
 	}
-	proxy := v["proxy"]
+	proxy, ok := v["proxy"]
+	if !ok {
+		return nil
+	}
 	switch d := proxy.Minors(api); {
 	case d > 0:
 		return fmt.Errorf("images.proxy: %s is newer than images.apiServer %s; kube-proxy must not be newer than the API server", proxy, api)

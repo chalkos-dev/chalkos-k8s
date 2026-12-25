@@ -399,11 +399,6 @@ in
               versioned = true;
               example = "registry.k8s.io/kube-scheduler:v1.37.3@sha256:baff652412202ea98dddc5caa2070800afb267374b3527b344105ae16689f933";
             };
-            proxy = image {
-              what = "kube-proxy";
-              versioned = true;
-              example = "registry.k8s.io/kube-proxy:v1.37.3@sha256:bc290f252d4d1dbfd92dbfc66acf2d1f5a83855a0f3e2656e2acb0128dcfcea2";
-            };
             etcd = image {
               what = "etcd, which control planes run";
               example = "registry.k8s.io/etcd:3.7.0-0@sha256:6ecefbe2510c4a30573a62a4d6dd175acf881ca67003fcd91849a16df7a724d5";
@@ -415,6 +410,13 @@ in
             pause = image {
               what = "the pod sandbox, which containerd runs for every pod";
               example = "registry.k8s.io/pause:3.10.2@sha256:f548e0e8e3dc1896ca956272154dde3314e8cc4fde0a57577ee9fa1c63f5baf4";
+            };
+          }
+          // lib.optionalAttrs config.chalkos.k8s.kubeProxy.enable {
+            proxy = image {
+              what = "kube-proxy";
+              versioned = true;
+              example = "registry.k8s.io/kube-proxy:v1.37.3@sha256:bc290f252d4d1dbfd92dbfc66acf2d1f5a83855a0f3e2656e2acb0128dcfcea2";
             };
           }
           // lib.optionalAttrs flannel {

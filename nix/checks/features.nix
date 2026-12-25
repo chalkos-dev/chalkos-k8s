@@ -43,6 +43,7 @@ let
           {
             chalkos.k8s = {
               ceph.enable = false;
+              kubeProxy.enable = false;
               kubevirt.enable = false;
             };
           }
@@ -68,6 +69,7 @@ let
         config.chalkos.usr.links ? "bin/pvs"
         && config.chalkos.usr.links ? "sbin/vgcreate"
         && lib.hasInfix "/dev/rbd" (config.environment.etc."lvm/lvm.conf".text or "");
+      kubeProxy = config.chalkos.kinds.Cluster.spec.images ? proxy;
       kubevirt = lib.elem "kubevirt" config.chalkos.kernel.moduleGroups;
       iommu = lib.elem "intel_iommu=on" config.boot.kernelParams && has "vfio_pci";
       longhorn = config.systemd.services ? iscsid && config.chalkos.usr.links ? "sbin/iscsiadm";
@@ -84,6 +86,7 @@ let
     k8s-features-on = {
       ceph = true;
       cephVolume = true;
+      kubeProxy = true;
       kubevirt = true;
       iommu = true;
       longhorn = true;
@@ -94,6 +97,7 @@ let
     k8s-features-off = {
       ceph = false;
       cephVolume = false;
+      kubeProxy = false;
       kubevirt = false;
       iommu = false;
       longhorn = false;
@@ -104,6 +108,7 @@ let
     k8s-features-container = {
       ceph = false;
       cephVolume = false;
+      kubeProxy = true;
       kubevirt = false;
       iommu = false;
       longhorn = false;

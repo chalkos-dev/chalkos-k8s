@@ -83,7 +83,7 @@ spec:
 | `images.apiServer` | versioned image reference | required | Image of the API server. |
 | `images.controllerManager` | versioned image reference | required | Image of the controller-manager. |
 | `images.scheduler` | versioned image reference | required | Image of the scheduler. |
-| `images.proxy` | versioned image reference | required | Image of kube-proxy. |
+| `images.proxy` | versioned image reference | required | Image of kube-proxy. An image without kube-proxy refuses it. |
 | `images.etcd` | image reference | required | Image of etcd, which control planes run. |
 | `images.coredns` | image reference | required | Image of CoreDNS, the cluster DNS. |
 | `images.pause` | image reference | required | Image of the pod sandbox, which containerd runs for every pod. |
@@ -335,7 +335,7 @@ server-side apply as field manager `chalkd`:
 | Order | Objects |
 | --- | --- |
 | 1 | RBAC: `chalkos:cluster-admins` binds the group `chalkos:cluster-admins` of admin kubeconfigs to `cluster-admin`; `chalkos:selfnodeclient` lets kubelets renew their own client certificates; `chalkos:apiserver-kubelet` gives the API server access to the kubelets |
-| 2 | kube-proxy, as a DaemonSet in nftables mode |
+| 2 | kube-proxy, as a DaemonSet in nftables mode, in images whose `chalkos.k8s.kubeProxy.enable` is on |
 | 3 | flannel, in images whose `chalkos.k8s.cni.provider` is `flannel` |
 | 4 | CoreDNS |
 | 5 | The objects of the `Addon` documents |

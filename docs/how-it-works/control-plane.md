@@ -268,7 +268,7 @@ It renders the first objects from the node's cluster, in this order:
 1. RBAC: `cluster-admin` for the group `chalkos:cluster-admins` of admin kubeconfigs, the
    self-renewal of kubelet client certificates for the group `system:nodes`, and kubelet access
    for the API server;
-2. kube-proxy;
+2. kube-proxy, unless the image's `chalkos.k8s.kubeProxy.enable` is `false`;
 3. the pod network, flannel, unless the image's `chalkos.k8s.cni.provider` is `none`;
 4. CoreDNS.
 

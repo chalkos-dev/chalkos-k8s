@@ -148,7 +148,7 @@ with the config. Every field is required:
 | `apiServer` | `kube-apiserver` | a Kubernetes version |
 | `controllerManager` | `kube-controller-manager` | a Kubernetes version |
 | `scheduler` | `kube-scheduler` | a Kubernetes version |
-| `proxy` | `kube-proxy` | a Kubernetes version |
+| `proxy` | `kube-proxy`; an image whose `chalkos.k8s.kubeProxy.enable` is `false` has no such field | a Kubernetes version |
 | `etcd` | etcd, which control planes run | any |
 | `coredns` | CoreDNS, the cluster DNS | any |
 | `pause` | the pod sandbox, which containerd runs for every pod | any |

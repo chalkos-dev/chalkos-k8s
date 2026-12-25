@@ -73,6 +73,7 @@ func TestClusterImages(t *testing.T) {
 		"pinned":           {func(c *Cluster) { c.Images.KubeAPIServer += digest }, ""},
 		"by digest alone":  {func(c *Cluster) { c.Images.KubeAPIServer = "registry.k8s.io/kube-apiserver" + digest }, "images.apiServer: registry.k8s.io/kube-apiserver" + digest + ": its tag is no version"},
 		"etcd by digest":   {func(c *Cluster) { c.Images.Etcd = "registry.k8s.io/etcd" + digest }, ""},
+		"no kube-proxy":    {func(c *Cluster) { c.Images.KubeProxy = "" }, ""},
 		"no pause":         {func(c *Cluster) { c.Images.Pause = "" }, "images.pause: no image"},
 		"bad CoreDNS":      {func(c *Cluster) { c.Images.CoreDNS = "coredns:v1" }, "images.coredns: "},
 		"flannel":          {func(c *Cluster) { c.Flannel, c.Images.Flannel = &Flannel{}, "ghcr.io/flannel-io/flannel:v0.28.9" }, ""},
