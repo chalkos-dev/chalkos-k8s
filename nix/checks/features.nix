@@ -1,7 +1,7 @@
 # The check features. It evaluates three images and compares what the features add with the expected
-# result: one with all storage and GPU features on, one with them off, and one for the container
-# platform. There, features that need kernel modules must be off, and the flavor facts must record
-# the platform.
+# result: one with all storage and GPU features on, one with them off and without flannel and
+# kube-proxy, and one for the container platform. There, features that need kernel modules must be
+# off, and the flavor facts must record the platform.
 #
 # Each image's whole system is evaluated, so the container image's assertion runs too: it may only
 # set sysctls of the network namespace. Nothing is built. The image with the features has to allow
@@ -43,6 +43,7 @@ let
           {
             chalkos.k8s = {
               ceph.enable = false;
+              cni.provider = "none";
               kubeProxy.enable = false;
               kubevirt.enable = false;
             };
