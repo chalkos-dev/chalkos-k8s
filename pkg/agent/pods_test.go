@@ -33,19 +33,21 @@ func mirrorPod(component, node, image string, ready bool) *corev1.Pod {
 	}
 }
 
-// The control plane's pods are current once the mirror pods of all three components on the node
+// The control plane's pods are current once the mirror pods of all four components on the node
 // have the cluster's image and are Ready. Another node's pods do not count.
 func TestControlPlanePods(t *testing.T) {
 	c := k8s.Cluster{Images: k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",
 		KubeControllerManager: "registry.k8s.io/kube-controller-manager:v1.37.2",
 		KubeScheduler:         "registry.k8s.io/kube-scheduler:v1.37.2",
+		Etcd:                  "registry.k8s.io/etcd:3.7.0-0",
 	}}
 	current := func() []runtime.Object {
 		return []runtime.Object{
 			mirrorPod("kube-apiserver", "cp1", c.Images.KubeAPIServer, true),
 			mirrorPod("kube-controller-manager", "cp1", c.Images.KubeControllerManager, true),
 			mirrorPod("kube-scheduler", "cp1", c.Images.KubeScheduler, true),
+			mirrorPod("etcd", "cp1", c.Images.Etcd, true),
 		}
 	}
 	for name, tc := range map[string]struct {
@@ -53,6 +55,8 @@ func TestControlPlanePods(t *testing.T) {
 		want string
 	}{
 		"current": {current(), "current"},
+		"previous etcd image": {append(current()[:3], mirrorPod("etcd", "cp1", "registry.k8s.io/etcd:3.6.8-0", true)),
+			"etcd runs registry.k8s.io/etcd:3.6.8-0, not registry.k8s.io/etcd:3.7.0-0"},
 		"old image": {append(current()[:2], mirrorPod("kube-scheduler", "cp1", "registry.k8s.io/kube-scheduler:v1.37.1", true)),
 			"kube-scheduler runs registry.k8s.io/kube-scheduler:v1.37.1, not registry.k8s.io/kube-scheduler:v1.37.2"},
 		"not Ready": {append(current()[1:], mirrorPod("kube-apiserver", "cp1", c.Images.KubeAPIServer, false)), "kube-apiserver is not Ready"},
@@ -89,7 +93,7 @@ func TestControlPlanePodsFromTheWatchCache(t *testing.T) {
 }
 
 // Each component's pod, including etcd's, is reported with its image, its readiness and what is
-// wrong with it. Without a mirror pod the image is empty. etcd does not count towards the summary.
+// wrong with it. Without a mirror pod the image is empty.
 func TestControlPlanePodsOneByOne(t *testing.T) {
 	c := k8s.Cluster{Images: k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",
@@ -127,8 +131,8 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 		mirrorPod("kube-scheduler", "cp1", c.Images.KubeScheduler, true),
 		mirrorPod("etcd", "cp1", c.Images.Etcd, false),
 	), c, "cp1")
-	if summary != "current" || pods[3].Message != "etcd is not Ready" {
-		t.Errorf("summary %q, etcd %v; want current and etcd not Ready", summary, pods[3])
+	if summary != "etcd is not Ready" || pods[3].Message != summary {
+		t.Errorf("summary %q, etcd %v, want the etcd readiness problem", summary, pods[3])
 	}
 
 	cs := fake.NewClientset()

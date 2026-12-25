@@ -28,13 +28,11 @@ type ControlPlanePod struct {
 // controlPlanePods reads the mirror pods of the node's API server, controller manager, scheduler
 // and etcd. It returns them in that order, each with what is wrong with it, and a summary.
 //
-// The summary covers the first three. It is controlPlaneCurrent once each runs the cluster's image
-// and is Ready, and the first problem otherwise. The kubelet replaces the mirror pod together with
-// its static pod, so a Ready mirror pod with the new image belongs to the new pod.
-//
-// etcd is not part of the summary: the rollout does not compare its version, and the API server
-// only answers while etcd serves. If the pods cannot be listed, the list is empty and the summary
-// says why.
+// The summary is controlPlaneCurrent once each runs the cluster's image and is Ready, and the first
+// problem otherwise. The kubelet replaces the mirror pod together with its static pod, so a Ready
+// mirror pod with the new image belongs to the new pod. etcd counts too, because the API server
+// answers while the previous etcd pod still runs. If the pods cannot be listed, the list is empty
+// and the summary says why.
 func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*ControlPlanePod, string) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
@@ -59,12 +57,11 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 	summary := controlPlaneCurrent
 	for _, want := range []struct {
 		component, image string
-		summed           bool
 	}{
-		{"kube-apiserver", c.Images.KubeAPIServer, true},
-		{"kube-controller-manager", c.Images.KubeControllerManager, true},
-		{"kube-scheduler", c.Images.KubeScheduler, true},
-		{"etcd", c.Images.Etcd, false},
+		{"kube-apiserver", c.Images.KubeAPIServer},
+		{"kube-controller-manager", c.Images.KubeControllerManager},
+		{"kube-scheduler", c.Images.KubeScheduler},
+		{"etcd", c.Images.Etcd},
 	} {
 		cp := &ControlPlanePod{Name: want.component}
 		p := byComponent[want.component]
@@ -84,7 +81,7 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 		case !cp.Ready:
 			cp.Message = want.component + " is not Ready"
 		}
-		if want.summed && cp.Message != "" && summary == controlPlaneCurrent {
+		if cp.Message != "" && summary == controlPlaneCurrent {
 			summary = cp.Message
 		}
 		list = append(list, cp)

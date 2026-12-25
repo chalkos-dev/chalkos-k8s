@@ -102,11 +102,12 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 		current bool
 		pods    int
 	}{
-		"current": {func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
+		"current": {func(c k8s.Cluster, _ kpki.Secrets) (kubernetes.Interface, error) {
 			return fake.NewClientset(
 				mirrorPod("kube-apiserver", "n1", images.KubeAPIServer, true),
 				mirrorPod("kube-controller-manager", "n1", images.KubeControllerManager, true),
 				mirrorPod("kube-scheduler", "n1", images.KubeScheduler, true),
+				mirrorPod("etcd", "n1", c.Images.Etcd, true),
 			), nil
 		}, "current", true, 4},
 		"no client": {func(k8s.Cluster, kpki.Secrets) (kubernetes.Interface, error) {
@@ -136,8 +137,7 @@ func TestStatusReportsTheStaticPods(t *testing.T) {
 				t.Errorf("static pods %v, want %d", st.ControlPlaneStaticPods, tc.pods)
 			}
 			for _, p := range st.ControlPlaneStaticPods {
-				// The test's client has no etcd pod.
-				if p.Name != "etcd" && (!p.Ready || p.Message != "") {
+				if !p.Ready || p.Message != "" {
 					t.Errorf("static pod %v, want Ready and current", p)
 				}
 			}
