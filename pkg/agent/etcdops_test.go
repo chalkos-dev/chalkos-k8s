@@ -426,6 +426,11 @@ func serveVIPProcess(t *testing.T, s *testNode, onRelease func()) *vipProcess {
 	})
 	mux.HandleFunc("POST /vip/resume", func(w http.ResponseWriter, _ *http.Request) {
 		v.add("resume")
+		// Another leave must not release the VIPs before this resume.
+		if s.k.membership.TryLock() {
+			s.k.membership.Unlock()
+			t.Error("the membership lock is free during the resume")
+		}
 		answer(w, rollout.VIPResumed{Resumed: true}, nil)
 	})
 	ctx, cancel := context.WithCancel(context.Background())

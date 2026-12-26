@@ -134,7 +134,6 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 	restart := false
 	defer func() {
 		if restart {
-			k.resumeVIP(context.WithoutCancel(ctx), c)
 			k.startLoops()
 		}
 	}()
@@ -151,6 +150,13 @@ func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped,
 	}
 	k.membership.Lock()
 	defer k.membership.Unlock()
+	// Resume before the lock is released. Otherwise another leave could release the VIPs first, and
+	// the resume would then end that one's stand-down.
+	defer func() {
+		if restart {
+			k.resumeVIP(context.WithoutCancel(ctx), c)
+		}
+	}()
 
 	endpoints := k.leaveEndpoints(ctx, c, share)
 	cli, err := k.dialEtcd(c, share, endpoints...)
