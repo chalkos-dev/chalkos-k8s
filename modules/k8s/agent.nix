@@ -8,7 +8,7 @@
 # - approves the kubelets' serving certificates,
 # - renews the control plane's certificates.
 #
-# k8s-vip runs the VIP election. Only this unit has the capability to add the VIPs.
+# k8s-vip runs the VIP election, which adds the VIPs to an interface while the node holds them.
 #
 # Node certificates are renewed by chalkd, not by the agent. On a control plane chalkd uses the node
 # issuer stored there (secrets.nix). A worker's chalkd asks the chalkd of a control plane at the

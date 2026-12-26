@@ -176,7 +176,7 @@ kubernetes: control plane, joining the cluster at https://192.168.1.10:6443: che
 kubernetes: control plane, joining the cluster at https://192.168.1.10:6443: etcd member af880a99b80b32b3 catches up
 ```
 
-Before the node adds itself as a learner, it pins its addresses on STATE. From then on, every boot
+Before the node adds itself as a learner, it pins its addresses on VAR. From then on, every boot
 waits for exactly these addresses before it starts etcd, as
 [A control plane lost its pinned address](#a-control-plane-lost-its-pinned-address) describes.
 

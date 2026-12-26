@@ -41,7 +41,7 @@ func (s State) ReadSecrets() (kpki.Secrets, error) {
 }
 
 // ErrEtcdDataMissing means that etcd's data directory is empty although the node initialised etcd,
-// for example after VAR was reset. etcd would start a new, empty cluster.
+// for example after /var/lib/etcd alone was emptied. etcd would start a new, empty cluster.
 var ErrEtcdDataMissing = errors.New("etcd data is missing on a node whose cluster was initialised; restore etcd or reinstall the node")
 
 // EtcdInitialised reports whether etcd on this node has been ready since the bootstrap.

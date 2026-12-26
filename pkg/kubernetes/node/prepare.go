@@ -108,7 +108,8 @@ func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error
 			log.Print(ferr)
 		}
 	}
-	// chalkd reports the reason in the node's status. The errors never contain key material.
+	// The agent reports the reason in the node's status and health, and chalkd in the error of a
+	// delivery whose effects could not restart the units. The errors never contain key material.
 	if werr := atomicfile.WriteFile(s.PrepareError(), []byte(err.Error()+"\n"), 0o644); werr != nil {
 		log.Print(werr)
 	}
