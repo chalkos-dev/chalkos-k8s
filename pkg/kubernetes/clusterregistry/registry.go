@@ -24,6 +24,9 @@ const (
 	// Socket is the registry's socket on a node that serves it. Members of its group can read,
 	// delete manifests and collect garbage through it.
 	Socket = "/run/k8s-registry/registry.sock"
+	// EnvFile is the environment file of the registry's unit, in the output k8s-registry. Only a
+	// node that serves the registry has it, and it stays there while the registry is stopped.
+	EnvFile = "/run/chalkos/outputs/k8s-registry/registry.env"
 	// GCPath is the path to POST to for collecting the registry's garbage.
 	GCPath = "/chalkos/v1/gc"
 )

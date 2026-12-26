@@ -48,6 +48,9 @@ type Options struct {
 	VIPSocket string
 	// RegistrySocket is the cluster registry's socket. The default is clusterregistry.Socket.
 	RegistrySocket string
+	// RegistryEnv is the environment file of the cluster registry's unit, which exists on a node
+	// that serves the registry. The default is clusterregistry.EnvFile.
+	RegistryEnv string
 	// Vtysh is the path of FRR's vtysh, which the status uses to read the BGP sessions while the
 	// file Speaker exists. It is empty on an image without FRR.
 	Vtysh, Speaker string
@@ -63,6 +66,7 @@ func New(o Options) *Hooks {
 	o.Socket = cmp.Or(o.Socket, agent.Socket)
 	o.VIPSocket = cmp.Or(o.VIPSocket, agent.VIPSocket)
 	o.RegistrySocket = cmp.Or(o.RegistrySocket, clusterregistry.Socket)
+	o.RegistryEnv = cmp.Or(o.RegistryEnv, clusterregistry.EnvFile)
 	if o.Run == nil {
 		o.Run = tool.ExecRunner{}
 	}

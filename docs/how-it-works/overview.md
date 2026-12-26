@@ -424,7 +424,9 @@ in the middle of a sweep. A push whose layers went up before the collection and 
 comes after it fails, and is pushed again. A second collection asked for while one runs gets 409.
 A collection runs to its end even when its client goes away. The hooks of these operations reach
 the registry through its socket, `/run/k8s-registry/registry.sock`, which serves reads, deletions
-of manifests by digest and collections to the registry's group alone.
+of manifests by digest and collections to the registry's group alone. They read from the node's
+output `k8s-registry` whether it serves the registry, because systemd removes the socket whenever
+the registry stops.
 [Serve images from the cluster registry](../k8s/cluster-registry.md) gives the steps.
 
 ## Pods pull private images with node credentials
