@@ -357,10 +357,12 @@ func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, targe
 // probeStep is the longest time between two lines of an address in the probe's log while the probe
 // runs. A request ends after two seconds at most, and the next one follows after 0.2 seconds.
 // Lines more than probePause apart mean that the probe stood still, for example because the host was
-// overloaded.
+// overloaded. An address whose last line is more than probeStopped older than the log's last one has
+// no probe any more.
 const (
-	probeStep  = 2200 * time.Millisecond
-	probePause = 2500 * time.Millisecond
+	probeStep    = 2200 * time.Millisecond
+	probePause   = 2500 * time.Millisecond
+	probeStopped = 10 * time.Second
 )
 
 // probedAddress is what longestGap knows of an address up to a line of the probe's log.
@@ -377,9 +379,10 @@ type probedAddress struct {
 // ok line after failures, and the number of failed requests to all addresses. While a VIP is gone,
 // failed requests follow each other. A pause of the probe says nothing about the VIP, so a gap does
 // not include it. events lists the failed requests and the pauses. The last line of each of
-// haVIPHosts must be an ok line.
+// haVIPHosts must be an ok line, and its probe must have run until the log's end.
 func longestGap(logs []byte) (gap time.Duration, fails int, events []string, err error) {
 	addresses := map[string]*probedAddress{}
+	var end time.Duration
 	for line := range strings.Lines(string(logs)) {
 		line = strings.TrimSpace(line)
 		fields := strings.Fields(line)
@@ -420,10 +423,13 @@ func longestGap(logs []byte) (gap time.Duration, fails int, events []string, err
 			return 0, 0, nil, fmt.Errorf("line %q", line)
 		}
 		address.line, address.at = line, at
+		end = max(end, at)
 	}
 	for _, vip := range haVIPHosts {
 		if address := addresses[vip]; address == nil || !address.answered || address.failing {
 			return 0, 0, nil, fmt.Errorf("%s does not answer at the log's end", vip)
+		} else if end-address.at > probeStopped {
+			return 0, 0, nil, fmt.Errorf("the probe of %s stopped %v before the log's end", vip, end-address.at)
 		}
 	}
 	return gap, fails, events, nil
