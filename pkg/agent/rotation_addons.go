@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	appsclient "k8s.io/client-go/kubernetes/typed/apps/v1"
 	coreclient "k8s.io/client-go/kubernetes/typed/core/v1"
+	"k8s.io/client-go/util/retry"
 
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
@@ -50,6 +51,27 @@ type workload struct {
 	restartedAt, rootCAs string
 	// rollsOut says whether the controller replaces all pods on its own when the template changes.
 	rollsOut bool
+	// resourceVersion is the version of the object that was read.
+	resourceVersion string
+}
+
+func newWorkload(kind string, m metav1.ObjectMeta, template corev1.PodTemplateSpec, rollsOut bool) workload {
+	return workload{kind: kind, namespace: m.Namespace, name: m.Name, uid: m.UID, rollsOut: rollsOut, resourceVersion: m.ResourceVersion,
+		restartedAt: template.Annotations[restartedAnnotation], rootCAs: template.Annotations[rootCAsAnnotation]}
+}
+
+func ofDeployment(d *appsv1.Deployment) workload {
+	return newWorkload("Deployment", d.ObjectMeta, d.Spec.Template, !d.Spec.Paused)
+}
+
+func ofDaemonSet(d *appsv1.DaemonSet) workload {
+	return newWorkload("DaemonSet", d.ObjectMeta, d.Spec.Template, d.Spec.UpdateStrategy.Type != appsv1.OnDeleteDaemonSetStrategyType)
+}
+
+func ofStatefulSet(s *appsv1.StatefulSet) workload {
+	u := s.Spec.UpdateStrategy
+	return newWorkload("StatefulSet", s.ObjectMeta, s.Spec.Template,
+		u.Type != appsv1.OnDeleteStatefulSetStrategyType && (u.RollingUpdate == nil || u.RollingUpdate.Partition == nil || *u.RollingUpdate.Partition == 0))
 }
 
 // identity returns the workload without what may change, to compare it across lists.
@@ -94,24 +116,30 @@ func (r addonRollout) restart(ctx context.Context, bundle string) (restarted, no
 	stamp := r.now().UTC().Format(time.RFC3339Nano)
 	var rollouts []workload
 	for _, w := range workloads {
-		// The workload may have been replaced since the list by one that chalkd did not apply.
-		if ok, err := stillApplied(ctx, r.apps, w); err != nil {
-			return restarted, notWaited, fmt.Errorf("read %s: %w", w, err)
-		} else if !ok {
-			return restarted, notWaited, fmt.Errorf("%s is no longer applied by chalkd", w)
-		}
-		if err := ctx.Err(); err != nil {
-			return restarted, notWaited, err
-		}
-		if w.restarting(pods[w.uid], cas) {
-			log.Printf("rotation: %s still restarts", w)
-		} else {
-			// The UID binds the patch to the object that was checked, even if the name is reused.
-			patch := fmt.Appendf(nil, `{"metadata":{"uid":%q},"spec":{"template":{"metadata":{"annotations":{%q:%q,%q:%q}}}}}`, w.uid, restartedAnnotation, stamp, rootCAsAnnotation, cas)
+		// The controller's status changes the object often, so a conflict alone does not end the
+		// attempt.
+		if err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+			current, err := r.unchanged(ctx, w)
+			if err != nil {
+				return err
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if w.restarting(pods[w.uid], cas) {
+				log.Printf("rotation: %s still restarts", w)
+				return nil
+			}
+			// The UID and the version bind the patch to the object that was checked.
+			patch := fmt.Appendf(nil, `{"metadata":{"uid":%q,"resourceVersion":%q},"spec":{"template":{"metadata":{"annotations":{%q:%q,%q:%q}}}}}`,
+				w.uid, current.resourceVersion, restartedAnnotation, stamp, rootCAsAnnotation, cas)
 			if err := patchWorkload(ctx, r.apps, w, patch); err != nil {
-				return restarted, notWaited, fmt.Errorf("restart %s: %w", w, err)
+				return err
 			}
 			log.Printf("rotation: restarted %s", w)
+			return nil
+		}); err != nil {
+			return restarted, notWaited, fmt.Errorf("restart %s: %w", w, err)
 		}
 		restarted = append(restarted, w.String())
 		if w.rollsOut {
@@ -396,31 +424,44 @@ func patchWorkload(ctx context.Context, apps appsclient.AppsV1Interface, w workl
 	return err
 }
 
-// stillApplied reports whether the workload exists and chalkd applied it.
-func stillApplied(ctx context.Context, apps appsclient.AppsV1Interface, w workload) (bool, error) {
+// unchanged reads the workload again. It returns an error if it is another object by now, if chalkd
+// no longer applies it, or if rollsOut changed. mark leaves out the pods of a workload that does not
+// roll out, so if it does by now, the restart could end while old pods without a mark still run. The
+// next attempt marks them.
+func (r addonRollout) unchanged(ctx context.Context, w workload) (workload, error) {
 	var meta metav1.ObjectMeta
+	var current workload
 	var err error
 	switch w.kind {
 	case "Deployment":
 		var d *appsv1.Deployment
-		if d, err = apps.Deployments(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
-			meta = d.ObjectMeta
+		if d, err = r.apps.Deployments(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
+			meta, current = d.ObjectMeta, ofDeployment(d)
 		}
 	case "DaemonSet":
 		var d *appsv1.DaemonSet
-		if d, err = apps.DaemonSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
-			meta = d.ObjectMeta
+		if d, err = r.apps.DaemonSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
+			meta, current = d.ObjectMeta, ofDaemonSet(d)
 		}
 	case "StatefulSet":
-		var st *appsv1.StatefulSet
-		if st, err = apps.StatefulSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
-			meta = st.ObjectMeta
+		var s *appsv1.StatefulSet
+		if s, err = r.apps.StatefulSets(w.namespace).Get(ctx, w.name, metav1.GetOptions{}); err == nil {
+			meta, current = s.ObjectMeta, ofStatefulSet(s)
 		}
 	}
 	if err != nil {
-		return false, err
+		return workload{}, err
 	}
-	return appliedByChalkd(meta), w.verify(meta)
+	if err := w.verify(meta); err != nil {
+		return workload{}, err
+	}
+	switch {
+	case !appliedByChalkd(meta):
+		return workload{}, errors.New("chalkd no longer applies it")
+	case current.rollsOut != w.rollsOut:
+		return workload{}, errors.New("its update strategy, or whether it is paused, changed during the restart")
+	}
+	return current, nil
 }
 
 // appliedByChalkd reports whether chalkd applied the object.
@@ -435,10 +476,9 @@ func appliedByChalkd(meta metav1.ObjectMeta) bool {
 // plane's Addon documents, which may differ between control planes.
 func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]workload, error) {
 	var workloads []workload
-	add := func(kind string, m metav1.ObjectMeta, template corev1.PodTemplateSpec, rollsOut bool) {
+	add := func(m metav1.ObjectMeta, w workload) {
 		if appliedByChalkd(m) {
-			workloads = append(workloads, workload{kind: kind, namespace: m.Namespace, name: m.Name, uid: m.UID, rollsOut: rollsOut,
-				restartedAt: template.Annotations[restartedAnnotation], rootCAs: template.Annotations[rootCAsAnnotation]})
+			workloads = append(workloads, w)
 		}
 	}
 	sorted := func(start int) {
@@ -451,7 +491,7 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 		return nil, err
 	}
 	for _, d := range deployments.Items {
-		add("Deployment", d.ObjectMeta, d.Spec.Template, !d.Spec.Paused)
+		add(d.ObjectMeta, ofDeployment(&d))
 	}
 	sorted(0)
 	daemonSets, err := apps.DaemonSets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
@@ -460,7 +500,7 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 	}
 	start := len(workloads)
 	for _, d := range daemonSets.Items {
-		add("DaemonSet", d.ObjectMeta, d.Spec.Template, d.Spec.UpdateStrategy.Type != appsv1.OnDeleteDaemonSetStrategyType)
+		add(d.ObjectMeta, ofDaemonSet(&d))
 	}
 	sorted(start)
 	statefulSets, err := apps.StatefulSets(metav1.NamespaceAll).List(ctx, metav1.ListOptions{})
@@ -469,9 +509,7 @@ func appliedWorkloads(ctx context.Context, apps appsclient.AppsV1Interface) ([]w
 	}
 	start = len(workloads)
 	for _, s := range statefulSets.Items {
-		u := s.Spec.UpdateStrategy
-		add("StatefulSet", s.ObjectMeta, s.Spec.Template,
-			u.Type != appsv1.OnDeleteStatefulSetStrategyType && (u.RollingUpdate == nil || u.RollingUpdate.Partition == nil || *u.RollingUpdate.Partition == 0))
+		add(s.ObjectMeta, ofStatefulSet(&s))
 	}
 	sorted(start)
 	return workloads, nil

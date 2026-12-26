@@ -295,8 +295,8 @@ func (r *runningChalkctl) end() {
 	<-r.ended
 }
 
-// waitFor waits until the output matches want. It returns an error if the command prints tooFar
-// instead, which means that the rotation went on, or if it ends.
+// waitFor waits until the output matches want. It returns an error if the command prints tooFar,
+// which means that the rotation went on, or if it ends.
 func (r *runningChalkctl) waitFor(want *regexp.Regexp, tooFar string) error {
 	const limit = 5 * time.Minute
 	timeout := time.After(limit)
@@ -304,11 +304,12 @@ func (r *runningChalkctl) waitFor(want *regexp.Regexp, tooFar string) error {
 		// Look for the end first, so that the output read after it is complete.
 		ended := r.hasEnded()
 		output := r.output()
+		// Several lines can arrive at once, so want alone does not show that the rotation stopped.
 		switch {
-		case want.MatchString(output):
-			return nil
 		case strings.Contains(output, tooFar):
 			return fmt.Errorf("it went on with %q, want %q", tooFar, want)
+		case want.MatchString(output):
+			return nil
 		case ended:
 			return fmt.Errorf("it ended without %q: %v", want, r.err)
 		}

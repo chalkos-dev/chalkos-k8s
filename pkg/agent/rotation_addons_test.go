@@ -964,6 +964,72 @@ func TestRestartAddonsMarksOnlyItsPods(t *testing.T) {
 	}
 }
 
+// TestRestartAddonsUpdateStrategyChanges checks a DaemonSet that begins to roll out on its own after
+// the restart left out its pods, before the restart reads it again or between that and the patch.
+// Nothing restarts and the gate does not pass. The next attempt marks the pod before the restart.
+func TestRestartAddonsUpdateStrategyChanges(t *testing.T) {
+	for _, before := range []string{"get", "patch"} {
+		t.Run("before the "+before, func(t *testing.T) {
+			bundle := secretsCA(t)
+			agent := &appsv1.DaemonSet{ObjectMeta: addonDeployment("agent", "ds1").ObjectMeta,
+				Spec:   appsv1.DaemonSetSpec{UpdateStrategy: appsv1.DaemonSetUpdateStrategy{Type: appsv1.OnDeleteDaemonSetStrategyType}},
+				Status: appsv1.DaemonSetStatus{DesiredNumberScheduled: 1, UpdatedNumberScheduled: 1, NumberAvailable: 1}}
+			agent.ResourceVersion = "7"
+			client := fake.NewClientset(rootCAs(bundle), agent, podOf("agent-a", "p1", controlledBy("DaemonSet", "agent", "ds1")))
+			changed, restarts := false, 0
+			names := func(action k8stesting.Action, version string) {
+				if patch := string(action.(k8stesting.PatchAction).GetPatch()); !strings.Contains(patch, `"resourceVersion":"`+version+`"`) {
+					t.Errorf("the patch %s does not name the version %s, which was read", patch, version)
+				}
+			}
+			client.PrependReactor("patch", "daemonsets", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				names(action, "8")
+				pod, err := client.Tracker().Get(podsResource, "kube-system", "agent-a")
+				if err != nil {
+					return true, nil, err
+				}
+				if pod.(*corev1.Pod).Labels[replaceLabel] == "" {
+					t.Error("the DaemonSet restarts while its old pod has no mark")
+				}
+				restarts++
+				return false, nil, client.Tracker().Delete(podsResource, "kube-system", "agent-a")
+			})
+			client.PrependReactor(before, "daemonsets", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				if changed {
+					return false, nil, nil
+				}
+				changed = true
+				rolling := agent.DeepCopy()
+				rolling.ResourceVersion = "8"
+				rolling.Spec.UpdateStrategy.Type = appsv1.RollingUpdateDaemonSetStrategyType
+				if err := client.Tracker().Update(action.GetResource(), rolling, "kube-system"); err != nil {
+					t.Error(err)
+				}
+				if before == "patch" {
+					names(action, "7")
+					return true, nil, apierrors.NewConflict(action.GetResource().GroupResource(), "agent", errors.New("the object has been modified"))
+				}
+				return false, nil, nil
+			})
+			rollout := addonRollout{apps: client.AppsV1(), core: client.CoreV1(), interval: time.Millisecond, now: time.Now}
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			restarted, _, err := rollout.restart(ctx, bundle)
+			if err == nil || !strings.Contains(err.Error(), "kube-system/DaemonSet/agent: its update strategy") || len(restarted) != 0 || restarts != 0 {
+				t.Fatalf("restarted %v, %v after %d restarts, want an error and no restart", restarted, err, restarts)
+			}
+			left, err := notRestarted(ctx, client.AppsV1(), bundle)
+			if err != nil || !slices.Equal(left, []string{"kube-system/DaemonSet/agent"}) {
+				t.Errorf("not restarted: %v, %v, want the DaemonSet", left, err)
+			}
+			restarted, notWaited, err := rollout.restart(ctx, bundle)
+			if err != nil || !slices.Equal(restarted, []string{"kube-system/DaemonSet/agent"}) || len(notWaited) != 0 || restarts != 1 {
+				t.Errorf("the retry restarted %v, did not wait for %v, %v after %d restarts", restarted, notWaited, err, restarts)
+			}
+		})
+	}
+}
+
 // TestMarkRefused checks a pod whose mark the API server refuses. If a new pod has its name, the
 // old one is gone and the restart goes on. After any other refusal nothing restarts, because a
 // later attempt could not find the pod.
