@@ -234,7 +234,14 @@ pkgs.testers.runNixOSTest {
     machine.succeed(prepare)
     machine.succeed("systemctl start k8s-agent.service")
 
-    # The marker and the pinned addresses are on VAR, so a full /run only stops the static pods.
+    # The marker and the pinned addresses are on VAR, so a full /run only stops the static pods. The
+    # manifests get a full file system of their own. In /run, another process could free enough space
+    # for one of them.
+    machine.succeed(
+        "mkdir -p ${run}/manifests",
+        "mount -t tmpfs -o size=4k tmpfs ${run}/manifests",
+    )
+    machine.fail("dd if=/dev/zero of=${run}/manifests/filler bs=4096")
     machine.fail("dd if=/dev/zero of=/run/filler bs=4096")
     no_space = "^render the static pods: .*no space left on device$"
     machine.wait_until_succeeds(f"{bootstrap_retries} '{no_space}'", timeout=60)
@@ -242,7 +249,7 @@ pkgs.testers.runNixOSTest {
     machine.succeed(f"{bootstrap_retries} '{no_space}'")
     machine.fail("ls ${run}/manifests/*.json")
 
-    machine.succeed("rm /run/filler")
+    machine.succeed("umount ${run}/manifests", "rm /run/filler")
     # etcd does not answer yet, because the kubelet is not started.
     machine.succeed(f"{bootstrap_retries} '^the bootstrapped node.s etcd: '")
     for component in components:
