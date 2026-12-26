@@ -56,6 +56,7 @@ type kubernetesCluster struct {
 // each test stays within its time limit.
 func TestKubernetesCluster(t *testing.T) {
 	c := startCluster(t)
+	restoreAddon(t)
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
@@ -372,6 +373,22 @@ func (c *kubernetesCluster) addonApplied(t *testing.T, delivery string) error {
 		return fmt.Errorf("the ConfigMap addon is from the %s delivery, want the %s", got, delivery)
 	}
 	return nil
+}
+
+// restoreAddon puts cluster/addon.yaml back once t has ended. The tests of this package share the
+// copy of the fixtures, and a repeated run expects the document of the first delivery.
+func restoreAddon(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(fixtures, "cluster", "addon.yaml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(path, original, 0o600); err != nil {
+			t.Error(err)
+		}
+	})
 }
 
 // changeAddon changes the object in cluster/addon.yaml from that of one delivery to that of the
