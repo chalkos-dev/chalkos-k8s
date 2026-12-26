@@ -1,0 +1,10 @@
+# cp1's cluster registry at its IPv6 address on the lab's switch. The ClusterRegistry's endpoints
+# name only the IPv4 address, so a pull from this host depends on this document, like a pull from
+# another cluster's registry.
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: client-certificate}
+spec:
+  host: "[fd00:100::11]:5000"
+  ca: cluster
+  clientCertificate: cluster

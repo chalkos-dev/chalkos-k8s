@@ -1,6 +1,6 @@
-# The VM check registry. chalkos-k8s-registry serves the cluster registry on port 5000 of
-# 127.0.0.1 and of two addresses that containerd pulls from. test/registrycheck/certs writes the
-# node certificate and trust that chalkd would provide. The check proves that:
+# The VM check registry. chalkos-k8s-registry serves the cluster registry on port 5000 of 127.0.0.1
+# and of two more addresses. test/registrycheck/certs writes the node certificate and trust that
+# chalkd would provide. The check proves that:
 #
 # - an admin's client certificate can push the pause image with skopeo, as in the docs,
 # - a reader's certificate can pull but not push,
@@ -11,7 +11,11 @@
 #   another registry through a Mirror, each over IPv4 and IPv6. Its hosts.toml files are those that
 #   the program of k8s-registry-mirrors writes from the node's Registry and Mirror documents,
 # - a pull from the registry itself needs both fields of its Registry. Without ca containerd does
-#   not trust the registry's certificate, and without clientCertificate the registry refuses.
+#   not trust the registry's certificate, and without clientCertificate the registry refuses,
+# - the same holds for a Registry on localhost, which containerd does not verify by itself,
+# - after a renewal containerd presents the new certificate. Before the pulls that succeed, the
+#   program runs with an expired certificate, which the registry refuses until it ran again with the
+#   new one.
 #
 # It uses one VM of 1 GiB.
 {
@@ -21,9 +25,9 @@
   images,
 }:
 let
-  # The addresses that containerd pulls from. Not 127.0.0.1 and ::1, because containerd treats a
-  # registry on localhost differently from any other if its hosts.toml names no server: it then does
-  # not verify the certificate.
+  # The addresses that containerd pulls from besides 127.0.0.1. containerd treats a registry on
+  # localhost differently from any other if its hosts.toml names no server: it then does not verify
+  # the certificate. A pull from localhost alone would therefore prove little about other hosts.
   ipv4 = "192.0.2.11";
   ipv6 = "fd00::11";
   registry = pkgs.callPackage ../../packages/chalkos-k8s-registry.nix { };
@@ -126,26 +130,30 @@ pkgs.testers.runNixOSTest {
     direct = [
         "${ipv4}:5000/registry.k8s.io/pause:check",
         "[${ipv6}]:5000/registry.k8s.io/pause:check",
+        "127.0.0.1:5000/registry.k8s.io/pause:check",
     ]
     # The Mirror of registry.k8s.io names the registry's IPv4 address, that of ghcr.io its IPv6
     # address. Only this registry has the tag check, so no other can serve the pull.
     mirrored = ["registry.k8s.io/pause:check", "ghcr.io/pause:check"]
 
 
-    def write_hosts(documents: str) -> None:
+    def write_hosts(documents: str, credentials: str = "credentials") -> None:
         machine.succeed(
             f"ln -sfn ${certs}/puller/documents/{documents} /run/chalkos",
-            "CREDENTIALS_DIRECTORY=${certs}/puller/credentials ${lib.getExe chalkos-k8s} registry-mirrors >&2",
+            f"CREDENTIALS_DIRECTORY=${certs}/puller/{credentials} ${lib.getExe chalkos-k8s} registry-mirrors >&2",
         )
 
 
     # The direct names are enough here. For a mirrored one, containerd would also look for
-    # registry.k8s.io or ghcr.io after the refusal, which the check cannot reach.
-    for documents, error in [
-        ("no-ca", "certificate signed by unknown authority"),
-        ("no-client-certificate", "401 Unauthorized"),
+    # registry.k8s.io or ghcr.io after the refusal, which the check cannot reach. The case with the
+    # expired certificate is the last one, so that only the certificate changes before the pulls
+    # that succeed, as with a renewal.
+    for documents, credentials, error in [
+        ("no-ca", "credentials", "certificate signed by unknown authority"),
+        ("no-client-certificate", "credentials", "401 Unauthorized"),
+        ("complete", "expired-credentials", "401 Unauthorized"),
     ]:
-        write_hosts(documents)
+        write_hosts(documents, credentials)
         for image in direct:
             out = machine.fail(f"{crictl} pull '{image}' 2>&1")
             assert error in out, out

@@ -18,8 +18,11 @@
 //   - puller/credentials/: the certificate and key of other/, as chalkd provides them to
 //     k8s-registry-mirrors.
 //
+//   - puller/expired-credentials/: the same for the certificate that the node had before. It
+//     expired a year ago.
+//
 //   - puller/documents/<case>/: documents of the second cluster's node, as chalkd keeps them in
-//     /run/chalkos. A Registry names the registry at each of its two addresses, a Mirror sends
+//     /run/chalkos. A Registry names the registry at each of its three addresses, a Mirror sends
 //     registry.k8s.io to the IPv4 address, and another sends ghcr.io to the IPv6 address. In the
 //     case complete, each Registry has the first cluster's CA as PEM and clientCertificate: cluster.
 //     The cases no-ca and no-client-certificate leave out one of the two.
@@ -54,7 +57,7 @@ func main() {
 }
 
 // pullerDocuments are the documents of a node that pulls from the registry at an IPv4 and an IPv6
-// address. The third value is the rest of each Registry's spec.
+// address and on localhost. The third value is the rest of each Registry's spec.
 const pullerDocuments = `apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
 metadata: {name: ipv4}
@@ -64,6 +67,11 @@ apiVersion: oci.chalkos.dev/v1alpha1
 kind: Registry
 metadata: {name: ipv6}
 spec: {host: "[%[2]s]:5000"%[3]s}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: localhost}
+spec: {host: "127.0.0.1:5000"%[3]s}
 ---
 apiVersion: oci.chalkos.dev/v1alpha1
 kind: Mirror
@@ -95,11 +103,18 @@ func write(dir, ipv4, ipv6 string, now time.Time) error {
 		filepath.Join("credentials", nodetrust.KeyCredential):         node.Key,
 		filepath.Join("anonymous", "ca.crt"):                          clusterCA.Certificate,
 	}
-	otherCA, err := pki.NewClusterCA("edge", now)
+	// The second cluster is two years old, so that a certificate of its node can have expired: a
+	// node certificate is valid for a year and not before its CA.
+	twoYearsAgo := now.AddDate(-2, 0, 0)
+	otherCA, err := pki.NewClusterCA("edge", twoYearsAgo)
 	if err != nil {
 		return err
 	}
-	otherIssuer, err := pki.NewNodeIssuer(otherCA, "edge", now)
+	otherIssuer, err := pki.NewNodeIssuer(otherCA, "edge", twoYearsAgo)
+	if err != nil {
+		return err
+	}
+	expired, err := pki.IssueNode(otherIssuer, pki.NodeNames{CommonName: "router"}, twoYearsAgo)
 	if err != nil {
 		return err
 	}
@@ -113,6 +128,8 @@ func write(dir, ipv4, ipv6 string, now time.Time) error {
 	files["reader-cas.pem"] = otherCA.Certificate
 	files[filepath.Join("puller", "credentials", nodetrust.CertificateCredential)] = other.Certificate
 	files[filepath.Join("puller", "credentials", nodetrust.KeyCredential)] = other.Key
+	files[filepath.Join("puller", "expired-credentials", nodetrust.CertificateCredential)] = expired.Certificate
+	files[filepath.Join("puller", "expired-credentials", nodetrust.KeyCredential)] = expired.Key
 	for _, role := range []pki.Role{pki.RoleAdmin, pki.RoleReader} {
 		c, err := pki.IssueClient(clusterCA, "check-"+string(role), role, 24*time.Hour, now)
 		if err != nil {
