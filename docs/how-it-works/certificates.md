@@ -110,9 +110,9 @@ chalkd keeps the materials on STATE. It grants the Kubernetes materials to `k8s-
 `material_ca.cross.pem` the new Kubernetes CA cross-signed by the old one. The node issuer stays
 with chalkd, which renews node certificates with it.
 
-A worker holds no CA key, so it issues nothing itself. Its preparation checks that the share holds
-the kubelet serving CA's certificate without its key, and nothing else on a worker reads that
-certificate.
+A worker holds no CA key, so it issues nothing itself. Nothing on a worker verifies a certificate
+with the kubelet serving CA. The worker holds that CA's certificate so that `chalkctl status` lists
+its expiry, and its preparation checks that the share holds it without its key.
 
 chalkctl issues the `kubeletClient` leaf from the Kubernetes CA each time it delivers a worker's
 materials: common name `system:node:<node>`, organisation `system:nodes`, client use alone, valid
