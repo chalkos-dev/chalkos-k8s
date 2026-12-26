@@ -62,7 +62,7 @@ func TestKubernetesCluster(t *testing.T) {
 		run  func(*testing.T)
 	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"addon", c.addon},
 		{"registry", c.registry}, {"renewals", c.renewals}, {"stopped-rotation", c.stoppedRotation},
-		{"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
+		{"rotations", c.rotations}, {"leave", c.leave}, {"remove", c.remove}, {"revoke", c.revoke}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}

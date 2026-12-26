@@ -320,6 +320,7 @@
           pkgs.chalkos.go
           pkgs.chalkos.go.tools.gopls.latest
           pkgs.iproute2
+          pkgs.nftables
           pkgs.nixfmt
           pkgs.deadnix
         ];

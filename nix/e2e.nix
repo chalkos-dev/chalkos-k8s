@@ -35,11 +35,13 @@ in
 {
   # A control plane and a worker: bring-up from nothing, pods on both nodes, the status, a changed
   # Addon document, renewals, one delivery of a changed Addon document with the materials of a
-  # stopped rotation, rotations, and the removal of the worker with the revocation of its name.
+  # stopped rotation, rotations, a config that takes the worker out of its cluster for a while, and
+  # the removal of the worker with the revocation of its name.
   cluster = e2e "cluster" "^TestKubernetesCluster$" { };
   # A control plane and a worker: bring-up, then a reboot of the worker and of the control plane.
   reboot = e2e "reboot" "^TestKubernetesReboot$" { };
-  # BGP and BFD between a k8s node and a chalkos-router router, without a Kubernetes cluster.
+  # BGP and BFD between a k8s node and a chalkos-router router, without a Kubernetes cluster. The
+  # k8s node's boot is healthy without one.
   bgp = e2e "bgp" "^TestKubernetesBGP$" { CHALKOS_K8S_ROUTER_IMAGE_DIR = routerImage; };
   # Three control planes behind a VIP: bring-up, a rotation of the Kubernetes CAs, then a reboot of
   # each, starting with the VIP's holder. nightlyOnly means the label e2e does not run it on a pull

@@ -1,7 +1,9 @@
 package e2e
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -9,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
+	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
 // bgpLab is the metadata.name of bgp-lab.yaml, which chalklab uses to name the lab's state
@@ -35,6 +39,8 @@ var r1Session = regexp.MustCompile(`(?m)^\s*default\s+k1\s+enp0s3\s+Established\
 // of 768 MiB. k1's BGPSpeaker and BGPPeer run an unnumbered session under BFD with r1 on the
 // fabric. The status of both shows it established, k1's with BFD up. r1 learns k1's node0 address,
 // and k1 takes r1's default route.
+//
+// It also proves that the boot of a node without a Kubernetes cluster is healthy, on k1.
 //
 // k1 and r1 are in two clusters, lab and net, with their own secrets files. chalklab therefore
 // writes a client file per cluster, and each command uses that of its node's cluster.
@@ -68,6 +74,11 @@ func TestKubernetesBGP(t *testing.T) {
 			return nil
 		})
 	}
+	// Should the fixture ever give k1 a cluster, the check of its health would prove nothing.
+	if out, err := chalkctl(clusterName, "status", "k1"); err != nil || !strings.Contains(out, "kubernetes: no cluster") {
+		t.Fatalf("the status of k1 does not say that it is in no cluster: %v\n%s", err, out)
+	}
+	waitForHealthyBoot(t, l.Nodes["k1"], "k1")
 	labtest.WaitFor(t, 2*time.Minute, "r1's route to k1's node0", func() error {
 		out, err := chalkctl(netCluster, "router", "routes", "--node", "r1", "--prefix", k1Address)
 		if err != nil {
@@ -85,6 +96,27 @@ func TestKubernetesBGP(t *testing.T) {
 		}
 		if !strings.Contains(out, "best") {
 			return errors.New(out)
+		}
+		return nil
+	})
+}
+
+// waitForHealthyBoot waits until the node name passes the health check of a boot, which requires
+// the units in chalkos.upgrade.healthUnits to be active and asks the hook node-health. chalkctl
+// status does not run that check, so the test asks chalkd for it.
+func waitForHealthyBoot(t *testing.T, n *labtest.Node, name string) {
+	t.Helper()
+	conn := labtest.DialNode(t, n, name, labtest.ClientCertificate(t, pki.RoleReader))
+	defer conn.Close()
+	labtest.WaitFor(t, 5*time.Minute, name+"'s boot found healthy", func() error {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+		defer cancel()
+		status, err := conn.Status(ctx, &nodev1.StatusRequest{CheckHealth: true})
+		if err != nil {
+			return err
+		}
+		if health := status.GetBoot().GetHealth(); !health.GetHealthy() {
+			return fmt.Errorf("its boot is not healthy: %s", health.GetError())
 		}
 		return nil
 	})

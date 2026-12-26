@@ -20,6 +20,10 @@ type State struct {
 	Paths
 }
 
+// ErrNoCluster means that the node is in no Kubernetes cluster: its config holds neither a Node nor
+// a Cluster document, so the output k8s-cluster has no cluster file.
+var ErrNoCluster = errors.New("the node's config gives no Kubernetes cluster for this image")
+
 // ErrNoMaterials means that the node has no Kubernetes materials yet.
 var ErrNoMaterials = errors.New("the node has no Kubernetes materials; deliver them with chalkctl install or chalkctl config apply --materials")
 
