@@ -1,0 +1,23 @@
+# How the VIP hooks change what the hook facts answers on a node. A node that handed the VIPs off is
+# no longer their holder, nor etcd's leader, because the leadership moves first. Every other answer
+# comes from the file that names this model.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Model
+flavor: k8s
+state:
+  node: {standsDown: false}
+hooks:
+  facts:
+    - when: node.standsDown
+      facts: >-
+        {"kind": "controlplane", "phase": "bootstrapped", "nodeReady": "True", "addonsApplied": true,
+        "controlPlaneCurrent": true, "controlPlanePodsCurrent": true, "vip": {"holder": false, "resume": true},
+        "versions": {"apiServer": "1.37.3", "controllerManager": "1.37.3", "scheduler": "1.37.3", "kubelet": "1.37.3"},
+        "etcd": {"member": true, "voter": true, "learner": false, "leader": false, "healthy": true, "clusterId": "8f3a1c62d0e94b17"}}
+  vip-release:
+    - set: {node.standsDown: "true"}
+  vip-resume:
+    - set: {node.standsDown: "false"}
+events:
+  boot:
+    - set: {node.standsDown: "false"}

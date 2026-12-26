@@ -98,6 +98,7 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Write("etcd-restart-reserve", h.etcdRestartReserve, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-restart-release", h.etcdRestartRelease, hook.Timeout(etcdStateTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("vip-release", h.vipRelease, hook.Timeout(vipReleaseTimeout)),
+		hook.Write("vip-resume", h.vipResume, hook.Timeout(vipResumeTimeout)),
 		hook.Write("revoke", h.revoke, hook.Timeout(apiTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("renew-kubelet-serving", h.renewKubeletServing, hook.Timeout(restartTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("restart-addons", h.restartAddons, hook.Timeout(restartTimeout), hook.Reasons(agent.Reasons...)),

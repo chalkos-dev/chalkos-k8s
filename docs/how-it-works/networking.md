@@ -411,6 +411,15 @@ What happens to the VIP depends on how its holder stops:
   and `vip-release` fails with the reason within 45 seconds. The same holds for addresses an
   earlier `k8s-vip` left behind when it starts.
 
+Two events make a holder hand the VIP off while its API server still answers. Before a reboot, the
+hook `vip-release` asks `k8s-vip` for it. When a control plane leaves etcd, as in
+`chalkctl node remove`, the agent asks first. The node then stands down from the election for 10
+minutes, so that it does not win the VIP back meanwhile. If the reboot is called off or the leave
+fails, the node takes part again at once: a run calls the hook `vip-resume`, and the agent asks
+`k8s-vip` itself. Without that request, the node takes part again once the 10 minutes have passed.
+This happens if the run was killed, if the node cannot be reached, or if its image lacks
+`vip-resume`, as in the first upgrade to a release that has it.
+
 A control plane's API server also fails its readiness when its own etcd member is unhealthy, so the
 VIP moves away from a control plane whose etcd member fails. `chalkctl status` shows each control
 plane's part as `vip: holder` or `vip: standby`, and the descriptor reads it as the role

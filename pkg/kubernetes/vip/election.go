@@ -208,11 +208,18 @@ func (e *Election) lead(ctx context.Context) error {
 		})
 		resign()
 	}
+	// The node counts as the holder before it looks at the stand-down. A request to stand down that
+	// comes now is then either seen here, or finds a holder and waits until it handed the VIPs off.
+	e.Holding.Acquired()
+	if campaign.Err() != nil || e.StandDown.active() {
+		e.Holding.Released(nil)
+		resign()
+		return nil
+	}
 	if err := e.Addresses.Acquire(); err != nil {
 		handOff()
 		return err
 	}
-	e.Holding.Acquired()
 	log.Print("kubernetes: this node holds the VIPs")
 	acquire := time.NewTicker(e.Interval)
 	defer acquire.Stop()
@@ -371,8 +378,8 @@ type Ownership struct {
 	failed error
 }
 
-// Holds reports whether the node has the VIPs, or may still have some of them because their removal
-// failed.
+// Holds reports whether the node has the VIPs, is about to add them, or may still have some of them
+// because their removal failed.
 func (o *Ownership) Holds() bool {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -387,7 +394,7 @@ func (o *Ownership) RemovalFailed() error {
 	return o.failed
 }
 
-// Acquired records that the node added the VIPs.
+// Acquired records that the node won the election and is about to add the VIPs.
 func (o *Ownership) Acquired() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -425,7 +432,21 @@ type StandDown struct {
 func (s *StandDown) For(d time.Duration) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.until = time.Now().Add(d)
+	s.change(time.Now().Add(d))
+}
+
+// End ends the stand-down before its time has passed. It reports whether the node stood down.
+func (s *StandDown) End() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	stoodDown := time.Until(s.until) > 0
+	s.change(time.Time{})
+	return stoodDown
+}
+
+// change sets when the stand-down ends and wakes the election. The caller holds s.mu.
+func (s *StandDown) change(until time.Time) {
+	s.until = until
 	if s.changed != nil {
 		close(s.changed)
 	}
@@ -443,8 +464,17 @@ func (s *StandDown) state() (time.Duration, <-chan struct{}) {
 	return time.Until(s.until), s.changed
 }
 
-// wait waits until the node no longer stands down, because the time has passed or For shortened it.
-// It returns false if ctx ends first. With a nil StandDown it returns at once.
+// active reports whether the node stands down now. A nil StandDown never does.
+func (s *StandDown) active() bool {
+	if s == nil {
+		return false
+	}
+	left, _ := s.state()
+	return left > 0
+}
+
+// wait waits until the node no longer stands down, because the time has passed, For shortened it or
+// End ended it. It returns false if ctx ends first. With a nil StandDown it returns at once.
 func (s *StandDown) wait(ctx context.Context) bool {
 	if s == nil {
 		return ctx.Err() == nil

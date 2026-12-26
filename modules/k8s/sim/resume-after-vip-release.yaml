@@ -1,0 +1,60 @@
+# A run is killed right after cp-1 handed the VIPs off, and another run resumes it. The resumed run
+# reads the facts anew, and by them cp-1 no longer holds the VIPs. When etcd's quorum then does not
+# allow the reboot, the run releases cp-1 but does not call vip-resume. cp-1 stays out of the VIP
+# election until its stand-down ends by itself.
+#
+# The facts have to change during the scenario, so model.yaml answers for a node that stands down.
+#
+# There is no golden trail, because the expectations cover what matters here.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: resume-after-vip-release
+model: model.yaml
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - name: cp-1
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: true, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: true, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: &etcd {etcd: {voters: [{name: cp-1, healthy: true}, {name: cp-2, healthy: true}, {name: cp-3, healthy: true}], learners: [], leader: cp-1, clusterId: 8f3a1c62d0e94b17}}
+          api-servers: &apis {apiServers: [{node: cp-1, ready: true, version: 1.37.3}, {node: cp-2, ready: true, version: 1.37.3}, {node: cp-3, ready: true, version: 1.37.3}],
+            nodes: [{name: cp-1, ready: true}, {name: cp-2, ready: true}, {name: cp-3, ready: true}, {name: w-1, ready: true}]}
+      - name: cp-2
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: *etcd
+          api-servers: *apis
+      - name: cp-3
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: *etcd
+          api-servers: *apis
+      - name: w-1
+        config: worker.yaml
+        hookFacts:
+          facts: {kind: worker, phase: joined, nodeReady: "True", addonsApplied: false, controlPlaneCurrent: false, controlPlanePodsCurrent: false, vip: {holder: false, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: "", scheduler: "", kubelet: 1.37.3},
+            etcd: {member: false, voter: false, learner: false, leader: false, healthy: false, clusterId: ""}}
+          plan: {stages: []}
+runs:
+  - {name: killed, cluster: lab, kind: reboot, nodes: [cp-1], executor: first, flags: {timeout: 10m}, crash: hook vip-release on cp-1}
+  - {name: resumed, resume: killed, at: crash first +1m}
+hooks:
+  - {hook: etcd-quorum, target: cp-1, from: crash first, answers: [OK, "RETRY 5s cp-3 is not healthy"]}
+expect:
+  - called: {hook: vip-release, target: cp-1, result: OK}
+  - called: {hook: etcd-quorum, target: cp-1, result: RETRY}
+  - notCalled: {hook: vip-resume}
+  - notRebooted: [cp-1]
+  - released: [cp-1]
+  - run: {name: resumed, state: Failed}

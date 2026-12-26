@@ -143,9 +143,10 @@ that can serve. The figure starts with cp1 as the holder and then takes its API 
 
 A holder stops in other ways too. Before a reboot, the hook `vip-release` makes it hand the VIP
 off while its API server still answers, and [chapter 6](upgrades-behind-quorum.md) shows where
-an upgrade calls it. A holder that crashes removes nothing, so the VIP has no holder until etcd
-lets the lease expire, within 10 seconds. A holder that cannot renew its lease removes the
-address 2 seconds before the lease could expire.
+an upgrade calls it. A holder that leaves etcd, as when it is removed from the cluster, hands
+the VIP off first in the same way. A holder that crashes removes nothing, so the VIP has no
+holder until etcd lets the lease expire, within 10 seconds. A holder that cannot renew its
+lease removes the address 2 seconds before the lease could expire.
 
 This is the `l2` mode, for control planes on one network segment. In the `routed` mode the
 holder announces nothing, and a routing daemon announces the VIP instead.
@@ -187,7 +188,8 @@ look for.
 | Adding, announcing and removing a VIP | `pkg/kubernetes/vip/vip_linux.go`, `pkg/kubernetes/vip/addresses_linux.go` |
 | The election in the agent and its health check | `pkg/agent/vip.go` |
 | The unit `k8s-vip.service` | `modules/k8s/agent.nix` |
-| The hook `vip-release` before a reboot | `modules/k8s/orchestration.nix` |
+| The hooks `vip-release` and `vip-resume` around a reboot | `modules/k8s/orchestration.nix` |
+| The hand-off before the node leaves etcd | `pkg/agent/etcd.go` |
 | flannel, kube-proxy and CoreDNS as add-ons | `pkg/kubernetes/addons/addons.go` |
 | The table `k8s-vxlan` | `pkg/kubernetes/vxlan/vxlan.go` |
 | The table `k8s-controlplane` | `pkg/kubernetes/units/units.go` |
@@ -346,11 +348,11 @@ go test ./pkg/kubernetes/vip -count=1
 
     ```text
     --- FAIL: TestVIPHandOffWaitsForTheRemoval (0.95s)
-        election_test.go:309: 2 nodes held the VIPs at once
+        election_test.go:382: 2 nodes held the VIPs at once
     --- FAIL: TestVIPRemovalKeepsFailing (1.26s)
-        election_test.go:331: 1 releases failed before the holder resigned, want it to try again
+        election_test.go:404: 1 releases failed before the holder resigned, want it to try again
     --- FAIL: TestVIPReleasedBeforeLeaseExpires (14.56s)
-        election_test.go:476: the cut-off holder holds the VIPs
+        election_test.go:549: the cut-off holder holds the VIPs
     ```
 
     The first failure is the promise itself. The test makes the removal fail three times, and

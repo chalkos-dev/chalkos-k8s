@@ -184,18 +184,20 @@ func (k *side) vipState(c k8s.Cluster) string {
 	return "standby"
 }
 
-// vipStandDown is how long a node stays out of the VIP election after vip-release. It is longer
-// than a reboot, after which chalkos-k8s vip starts anew. It is short enough that a node whose
-// reboot was called off soon takes part again.
-const vipStandDown = 10 * time.Minute
+// VIPStandDown is how long a node stays out of the VIP election after vip-release. It is longer
+// than a reboot, after which chalkos-k8s vip starts anew. ResumeVIP ends it when the reboot is
+// called off. If nothing calls ResumeVIP, for example because the run was killed, the node still
+// takes part again soon.
+const VIPStandDown = 10 * time.Minute
 
 // VIPReleaseTimeout bounds ReleaseVIP. A holder hands the VIPs off within the lifetime of its
 // lease. If removing them keeps failing, ReleaseVIP can report the reason before the hook stops
 // waiting.
 const VIPReleaseTimeout = 45 * time.Second
 
-// ReleaseVIP makes the node stand down from the VIP election for vipStandDown, as before a reboot.
-// A holder releases the VIPs and resigns, so another control plane takes them over while this
+// ReleaseVIP makes the node stand down from the VIP election for VIPStandDown, as before a reboot.
+// This includes a node that does not hold the VIPs, because it may be winning the election just
+// now. A holder releases the VIPs and resigns, so another control plane takes them over while this
 // node's API server still answers. It returns once the node no longer holds the VIPs, or with an
 // error when ctx ends or VIPReleaseTimeout passes. If removing the VIPs fails, the node may still
 // hold them.
@@ -204,7 +206,7 @@ func (a *Agent) ReleaseVIP(ctx context.Context) (rollout.VIPReleased, error) {
 	ctx, cancel := context.WithTimeout(ctx, VIPReleaseTimeout)
 	defer cancel()
 	held := k.vipHolder.Holds()
-	k.vipStandDown.For(vipStandDown)
+	k.vipStandDown.For(VIPStandDown)
 	for k.vipHolder.Holds() {
 		select {
 		case <-ctx.Done():
@@ -216,4 +218,39 @@ func (a *Agent) ReleaseVIP(ctx context.Context) (rollout.VIPReleased, error) {
 		}
 	}
 	return rollout.VIPReleased{Released: held}, nil
+}
+
+// ResumeVIP ends the stand-down of ReleaseVIP, so that the node takes part in the VIP election
+// again. The run calls it through vip-resume after a reboot that was called off.
+func (a *Agent) ResumeVIP() rollout.VIPResumed {
+	return rollout.VIPResumed{Resumed: a.k.vipStandDown.End()}
+}
+
+// releaseVIP asks chalkos-k8s vip to hand off the VIPs of the cluster c, before the node leaves
+// etcd. An election that the agent runs itself has done that once stopLoops returned. If the
+// process does not hand them off, the node leaves all the same, and the VIPs move once their lease
+// expires.
+func (k *side) releaseVIP(ctx context.Context, c k8s.Cluster) {
+	if err := k.askVIP(ctx, c, "/vip/release", &rollout.VIPReleased{}); err != nil {
+		log.Printf("kubernetes: chalkos-k8s vip did not release the VIPs before the node leaves etcd: %v", err)
+	}
+}
+
+// resumeVIP undoes releaseVIP after a leave that failed.
+func (k *side) resumeVIP(ctx context.Context, c k8s.Cluster) {
+	if err := k.askVIP(ctx, c, "/vip/resume", &rollout.VIPResumed{}); err != nil {
+		log.Printf("kubernetes: chalkos-k8s vip may stay out of the VIP election for %v: %v", VIPStandDown, err)
+	}
+}
+
+// askVIP sends a POST request to chalkos-k8s vip, waits up to stopTimeout for the answer and
+// decodes it into out. It does nothing if the agent runs the VIP election itself or the cluster c
+// has no VIPs.
+func (k *side) askVIP(ctx context.Context, c k8s.Cluster, endpoint string, out any) error {
+	if !k.o.NoVIP || len(c.VIP.Addresses) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, stopTimeout)
+	defer cancel()
+	return Ask(ctx, k.o.VIPSocket, http.MethodPost, endpoint, nil, out)
 }

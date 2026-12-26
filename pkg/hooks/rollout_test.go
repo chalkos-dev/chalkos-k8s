@@ -1,6 +1,8 @@
 package hooks
 
 import (
+	"net"
+	"path/filepath"
 	"testing"
 
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
@@ -133,7 +135,7 @@ func TestPlanHookArguments(t *testing.T) {
 			}}}, "image": map[string]any{"kubernetes": "1.37.3", "cni": "flannel"}},
 			"status": map[string]any{"kind": "controlplane", "phase": "bootstrapped", "nodeReady": "True", "addonsApplied": true, "controlPlaneCurrent": true,
 				"versions": map[string]any{"apiServer": "1.37.3", "controllerManager": "1.37.3", "scheduler": "1.37.3", "kubelet": "1.37.3"},
-				"vip":      map[string]any{"holder": false}, "etcd": map[string]any{"member": true, "voter": true, "learner": false, "leader": true, "healthy": true, "clusterId": "8f3a1c62d0e94b17"}},
+				"vip":      map[string]any{"holder": false, "resume": true}, "etcd": map[string]any{"member": true, "voter": true, "learner": false, "leader": true, "healthy": true, "clusterId": "8f3a1c62d0e94b17"}},
 		}
 	}
 	r := runWith(t, serveAgent(t, map[string]any{}), "plan", map[string]any{"nodes": map[string]any{"cp1": node("v1.38.0")},
@@ -155,6 +157,42 @@ func TestVIPRelease(t *testing.T) {
 		r := runOpts(t, Options{Socket: serveAgent(t, nil), VIPSocket: vip}, "vip-release", nil)
 		if !ok(r) || r.GetMessage() != tc.want || r.GetFacts().AsMap()["released"] != tc.held {
 			t.Errorf("vip-release of a holder %v: %v", tc.held, r)
+		}
+	}
+}
+
+// TestVIPResume proves that vip-resume asks chalkos-k8s vip on its own socket and reports whether
+// the node had stood down. It answers OK also if it cannot end the stand-down, because an error
+// would keep the node held.
+func TestVIPResume(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.sock")
+	refusing := filepath.Join(t.TempDir(), "refusing.sock")
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: refusing, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A process that was killed leaves its socket behind.
+	listener.SetUnlinkOnClose(false)
+	if err := listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	answers := func(resumed bool) string {
+		return serveAgent(t, map[string]any{"POST /vip/resume": rollout.VIPResumed{Resumed: resumed}})
+	}
+	for name, tc := range map[string]struct {
+		socket  string
+		resumed bool
+		want    string
+	}{
+		"stood down":        {answers(true), true, "takes part in the VIP election again"},
+		"did not":           {answers(false), false, "it did not stand down"},
+		"no socket":         {missing, false, "chalkos-k8s vip does not run, so the node does not stand down"},
+		"nobody listens":    {refusing, false, "chalkos-k8s vip does not run, so the node does not stand down"},
+		"an error answered": {serveAgent(t, nil), false, "could not end the stand-down: no such endpoint; it ends by itself within 10m0s"},
+	} {
+		r := runOpts(t, Options{Socket: missing, VIPSocket: tc.socket}, "vip-resume", nil)
+		if !ok(r) || r.GetMessage() != tc.want || r.GetFacts().AsMap()["resumed"] != tc.resumed {
+			t.Errorf("%s: %v, want OK with %q", name, r, tc.want)
 		}
 	}
 }

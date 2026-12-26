@@ -29,7 +29,7 @@ or in chalkd.
 
 chalkos-k8s is three programs. `chalkos-k8s` is one binary with a command for each job: the
 renderer, the oneshot units of a boot, and the two processes that stay, `agent` and `vip`.
-`chalkos-k8s-hooks` serves all 33 hooks of the flavor. `chalkos-k8s-registry` is the cluster
+`chalkos-k8s-hooks` serves all 34 hooks of the flavor. `chalkos-k8s-registry` is the cluster
 registry. The repository builds no chalkctl and no chalkd, and neither has a plugin for it.
 
 The agent holds what a call cannot. It runs as `k8s-agent.service`, reads the cluster from the
@@ -125,8 +125,8 @@ chalkos-k8s-hooks { data-part="hooks" data-lit="chalkd f-run f-agent agent f-vip
 :   One program for every hook. chalkd starts it once for each call, writes the request as JSON to
     its standard input and reads the answer from its standard output. The sandbox leaves it root
     without capabilities and with Unix sockets as its only network. Most hooks ask the agent's
-    socket, `vip-release` asks the socket of `k8s-vip`, and the three registry hooks ask the
-    registry's. `plan` asks nobody: it decides from its arguments, in `pkg/rollout`.
+    socket, `vip-release` and `vip-resume` ask the socket of `k8s-vip`, and the three registry
+    hooks ask the registry's. `plan` asks nobody: it decides from its arguments, in `pkg/rollout`.
 
 k8s-agent { data-part="agent" data-lit="outputs credentials f-inputs f-apiserver apiserver f-etcd etcd f-agent hooks" }
 :   `chalkos-k8s agent`, a unit of the type `notify` that restarts on failure. It issues its own
@@ -140,8 +140,9 @@ k8s-vip { data-part="vip" data-lit="outputs credentials f-election etcd f-vip ho
 :   `chalkos-k8s vip`, the VIP election of a control plane, in a process and a unit of its own.
     The binary is the agent's: `chalkos-k8s agent` starts with `NoVIP` set, and `chalkos-k8s vip`
     runs only the election, which adds the VIPs to an interface while the node holds them. It
-    answers one request, `POST /vip/release`, on `/run/k8s/vip.sock`. On a worker, and in a
-    cluster without VIPs, it only waits.
+    answers two requests on `/run/k8s/vip.sock`, `POST /vip/release` and `POST /vip/resume`. The
+    hooks send them around a reboot, and the agent when the node leaves etcd. On a worker, and in
+    a cluster without VIPs, it only waits.
     [Addresses, the VIP and pod traffic](addresses-the-vip-and-pod-traffic.md) covers the
     election.
 
