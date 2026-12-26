@@ -46,11 +46,12 @@ type haCluster struct {
 // TestKubernetesHA proves that the API server stays reachable at its VIP while control planes
 // reboot and while one is removed. It brings up a cluster of three control planes behind a VIP,
 // rotates its Kubernetes CAs and reboots each control plane in turn. The VIP's holder reboots first
-// as long as it has not rebooted yet, so that the VIP moves. At the end it removes the VIP's
-// holder.
+// as long as it has not rebooted yet, so that the VIP moves. Then a reboot of the VIP's holder is
+// called off. At the end the test removes the VIP's holder.
 //
-// During each reboot and the removal, a pod on a node that stays up probes the API server's /readyz
-// at the VIP. The longest gap must stay within vipGap.
+// During each of the three reboots, a pod on a node that stays up probes the API server's /readyz at
+// the VIP. During the removal, a pod on each of the other two nodes does. The longest gap must stay
+// within vipGap.
 //
 // The test runs each night and not with a pull request's e2e label, because three VMs take long.
 func TestKubernetesHA(t *testing.T) {
@@ -58,7 +59,8 @@ func TestKubernetesHA(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"rotate-cas", c.rotateCAs}, {"rolling-reboot", c.rollingReboot}, {"remove-holder", c.removeHolder}} {
+	}{{"bring-up", c.bringUp}, {"rotate-cas", c.rotateCAs}, {"rolling-reboot", c.rollingReboot},
+		{"reboot-called-off", c.rebootCalledOff}, {"remove-holder", c.removeHolder}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
@@ -264,18 +266,6 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 		rebooted = append(rebooted, target)
 	}
 	c.checkHealthy(t)
-	// A run calls vip-resume only if the reboot of the VIP's holder was called off, which no reboot
-	// here is. So call both hooks directly, on a node without the VIP, which then does not move.
-	standby := haNodes[(slices.Index(haNodes, c.holder(t))+1)%len(haNodes)]
-	for _, call := range []struct{ hook, want string }{
-		{"vip-release", "it held no VIPs"},
-		{"vip-resume", "takes part in the VIP election again"},
-	} {
-		out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "hook", standby, call.hook)
-		if err != nil || !strings.Contains(out, call.want) {
-			t.Errorf("%s on %s did not answer %q: %v\n%s", call.hook, standby, call.want, err, out)
-		}
-	}
 }
 
 // removeHolder removes the VIP's holder with chalkctl node remove. The node leaves etcd, and hands
@@ -283,9 +273,12 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 // the cluster then has only two control planes.
 func (c *haCluster) removeHolder(t *testing.T) {
 	removed := c.holder(t)
-	other := haNodes[(slices.Index(haNodes, removed)+1)%len(haNodes)]
-	cs := c.clients[other]
-	probe := c.startProbe(t, cs, other, removed)
+	others := slices.DeleteFunc(slices.Clone(haNodes), func(name string) bool { return name == removed })
+	// The new holder reaches the VIP locally. Only the other node's probe needs its announcement.
+	probes := map[string]string{}
+	for _, name := range others {
+		probes[name] = c.startProbe(t, c.clients[name], name, removed)
+	}
 	out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "remove", removed)
 	if err != nil {
 		t.Fatalf("node remove %s: %v\n%s", removed, err, out)
@@ -305,11 +298,14 @@ func (c *haCluster) removeHolder(t *testing.T) {
 	if now == removed {
 		t.Errorf("%s still holds the VIP after it left etcd", removed)
 	}
-	c.stopProbe(t, cs, probe, removed+" was removed")
+	for _, name := range others {
+		t.Logf("the probe on %s:", name)
+		c.stopProbe(t, c.clients[name], probes[name], removed+" was removed")
+	}
 	t.Logf("the VIP was on %s before its removal and is on %s after it", removed, now)
-	out, err = labtest.ChalkctlAt(t, nil, c.file, "node", "hook", other, "etcd-members")
+	out, err = labtest.ChalkctlAt(t, nil, c.file, "node", "hook", others[0], "etcd-members")
 	if err != nil || !strings.Contains(out, "members: 2") {
-		t.Errorf("etcd-members on %s: %v\n%s", other, err, out)
+		t.Errorf("etcd-members on %s: %v\n%s", others[0], err, out)
 	}
 }
 
@@ -331,7 +327,7 @@ done`
 func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, target string) string {
 	t.Helper()
 	ctx := t.Context()
-	name := "vip-probe-" + target
+	name := "vip-probe-" + target + "-on-" + node
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: corev1.PodSpec{
