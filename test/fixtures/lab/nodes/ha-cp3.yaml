@@ -26,7 +26,7 @@ kind: Network
 metadata: {name: 10-cluster}
 spec:
   match: {name: enp0s3}
-  network: {address: [192.168.100.13/24], ipv6AcceptRA: false}
+  network: {address: [192.168.100.13/24, "fd00:100::13/64"], ipv6AcceptRA: false}
 ---
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Node
@@ -34,4 +34,4 @@ metadata: {name: default}
 spec:
   type: controlplane
   nodeIP:
-    addresses: [192.168.100.13]
+    addresses: [192.168.100.13, "fd00:100::13"]

@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,8 +23,13 @@ import (
 // haLab is the metadata.name of ha-lab.yaml.
 const haLab = "k8s-ha"
 
-// haVIP is the API server's virtual address in ha/k8s.yaml. One control plane holds it at a time.
+// haVIP is the IPv4 virtual address of the API server in ha/k8s.yaml, and the host of the cluster's
+// endpoint. One control plane holds it at a time.
 const haVIP = "192.168.100.10"
+
+// haVIPHosts are the cluster's virtual addresses as hosts of a URL: haVIP and an IPv6 one. The same
+// control plane holds both.
+var haVIPHosts = []string{haVIP, "[fd00:100::10]"}
 
 // haNodes are the control planes of ha.yaml.
 var haNodes = []string{"cp1", "cp2", "cp3"}
@@ -48,8 +51,9 @@ type haCluster struct {
 // and reboots each control plane in turn. The VIP's holder reboots first as long as it has not
 // rebooted yet, so that the VIP moves.
 //
-// During each reboot a pod on a node that stays up probes the API server's /readyz at the VIP. The
-// longest gap must stay within vipGap.
+// The cluster has an IPv4 and an IPv6 VIP, and the same control plane holds both. During each
+// reboot a pod on each of the other two nodes probes the API server's /readyz at both. The longest
+// gap must stay within vipGap.
 //
 // The test runs each night and not with a pull request's e2e label, because three VMs take long.
 func TestKubernetesHA(t *testing.T) {
@@ -213,13 +217,15 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 				}
 			}
 		}
-		// The probe and the test's client use a node that stays up, preferably the holder.
-		other := holder
-		if other == target {
-			other = haNodes[(slices.Index(haNodes, target)+1)%len(haNodes)]
+		// The nodes that stay up run the probes, and one of them serves the test's client. If the
+		// VIPs move, their new holder reaches them locally. Only the other node's probe needs their
+		// announcement.
+		others := slices.DeleteFunc(slices.Clone(haNodes), func(name string) bool { return name == target })
+		probes := map[string]string{}
+		for _, name := range others {
+			probes[name] = c.startProbe(t, c.clients[name], name, target)
 		}
-		cs := c.clients[other]
-		probe := c.startProbe(t, cs, other, target)
+		cs := c.clients[others[0]]
 		start := time.Now()
 		out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "reboot", target)
 		if err != nil {
@@ -251,7 +257,10 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 			}
 			return nil
 		})
-		c.stopProbe(t, cs, probe, target)
+		for _, name := range others {
+			t.Logf("the probe on %s:", name)
+			c.stopProbe(t, c.clients[name], probes[name], target)
+		}
 		now := c.holder(t)
 		switch {
 		case target == holder && now == holder:
@@ -266,24 +275,28 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 }
 
 // probeScript requests /readyz at the VIP about five times a second. For each request it prints the
-// node's uptime, the time of day and ok or fail. The API server allows anonymous requests to its
-// health endpoints.
-var probeScript = `while true; do
-  t="$(cut -d' ' -f1 /proc/uptime) $(date +%T)"
-  if timeout 2 wget -q -T 1 --no-check-certificate -O /dev/null https://` + haVIP + `:6443/readyz 2>/dev/null; then
-    echo "$t ok"
-  else
-    echo "$t fail"
-  fi
-  sleep 0.2
-done`
+// node's uptime, the time of day, ok or fail, and the address. Each of haVIPHosts has its own loop,
+// so that an address that does not answer does not delay the requests to the other one. The API
+// server allows anonymous requests to its health endpoints.
+var probeScript = `for vip in '` + strings.Join(haVIPHosts, "' '") + `'; do
+  while true; do
+    t="$(cut -d' ' -f1 /proc/uptime) $(date +%T)"
+    if timeout 2 wget -q -T 1 --no-check-certificate -O /dev/null "https://$vip:6443/readyz" 2>/dev/null; then
+      echo "$t ok $vip"
+    else
+      echo "$t fail $vip"
+    fi
+    sleep 0.2
+  done &
+done
+wait`
 
 // startProbe runs a pod on node that probes the API server's /readyz at the VIP while target
-// reboots. It waits for the first answer.
+// reboots. It waits for an answer from each address.
 func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, target string) string {
 	t.Helper()
 	ctx := t.Context()
-	name := "vip-probe-" + target
+	name := "vip-probe-" + target + "-on-" + node
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: name},
 		Spec: corev1.PodSpec{
@@ -300,8 +313,10 @@ func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, targ
 		if err != nil {
 			return err
 		}
-		if !bytes.Contains(logs, []byte(" ok\n")) {
-			return fmt.Errorf("the probe's log:\n%s", logs)
+		for _, vip := range haVIPHosts {
+			if !bytes.Contains(logs, []byte(" ok "+vip+"\n")) {
+				return fmt.Errorf("%s did not answer; the probe's log:\n%s", vip, logs)
+			}
 		}
 		return nil
 	})
@@ -323,9 +338,12 @@ func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, targe
 	if err != nil {
 		t.Fatal(err)
 	}
-	gap, fails, err := longestGap(logs)
+	gap, fails, events, err := longestGap(logs)
 	if err != nil {
 		t.Fatalf("the probe's log: %v\n%s", err, logs)
+	}
+	if len(events) > 0 {
+		t.Logf("failures and pauses in the probe's log:\n%s", strings.Join(events, "\n"))
 	}
 	t.Logf("while %s rebooted, /readyz at the VIP failed %d times, at most for %v", target, fails, gap.Round(100*time.Millisecond))
 	if gap > vipGap {
@@ -336,38 +354,77 @@ func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, targe
 	}
 }
 
-// longestGap returns the longest time from an ok line of the probe's log to the next ok line after
-// failures, and the number of failed requests. The log must end with an ok line.
-func longestGap(logs []byte) (gap time.Duration, fails int, err error) {
-	lastOK, inGap := -1.0, false
-	var last string
-	s := bufio.NewScanner(bytes.NewReader(logs))
-	for s.Scan() {
-		fields := strings.Fields(s.Text())
-		if len(fields) != 3 {
-			return 0, 0, fmt.Errorf("line %q", s.Text())
+// probeStep is the longest time between two lines of an address in the probe's log while the probe
+// runs. A request ends after two seconds at most, and the next one follows after 0.2 seconds.
+// Lines more than probePause apart mean that the probe stood still, for example because the host was
+// overloaded.
+const (
+	probeStep  = 2200 * time.Millisecond
+	probePause = 2500 * time.Millisecond
+)
+
+// probedAddress is what longestGap knows of an address up to a line of the probe's log.
+type probedAddress struct {
+	// line is the address's last line, and at the uptime in it.
+	line string
+	at   time.Duration
+	// okAt is the uptime of the last ok line, moved forward by the pauses since then.
+	okAt              time.Duration
+	answered, failing bool
+}
+
+// longestGap returns the longest time from an ok line of an address in the probe's log to its next
+// ok line after failures, and the number of failed requests to all addresses. While a VIP is gone,
+// failed requests follow each other. A pause of the probe says nothing about the VIP, so a gap does
+// not include it. events lists the failed requests and the pauses. The last line of each of
+// haVIPHosts must be an ok line.
+func longestGap(logs []byte) (gap time.Duration, fails int, events []string, err error) {
+	addresses := map[string]*probedAddress{}
+	for line := range strings.Lines(string(logs)) {
+		line = strings.TrimSpace(line)
+		fields := strings.Fields(line)
+		if len(fields) != 4 {
+			return 0, 0, nil, fmt.Errorf("line %q", line)
 		}
-		result := fields[2]
-		sec, err := strconv.ParseFloat(fields[0], 64)
+		result, vip := fields[2], fields[3]
+		at, err := time.ParseDuration(fields[0] + "s")
 		if err != nil {
-			return 0, 0, err
+			return 0, 0, nil, err
 		}
-		last = result
+		address := addresses[vip]
+		if address == nil {
+			address = &probedAddress{at: at}
+			addresses[vip] = address
+		}
+		passed := at - address.at
+		if passed > probePause {
+			address.okAt += passed - probeStep
+		}
+		if result == "fail" || passed > probePause {
+			previous := "the first line of its address"
+			if address.line != "" {
+				previous = fmt.Sprintf("%v after %q", passed, address.line)
+			}
+			events = append(events, line+", "+previous)
+		}
 		switch result {
 		case "ok":
-			if inGap && lastOK >= 0 {
-				gap = max(gap, time.Duration((sec-lastOK)*float64(time.Second)))
+			if address.answered && address.failing {
+				gap = max(gap, at-address.okAt)
 			}
-			lastOK, inGap = sec, false
+			address.okAt, address.answered, address.failing = at, true, false
 		case "fail":
 			fails++
-			inGap = true
+			address.failing = true
 		default:
-			return 0, 0, fmt.Errorf("line %q", s.Text())
+			return 0, 0, nil, fmt.Errorf("line %q", line)
+		}
+		address.line, address.at = line, at
+	}
+	for _, vip := range haVIPHosts {
+		if address := addresses[vip]; address == nil || !address.answered || address.failing {
+			return 0, 0, nil, fmt.Errorf("%s does not answer at the log's end", vip)
 		}
 	}
-	if last != "ok" {
-		return 0, 0, errors.New("the VIP does not answer at the log's end")
-	}
-	return gap, fails, s.Err()
+	return gap, fails, events, nil
 }
