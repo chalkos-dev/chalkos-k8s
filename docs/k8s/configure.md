@@ -365,7 +365,9 @@ whom it trusts:
 - the scheduler's kubeconfigs.
 
 [Protected flags](../reference/kinds.md#protected-flags) lists every one. The node refuses a
-protected flag and names it:
+protected flag. `chalkctl config apply` then fails with `output k8s-cluster: its renderer failed`
+and gives the command that shows the renderer's journal,
+`chalkctl logs <node> --unit=chalkos-render-k8s-cluster-<n>.service`. The journal names the flag:
 
 ```text
 the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --authentication-config is set by chalkos and cannot be overridden
