@@ -41,7 +41,7 @@
         test "$(selectChecks pull_request '["vm"]')" = "$expectedVM"
         test "$(selectChecks pull_request '[]')" = '[]'
         test "$(selectChecks pull_request '["e2e:container","vm:unknown"]')" = '[]'
-        test "$(selectChecks pull_request '["e2e","vm","e2e:ha","vm:bgp"]')" = "$expected"
+        test "$(selectChecks pull_request '["e2e","vm","e2e:ha","e2e:kube-proxy","vm:bgp"]')" = "$expected"
         test "$(selectChecks pull_request '["e2e"]')" = '["e2e.bgp","e2e.cluster","e2e.reboot"]'
         test "$(selectChecks pull_request '["vm:bgp","e2e:bgp"]')" = '["e2e.bgp","vmChecks.bgp"]'
         # The nightly run must fail visibly if one of the exports disappears.
