@@ -164,6 +164,31 @@ func TestStatusReportsWhyTheNodeIsNotReady(t *testing.T) {
 	}
 }
 
+// TestStatusIgnoresTheNodeOfThePreviousBoot checks that a Ready condition counts only if the
+// kubelet reported it in the running boot.
+func TestStatusIgnoresTheNodeOfThePreviousBoot(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindWorker, true)
+	node := kubernetestest.ReadyNode()
+	s.k.hooks.Node = func(context.Context) (*corev1.Node, error) { return node, nil }
+	const notReported = "unknown: the kubelet has not reported since the node booted"
+	for bootID, want := range map[string]string{
+		kubernetestest.BootID:                  "True",
+		"0b7f2b1c-93a4-4a0e-8f0b-3c1a5d0e7e42": notReported,
+		"":                                     notReported,
+	} {
+		node.Status.NodeInfo.BootID = bootID
+		if st := s.Status(t); st.NodeReady != want {
+			t.Errorf("with the Node's boot ID %q: node ready %q, want %q", bootID, st.NodeReady, want)
+		}
+	}
+	if err := os.Remove(s.k.o.BootIDFile); err != nil {
+		t.Fatal(err)
+	}
+	if st := s.Status(t); !strings.HasPrefix(st.NodeReady, "unknown: read the boot's ID: ") {
+		t.Errorf("without the running boot's ID: node ready %q", st.NodeReady)
+	}
+}
+
 // TestFactsReportTheUpgradeCordon checks that the facts have the cordon of a run, but not one an
 // operator set.
 func TestFactsReportTheUpgradeCordon(t *testing.T) {
@@ -238,22 +263,40 @@ func TestStatusReportsPodsNotRunning(t *testing.T) {
 }
 
 // TestStatusReportsReadyDaemonSets checks that a DaemonSet is listed only if its pod on the node is
-// Ready and stays.
+// Ready and stays, and if all containers in the pod's status run since the boot.
 func TestStatusReportsReadyDaemonSets(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindWorker, true)
 	s.k.hooks.Pods = func(context.Context, string) ([]corev1.Pod, error) {
-		pod := func(kind, name string, ready corev1.ConditionStatus) corev1.Pod {
+		pod := func(kind, name string, ready corev1.ConditionStatus, containers ...string) corev1.Pod {
+			var statuses []corev1.ContainerStatus
+			for _, id := range containers {
+				statuses = append(statuses, corev1.ContainerStatus{ContainerID: id})
+			}
 			return corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", OwnerReferences: []metav1.OwnerReference{{Kind: kind, Name: name, Controller: new(true)}}},
-				Status:     corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}}},
+				Status: corev1.PodStatus{
+					Phase:             corev1.PodRunning,
+					Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}},
+					ContainerStatuses: statuses,
+				},
 			}
 		}
-		leaving := pod("DaemonSet", "leaving", corev1.ConditionTrue)
+		leaving := pod("DaemonSet", "leaving", corev1.ConditionTrue, "containerd://running")
 		leaving.DeletionTimestamp = new(metav1.Now())
 		return []corev1.Pod{
-			pod("DaemonSet", "cilium", corev1.ConditionTrue), pod("DaemonSet", "starting", corev1.ConditionFalse),
-			pod("ReplicaSet", "web", corev1.ConditionTrue), leaving,
+			pod("DaemonSet", "cilium", corev1.ConditionTrue, "containerd://running", "containerd://sidecar"),
+			pod("DaemonSet", "starting", corev1.ConditionFalse, "containerd://running"),
+			pod("ReplicaSet", "web", corev1.ConditionTrue, "containerd://running"), leaving,
+			pod("DaemonSet", "before-the-boot", corev1.ConditionTrue, "containerd://gone"),
+			pod("DaemonSet", "partly-restarted", corev1.ConditionTrue, "containerd://running", "containerd://gone"),
+			pod("DaemonSet", "without-an-id", corev1.ConditionTrue, "containerd://"),
+			pod("DaemonSet", "without-containers", corev1.ConditionTrue),
 		}, nil
+	}
+	for _, id := range []string{"running", "sidecar"} {
+		if err := os.MkdirAll(filepath.Join(s.k.o.TasksDir, id), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if st := s.Status(t); !slices.Equal(st.ReadyDaemonSets, []string{"kube-system/cilium"}) {
 		t.Errorf("ready DaemonSets %q", st.ReadyDaemonSets)

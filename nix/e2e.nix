@@ -6,6 +6,7 @@
   chalkos,
   chalkos-k8s,
   image,
+  cniGateImage,
   withoutKubeProxyImage,
   nextMinorImage,
   routerImage,
@@ -39,8 +40,9 @@ in
   # config that takes the worker out of its cluster for a while, and the removal of the worker with
   # the revocation of its name.
   cluster = e2e "cluster" "^TestKubernetesCluster$" { };
-  # A control plane and a worker: bring-up, then a reboot of the worker and of the control plane.
-  reboot = e2e "reboot" "^TestKubernetesReboot$" { };
+  # A control plane and a worker: bring-up, then a reboot of the worker and of the control plane. After
+  # each reboot, the gate node-ready also waits for flannel's new pod.
+  reboot = e2e "reboot" "^TestKubernetesReboot$" { CHALKOS_K8S_IMAGE_DIR = cniGateImage; };
   # BGP and BFD between a k8s node and a chalkos-router router, without a Kubernetes cluster. The
   # k8s node's boot is healthy without one.
   bgp = e2e "bgp" "^TestKubernetesBGP$" { CHALKOS_K8S_ROUTER_IMAGE_DIR = routerImage; };

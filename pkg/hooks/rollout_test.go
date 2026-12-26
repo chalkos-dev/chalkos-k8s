@@ -79,7 +79,7 @@ func TestRolloutHooks(t *testing.T) {
 	if r := runWith(t, network, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium"}}); !ok(r) {
 		t.Errorf("node-ready with the network's pod Ready: %v", r)
 	}
-	if r := runWith(t, network, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium", "kube-system/cilium-envoy"}}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its pod of the DaemonSet kube-system/cilium-envoy is not Ready" {
+	if r := runWith(t, network, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium", "kube-system/cilium-envoy"}}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "the node has no Ready pod of the DaemonSet kube-system/cilium-envoy that started since its boot" {
 		t.Errorf("node-ready without the network's pod: %v", r)
 	}
 	noPods := serveAgent(t, map[string]any{"GET /status": map[string]any{"nodeReady": "True", "podsError": "pods is forbidden"}})

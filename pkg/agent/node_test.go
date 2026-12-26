@@ -49,6 +49,8 @@ func kubernetesNode(t *testing.T, kind string, share bool) *testNode {
 		Paths:       paths,
 		ImageFile:   kubernetestest.ImageFile(paths),
 		ClusterFile: kubernetestest.ClusterFile(root),
+		BootIDFile:  filepath.Join(root, "boot_id"),
+		TasksDir:    filepath.Join(root, "tasks"),
 		Hooks: Hooks{
 			Addons:            func() ([]config.Document, error) { return n.addons, nil },
 			Objects:           kubernetestest.NoObjects,
@@ -63,6 +65,7 @@ func kubernetesNode(t *testing.T, kind string, share bool) *testNode {
 	})
 	t.Cleanup(n.Stop)
 	kubernetestest.WriteNode(t, paths, kind, share)
+	write(t, n.k.o.BootIDFile, kubernetestest.BootID+"\n")
 	return n
 }
 

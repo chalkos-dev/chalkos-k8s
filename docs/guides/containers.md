@@ -438,9 +438,10 @@ $ kubectl --kubeconfig kubeconfig uncordon w1
 node/w1 uncordoned
 ```
 
-The restart is the node's reboot: it gets a new boot ID, and its journal starts again. STATE and
-the `/var` volume stay, so containerd keeps its images, and a restarted control plane keeps
-etcd's data. The node is `Ready` again within a minute, and a new pod on w1 completes as before.
+The restart is the node's reboot: it gets a new boot ID, and its journal starts again. STATE and the
+`/var` volume stay, so containerd keeps its images, and a restarted control plane keeps etcd's data.
+The node is `Ready` again within a minute, and a new pod on w1 completes as before. Right after the
+restart, `chalkctl status` can still show `node ready: True` from before it.
 
 ## Remove the cluster
 
