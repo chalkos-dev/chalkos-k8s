@@ -188,18 +188,21 @@ Before each step, ask which key signs next and where that key is.
 
 </div>
 
-The table of leaves in `ControlPlane` is the whole policy of steps 3 and 7: a file, its key, the
-CA that signs and the identity.
+The table of leaves in `controlPlaneFiles`, which `ControlPlane` calls, is the whole policy of steps
+3 and 7: a file, its key, the CA that signs and the identity.
 
 ```go title="pkg/kubernetes/pki/controlplane.go"
 --8<-- "pkg/kubernetes/pki/controlplane.go:leaves"
 ```
 
 The set is thus replaced at every boot, and after eight months without one, and no operator
-takes part. [Upgrades behind quorum](upgrades-behind-quorum.md), chapter 6, covers the quorum
-check and the reservation. A worker has no such sequence. Its preparation installs the delivered
-leaf, unless the kubelet's store holds a certificate that the kubelet renewed, that still
-verifies and that expires later.
+takes part. A delivery prepares the node again too, but that preparation keeps a set that still
+fits, which `CheckControlPlane` checks with the same table. A delivery that changes a name in the
+certificates, one of the four CAs or one of the two keys replaces the whole set.
+[Upgrades behind quorum](upgrades-behind-quorum.md), chapter 6, covers the quorum check and the
+reservation. A worker has no such sequence. Its preparation installs the delivered leaf, unless
+the kubelet's store holds a certificate that the kubelet renewed, that still verifies and that
+expires later.
 
 ### A node that leaves
 
@@ -211,7 +214,7 @@ this gap for a retired name alone, through the descriptor's `revoke` phase:
 
 - A cutoff leaves the name usable, so a node reinstalled under it registers again. The phase
   does nothing for a cutoff.
-- A retired name is never issued again. The hook `revoke` runs on a control plane, whose agent
+- A retired name is never issued again. The hook `revoke` runs on another control plane, whose agent
   adds the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the admission policy
   `chalkos-revoked-nodes` and deletes the name's Node.
 
@@ -262,8 +265,8 @@ from it and keep the result current:
 | The materials, the worker's leaf and the two shares | `modules/k8s/secrets.nix` |
 | The units that may read the materials | `modules/k8s/node.nix`, `modules/k8s/agent.nix` |
 | A node's share as a unit reads it, and its checks | `pkg/kubernetes/pki/secrets.go`, `pkg/kubernetes/k8ssecrets` |
-| The files of a control plane | `ControlPlane` in `pkg/kubernetes/pki/controlplane.go` |
-| The preparation at boot and the kubelet's store | `pkg/kubernetes/node/prepare.go`, `kubelet.go` |
+| The files of a control plane | `ControlPlane` and `CheckControlPlane` in `pkg/kubernetes/pki/controlplane.go` |
+| The preparation and the kubelet's store | `pkg/kubernetes/node/prepare.go`, `kubelet.go` |
 | The lock, the exchange of the directories and the renewal | `pkg/kubernetes/node/certificates.go`, `pkg/agent/controlplane.go` |
 | The agent's clients in memory | `pkg/agent/credential.go` |
 | The flag that names each file | `pkg/kubernetes/manifests/manifests.go` |
@@ -417,12 +420,12 @@ nix develop --command go test ./pkg/kubernetes/pki -run TestCourse -v
 
 ### Read: follow a kubelet's certificate
 
-About 30 minutes. Read `ControlPlane` in `pkg/kubernetes/pki/controlplane.go`, `Validate` and
+About 30 minutes. Read `controlPlaneFiles` in `pkg/kubernetes/pki/controlplane.go`, `Validate` and
 `VerifyKubeletClient` in `pkg/kubernetes/pki/secrets.go`, `installKubeletClient` and
 `checkRenewedClient` in `pkg/kubernetes/node/kubelet.go`, and `Policy` in
 `pkg/kubernetes/revoked/policy.go`. Answer:
 
-1. `ControlPlane` writes `ca.crt` and `ca-signing.crt`, both from the Kubernetes CA. Why two
+1. `controlPlaneFiles` returns `ca.crt` and `ca-signing.crt`, both from the Kubernetes CA. Why two
    files?
 2. `VerifyKubeletClient` refuses a kubelet certificate whose groups are not `system:nodes` alone.
    The Kubernetes CA signed the certificate. What does the check add?
@@ -457,7 +460,7 @@ About 30 minutes. Read `ControlPlane` in `pkg/kubernetes/pki/controlplane.go`, `
 ### Change: verify kubelets with the wrong CA
 
 About 20 minutes. Many clusters have one CA for the API server and for the kubelets' serving
-certificates. In `ControlPlane`, the entry of `FileKubeletServingCA` is
+certificates. In `controlPlaneFiles`, the entry of `FileKubeletServingCA` is
 `[]byte(s.KubeletServingCABundle())`. Replace the value with `[]byte(s.CABundle())`. List the
 package's tests, predict which of them fail, and run them:
 

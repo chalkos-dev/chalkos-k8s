@@ -2,8 +2,11 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/netip"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -117,6 +120,52 @@ func TestReleaseVIPAfterTheRemovalFailedForAWhile(t *testing.T) {
 			t.Errorf("vip-release %+v, %v, want the VIPs released", r.rel, r.err)
 		}
 	})
+}
+
+// A node that released the VIPs for a reboot stands down from the election. If the reboot is called
+// off, ResumeVIP makes it take part again at once, so it takes the VIPs back when no other control
+// plane has them.
+func TestResumeVIP(t *testing.T) {
+	k, addrs := vipControlPlane(t)
+	a := &Agent{k: k}
+	socket := filepath.Join(t.TempDir(), "vip.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- a.ServeVIP(ctx, socket) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	})
+	testwait.Eventually(t, "the socket of chalkos-k8s vip", func() bool { return exists(socket) })
+	held := func() bool { return addrs.held.Load() && k.vipHolder.Holds() }
+	testwait.Eventually(t, "the node holds the VIPs", held)
+
+	var released rollout.VIPReleased
+	if err := Ask(ctx, socket, http.MethodPost, "/vip/release", nil, &released); err != nil || !released.Released || held() {
+		t.Fatalf("release %+v, %v, want the VIPs released", released, err)
+	}
+	// The stand-down lasts longer than testwait.Eventually waits, so only the resume can end it.
+	for _, stoodDown := range []bool{true, false} {
+		var resumed rollout.VIPResumed
+		if err := Ask(ctx, socket, http.MethodPost, "/vip/resume", nil, &resumed); err != nil || resumed.Resumed != stoodDown {
+			t.Errorf("resume %+v, %v, want resumed %v", resumed, err, stoodDown)
+		}
+	}
+	testwait.Eventually(t, "the node holds the VIPs again", held)
+}
+
+// The descriptor runs vip-resume only on a node whose facts have vip.resume. Under another name, no
+// run would ever call the hook.
+func TestFactsNameVIPResume(t *testing.T) {
+	facts, err := agentOf(kubernetesNode(t, k8s.KindWorker, true)).Facts(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, err := json.Marshal(facts.VIP); err != nil || string(data) != `{"holder":false,"resume":true}` {
+		t.Errorf("the VIP facts are %s, %v, want resume true", data, err)
+	}
 }
 
 // TestStatusVIPOfAnotherProcess checks that an agent with NoVIP, whose VIP election runs in

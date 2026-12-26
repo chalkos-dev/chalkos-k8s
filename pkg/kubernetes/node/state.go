@@ -34,7 +34,7 @@ var ErrNoMaterials = errors.New("the node has no Kubernetes materials; deliver t
 // during a reload can therefore mix the materials of two deliveries. The validation refuses a
 // certificate whose key is from the other delivery. Any other mix is replaced soon: after its
 // reloads, chalkd restarts the units whose materials the delivery changed. The agent then reads
-// them again, and k8s-prepare issues the control plane's certificates from them.
+// them again, and k8s-prepare replaces the control plane's certificates if they do not fit them.
 func (s State) ReadSecrets() (kpki.Secrets, error) {
 	secrets, err := kpki.ReadSecrets(func(name string) (materials.Files, error) { return ReadGranted(s.Credentials, name) })
 	if errors.Is(err, fs.ErrNotExist) {

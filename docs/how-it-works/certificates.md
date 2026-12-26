@@ -148,7 +148,7 @@ other voters keep a healthy quorum without this member. Then it takes etcd's res
 the key `/chalkos/k8s/etcd-restart`, for five minutes, which leaves the kubelet time to notice the
 changed manifests and stop the member. A rollout's reboot of a control plane takes the same
 reservation for its drain and reboot, as [Upgrades](upgrades.md#one-etcd-member-restarts-at-a-time)
-describes, so one reservation covers every planned restart of an etcd member. While a node holds it,
+describes, so one reservation keeps renewals and reboots apart. While a node holds it,
 other control planes hold their renewals and reboots, and the gate counts the holder's member as
 unhealthy. A renewal tried again while its node holds the reservation renews it for another five
 minutes, and never shortens a longer reservation the node holds for its reboot. Once the renewal
@@ -170,6 +170,35 @@ A cluster with fewer than three voters loses its quorum with any member, so it n
 one nor reserves the restart. Neither does a node whose own member does not answer at all, as
 right after a boot. A member that answers but cannot list the members, as without a quorum, makes
 the renewal wait.
+
+`k8s-prepare` also runs again when a delivery changes the node's cluster output or its materials.
+It then keeps the set in `/run/k8s/pki` while all of it still fits. Each certificate must be valid,
+hold the names it would get now and come from the CA that issues now. The CAs, the service-account
+keys and the encryption configuration beside them must be those of the materials. The hashes then
+stay the same, and the kubelet restarts only a pod whose own manifest changed, such as the
+scheduler's for a flag of the scheduler. Only the kubelet's client certificate, which no static pod
+mounts, is issued each time.
+
+If one file no longer fits, `k8s-prepare` issues the whole set again, and all four static pods
+restart. That happens after a change of the cluster endpoint, the VIPs or the node's addresses that
+changes a name or an address in the certificates, and in the accept, the switch and the finish of a
+rotation of `cas`, `serviceAccountKey` or `encryptionKey`. A new VIP that is also one of the
+endpoint's addresses changes nothing there. A rotation of the cluster CA or the node issuer leaves
+the set alone, because no file in it comes from them. The journal of `k8s-prepare.service` names the
+first file that did not fit:
+
+```text
+issuing the control plane's certificates again: apiserver.crt: the names it is issued for changed
+```
+
+The set is replaced as a whole because a pod that kept running would stay on the directory it
+mounted, which the next replacement removes. A set that is due for renewal but still valid stays,
+because only the agent's renewal reserves etcd's restart. A delivery takes no reservation, also when
+it restarts etcd for new certificates, a flag or an image. `chalkctl config apply` changes one
+control plane at a time instead, and checks the cluster's health before the next.
+
+A preparation that fails removes the set. The next one that succeeds issues it again, and all four
+static pods restart, even if the config is back to what it was.
 
 The agent's own clients of the API server and of etcd are certificates it issues itself in memory,
 from the Kubernetes CA and the etcd CA, valid for one hour and replaced at half their lifetime. The
@@ -349,10 +378,11 @@ own name. A machine that may be compromised therefore leaves under a retired nam
 ### A retired name's kubelet can write nothing
 
 `chalkctl node remove`, and `chalkctl node revoke --retire`, retire a name. The descriptor's
-`revoke` phase then runs the hook `revoke` on the first control plane that answers. Its agent adds
-the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the API server's admission
-policy again and deletes the name's Node. The removal of a worker in the end-to-end tests prints
-this:
+`revoke` phase then runs the hook `revoke` on the first control plane that answers. It never asks
+the node of that name, because a control plane that was just removed has stopped its API server. The
+agent adds the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the API server's
+admission policy again and deletes the name's Node. The removal of a worker in the end-to-end tests
+prints this:
 
 ```text
 $ chalkctl node remove w1
@@ -383,7 +413,7 @@ resource version with the one it last applied the policy from, about every 10 se
 the policy again when they differ or its last apply failed. So the policy follows a ConfigMap
 edited by hand within about 10 seconds.
 
-A hook that fails, because no control plane answers or its API server is down, leaves the
+A hook that fails, because no other control plane answers or its API server is down, leaves the
 revocation pending in the secrets file, and the cluster's next command runs it again first. In the
 meantime chalkd refuses the retired name on every node that has received the new lists, since that
 part needs no control plane.

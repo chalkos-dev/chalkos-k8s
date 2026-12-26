@@ -28,8 +28,8 @@ import (
 // controlPlaneRenewal renews the control plane's certificates.
 func (k *side) controlPlaneRenewal() *renewal.Renewal {
 	return renewal.New("Kubernetes control-plane certificates", func(now time.Time) (bool, time.Time, error) {
-		// Right after boot the preparation may not have written the certificates yet. The ones it
-		// writes are new, so there is nothing to renew.
+		// While a preparation runs, as right after boot, the certificates may not be there yet or may
+		// be about to be replaced. If it keeps ones that are due, the next check finds them.
 		if prepared, err := k.state.Prepared(); err != nil || !prepared {
 			return false, time.Time{}, err
 		}

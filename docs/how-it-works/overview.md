@@ -306,7 +306,8 @@ the config changes the node's labels; the value applies when the node registers 
 output or the materials change. It:
 
 1. picks the node's addresses, as [Kubernetes networking](networking.md) describes;
-2. on a control plane, issues the control plane's certificates into `/run/k8s/pki`;
+2. on a control plane, issues the control plane's certificates into `/run/k8s/pki`, unless
+   [the ones there still fit](certificates.md#a-control-plane-issues-its-certificates-at-every-boot);
 3. writes the kubelet's configuration, flags, CA bundle and kubeconfig to `/run/k8s/kubelet`, the
    kubeconfig last of them, because the kubelet starts once it exists;
 4. on a control plane that is an etcd member, renders the static pods into `/run/k8s/manifests`;

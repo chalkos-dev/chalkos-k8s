@@ -22,7 +22,7 @@ import (
 )
 
 // orchestrationVariable is the environment variable with the path of the orchestration descriptor
-// that TestRemovePhase reads.
+// that TestRemovePhase and TestRevokePhase read.
 const orchestrationVariable = "CHALKOS_K8S_ORCHESTRATION"
 
 // TestRemovePhase proves when the descriptor's remove phase finishes, so that chalkctl node remove
@@ -40,23 +40,7 @@ const orchestrationVariable = "CHALKOS_K8S_ORCHESTRATION"
 //	  .#nixosConfigurations.k8s-<minor>-kvm.config.system.build.chalkosOrchestrationSource
 //	CHALKOS_K8S_ORCHESTRATION=/tmp/orchestration.json go test -run TestRemovePhase -v ./pkg/hooks
 func TestRemovePhase(t *testing.T) {
-	path := os.Getenv(orchestrationVariable)
-	if path == "" {
-		t.Skipf("%s does not name an orchestration descriptor", orchestrationVariable)
-	}
-	descriptor, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hookTable := simnode.Table(t, "k8s", New(Options{}).Handlers()...)
-	bundle, err := orchestration.Load(descriptor, hookTable)
-	if err != nil {
-		t.Fatal(err)
-	}
-	compiled, err := orchestration.Compile(bundle)
-	if err != nil {
-		t.Fatal(err)
-	}
+	phases := loadPhases(t)
 
 	// The cluster has the control planes cp1 and cp2 and the worker w1. No case removes cp1, so it
 	// is the first control plane other than the target and runs every drain.
@@ -117,23 +101,14 @@ func TestRemovePhase(t *testing.T) {
 				if test.leave != "" {
 					scripts[test.target]["etcd-leave"] = []string{test.leave}
 				}
-				var simulated []*simnode.Node
-				runner := &phase.Runner{Compiled: compiled, Cluster: "lab", Run: "remove-1", Say: t.Logf}
-				for _, node := range []struct{ name, nodeType string }{{"cp1", "controlplane"}, {"cp2", "controlplane"}, {"w1", "worker"}} {
-					simulated = append(simulated, &simnode.Node{Name: node.name, Script: scripts[node.name]})
-					runner.Nodes = append(runner.Nodes, phase.Node{Name: node.name, Documents: []chalkosconfig.Document{{
-						APIVersion: "k8s.chalkos.dev/v1alpha1", Kind: "Node", Name: "default", Object: config(node.nodeType).Documents[0],
-					}}})
-				}
-				cluster := simnode.New("lab", descriptor, hookTable, simulated...)
-				runner.Call = cluster.Call
+				runner, cluster := phases.lab(t, scripts)
 
 				// The hooks answer at once. Only an endless case waits, and the limit leaves it
 				// time for three leaves, at 0, 5 and 10 seconds of the bubble's clock.
 				ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 				defer cancel()
 				ctx = client.WithFence(ctx, client.Fence{Cluster: "lab", Generation: 1})
-				err := runner.Actions(ctx, "remove", orchestration.PlaceStep, bundle.Descriptor.Phases["remove"].Actions, test.target, nil)
+				err := runner.Actions(ctx, "remove", orchestration.PlaceStep, phases.bundle.Descriptor.Phases["remove"].Actions, test.target, nil)
 				refusal, refused := errors.AsType[*hookcall.Denied](err)
 				switch {
 				case test.endless:
@@ -168,4 +143,98 @@ func TestRemovePhase(t *testing.T) {
 			})
 		})
 	}
+}
+
+// TestRevokePhase proves which node the descriptor's revoke phase asks to retire a name. It must not
+// be the node of that name: chalkctl node remove runs the phase right after a control plane left
+// etcd, while the node is still in the cluster file and its API server has stopped. A cutoff asks
+// no node. The test runs like TestRemovePhase.
+func TestRevokePhase(t *testing.T) {
+	phases := loadPhases(t)
+	for name, test := range map[string]struct {
+		revoked string
+		retired bool
+		calls   []string
+	}{
+		"worker":               {revoked: "w1", retired: true, calls: []string{"revoke on cp1"}},
+		"first control plane":  {revoked: "cp1", retired: true, calls: []string{"revoke on cp2"}},
+		"second control plane": {revoked: "cp2", retired: true, calls: []string{"revoke on cp1"}},
+		"machine that is gone": {revoked: "cp3", retired: true, calls: []string{"revoke on cp1"}},
+		"cutoff":               {revoked: "cp1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			runner, cluster := phases.lab(t, nil)
+			ctx := client.WithFence(t.Context(), client.Fence{Cluster: "lab", Generation: 1})
+			entry := map[string]any{"name": test.revoked, "issuedBefore": time.Time{}, "retired": test.retired}
+			if err := runner.Actions(ctx, "revoke", orchestration.PlaceRevoke, phases.bundle.Descriptor.Phases["revoke"].Actions, "", map[string]any{"entry": entry}); err != nil {
+				t.Errorf("the revoke phase for %s stopped: %v", test.revoked, err)
+			}
+			var calls []string
+			for _, event := range cluster.History() {
+				if event.Kind != simnode.KindHook {
+					continue
+				}
+				calls = append(calls, event.Hook+" on "+event.Node)
+				var args RevokeArgs
+				if err := json.Unmarshal([]byte(event.Args), &args); err != nil {
+					t.Fatal(err)
+				}
+				if want := (RevokeArgs{Node: test.revoked, Retired: true}); args != want {
+					t.Errorf("the revoke phase asks for %+v, want %+v", args, want)
+				}
+			}
+			if !slices.Equal(calls, test.calls) {
+				t.Errorf("the revoke phase for %s called %q, want %q", test.revoked, calls, test.calls)
+			}
+		})
+	}
+}
+
+// descriptorPhases are the phases of the image's orchestration descriptor, to run them the way
+// chalkctl does on simulated nodes.
+type descriptorPhases struct {
+	descriptor []byte
+	hookTable  []byte
+	bundle     *orchestration.Bundle
+	compiled   *orchestration.Compiled
+}
+
+// loadPhases reads the descriptor that orchestrationVariable names. It skips the test without one.
+func loadPhases(t *testing.T) descriptorPhases {
+	t.Helper()
+	path := os.Getenv(orchestrationVariable)
+	if path == "" {
+		t.Skipf("%s does not name an orchestration descriptor", orchestrationVariable)
+	}
+	descriptor, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hookTable := simnode.Table(t, "k8s", New(Options{}).Handlers()...)
+	bundle, err := orchestration.Load(descriptor, hookTable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compiled, err := orchestration.Compile(bundle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return descriptorPhases{descriptor: descriptor, hookTable: hookTable, bundle: bundle, compiled: compiled}
+}
+
+// lab returns a runner for the phases on a simulated cluster of the control planes cp1 and cp2 and
+// the worker w1. scripts are the answers of a node's hooks, by the node's and the hook's name.
+func (p descriptorPhases) lab(t *testing.T, scripts map[string]map[string][]string) (*phase.Runner, *simnode.Cluster) {
+	t.Helper()
+	var simulated []*simnode.Node
+	runner := &phase.Runner{Compiled: p.compiled, Cluster: "lab", Run: "phase-1", Say: t.Logf}
+	for _, node := range []struct{ name, nodeType string }{{"cp1", "controlplane"}, {"cp2", "controlplane"}, {"w1", "worker"}} {
+		simulated = append(simulated, &simnode.Node{Name: node.name, Script: scripts[node.name]})
+		runner.Nodes = append(runner.Nodes, phase.Node{Name: node.name, Documents: []chalkosconfig.Document{{
+			APIVersion: "k8s.chalkos.dev/v1alpha1", Kind: "Node", Name: "default", Object: config(node.nodeType).Documents[0],
+		}}})
+	}
+	cluster := simnode.New("lab", p.descriptor, p.hookTable, simulated...)
+	runner.Call = cluster.Call
+	return runner, cluster
 }

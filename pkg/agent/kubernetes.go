@@ -34,7 +34,7 @@ type side struct {
 	membership sync.Mutex
 
 	// vipHolder tells whether the node holds the VIPs. vipStandDown keeps the node out of the VIP
-	// election after vip-release.
+	// election after vip-release, until vip-resume.
 	vipHolder    vip.Ownership
 	vipStandDown vip.StandDown
 
@@ -177,6 +177,9 @@ type Options struct {
 	ClusterFile string
 	// NoVIP leaves the VIP election to the separate process chalkos-k8s vip.
 	NoVIP bool
+	// VIPSocket is the socket of chalkos-k8s vip. With NoVIP, the agent asks it to release the VIPs
+	// before the node leaves etcd. Empty means VIPSocket. Tests replace it.
+	VIPSocket string
 }
 
 // leavesProblem returns why the last renewal of the control plane's certificates failed, or "" if
@@ -196,6 +199,7 @@ func newSide(o Options) *side {
 	o.Kubelet = cmp.Or(o.Kubelet, "http://127.0.0.1:10248/healthz")
 	o.ImageFile = cmp.Or(o.ImageFile, k8s.ImageFile)
 	o.ClusterFile = cmp.Or(o.ClusterFile, k8s.ClusterFile)
+	o.VIPSocket = cmp.Or(o.VIPSocket, VIPSocket)
 	k := &side{state: knode.State{Paths: o.Paths}, hooks: o.Hooks, timing: o.Timing.withDefaults(), o: o}
 	k.o.Paths, k.o.Hooks, k.o.Timing = knode.Paths{}, Hooks{}, Timing{}
 	if k.state.Paths == (knode.Paths{}) {
@@ -278,9 +282,12 @@ const stopTimeout = 15 * time.Second
 
 // stopLoops ends the loops and waits for them, up to stopTimeout or until ctx ends. startLoops
 // starts them again. It waits for three things:
-// - the node released the VIPs, which must never stay on a node that no longer renews their lease
+// - the agent's own VIP election released the VIPs, which must never stay on a node that no longer
+// renews their lease
 // - the join stopped
 // - a running renewal of the control plane's certificates, which renders the static pods, ended
+//
+// With NoVIP, chalkos-k8s vip runs the election instead, and releaseVIP asks it for the VIPs.
 func (k *side) stopLoops(ctx context.Context) {
 	k.mu.Lock()
 	g := k.group

@@ -81,10 +81,10 @@ in
       description = "CNI of the cluster: `flannel`, whose settings the kind Flannel holds, or `none` for a CNI the cluster's add-ons install.";
     };
     cni.daemonSets = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
+      type = lib.types.listOf (lib.types.strMatching "[a-z0-9-]+/[a-z0-9.-]+");
       default = [ ];
       example = [ "kube-system/cilium" ];
-      description = "DaemonSets of the cluster's own CNI, as `namespace/name`. After a reboot, a run goes on to the next node only once their pods on the rebooted node are Ready.";
+      description = "DaemonSets of the cluster's own CNI, as `namespace/name`. After a reboot, a run goes on to the next node only once their pods on the rebooted node are Ready. Each DaemonSet must run a pod on every node with this image. Otherwise the run stops at a node without one and leaves it cordoned.";
     };
   };
 

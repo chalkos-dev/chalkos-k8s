@@ -1,5 +1,6 @@
 # The VM check node: a control plane comes up from what chalkos-k8s prepares, and its kubelet
-# registers with it. Its first bootstrap fails, and a missing static pod is brought back.
+# registers with it. Its first bootstrap fails, a missing static pod is brought back, and a config
+# change restarts only the static pod it changes.
 #
 # - The image's own renderer renders config.yaml into the output k8s-cluster.
 # - test/nodecheck/materials creates the materials of a new cluster's control plane, in the form
@@ -16,7 +17,10 @@
 #   as current. The next start of the agent writes all four manifests again, and only the scheduler
 #   gets a new pod sandbox. The kubelet makes a new sandbox for a static pod whose manifest changed.
 #   A container says less, because a component that exits on its own gets a new one in the same
-#   sandbox.
+#   sandbox. The controller manager does that when it cannot renew its lease in time, as on a slow
+#   machine.
+# - The check changes a flag of the scheduler, prepares the node again and restarts the kubelet, as
+#   chalkd does after a delivery. Again only the scheduler gets a new pod sandbox.
 # - The static pods are removed, as by a reboot, and prepare writes them on the bootstrapped node.
 #
 # It uses one VM of 2 GiB.
@@ -40,6 +44,11 @@ let
     ];
   };
   cluster = "${tested.config.system.build.chalkosTestResults}/node/outputs/k8s-cluster";
+  # The output k8s-cluster after a delivery that changes a flag of the scheduler.
+  changedCluster = pkgs.runCommand "k8s-cluster-changed" { nativeBuildInputs = [ pkgs.jq ]; } ''
+    cp -rL --no-preserve=mode ${cluster} $out
+    jq '.extraArgs["kube-scheduler"].v = "2"' ${cluster}/cluster.json >$out/cluster.json
+  '';
   hooks = pkgs.callPackage ../../packages/chalkos-k8s-hooks.nix { };
   # Succeeds if the hook bootstrap answers RETRY with a message that matches the pattern $1. The
   # request is like chalkd's.
@@ -303,6 +312,26 @@ pkgs.testers.runNixOSTest {
             f"{component} got a new pod sandbox, although its manifest has the same content"
         )
     machine.wait_until_succeeds(f"{status_has} .controlPlaneCurrent", timeout=600)
+
+    machine.succeed("ln -sfn ${changedCluster} /run/chalkos/outputs/k8s-cluster")
+    machine.succeed("systemctl stop kubelet.service")
+    machine.succeed(prepare)
+    machine.succeed("systemctl start kubelet.service")
+    # The scheduler's new sandbox shows that the kubelet has read the manifests again. Without it the
+    # other sandboxes could still be the old ones only because the kubelet did nothing yet.
+    machine.wait_until_succeeds(
+        f"{scheduler} && test -n \"$sandbox\""
+        f" && test \"$sandbox\" != '{after['kube-scheduler']}'",
+        timeout=600,
+    )
+    # As above, a restart of another static pod shows by then.
+    machine.sleep(60)
+    changed = {component: ready_sandbox(component) for component in components}
+    print(f"the static pods' sandboxes after the change: {changed}")
+    for component in ["etcd", "kube-apiserver", "kube-controller-manager"]:
+        assert changed[component] == after[component], (
+            f"{component} got a new pod sandbox, although only a flag of the scheduler changed"
+        )
 
     # A boot finds the marker and no static pods, and prepare writes them.
     machine.succeed("systemctl stop k8s-agent.service kubelet.service")

@@ -1,0 +1,67 @@
+# Two reboots that are called off. cp-1 holds the VIPs and does not hand them off, so vip-release
+# retries until the run's timeout. The completion actions still release cp-1, and vip-resume ends
+# its stand-down.
+#
+# cp-2 holds no VIPs. It goes down during its drain, which therefore fails. The other control planes
+# release it. That only works while no completion action needs cp-2 itself, so vip-resume must not
+# run for it.
+#
+# There is no golden trail, because it would only repeat the retries of vip-release.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: reboot-called-off
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - name: cp-1
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: true, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: true, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: &etcd {etcd: {voters: [{name: cp-1, healthy: true}, {name: cp-2, healthy: true}, {name: cp-3, healthy: true}], learners: [], leader: cp-1, clusterId: 8f3a1c62d0e94b17}}
+          api-servers: &apis {apiServers: [{node: cp-1, ready: true, version: 1.37.3}, {node: cp-2, ready: true, version: 1.37.3}, {node: cp-3, ready: true, version: 1.37.3}],
+            nodes: [{name: cp-1, ready: true}, {name: cp-2, ready: true}, {name: cp-3, ready: true}, {name: w-1, ready: true}]}
+      - name: cp-2
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: *etcd
+          api-servers: *apis
+      - name: cp-3
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: *etcd
+          api-servers: *apis
+      - name: w-1
+        config: worker.yaml
+        hookFacts:
+          facts: {kind: worker, phase: joined, nodeReady: "True", addonsApplied: false, controlPlaneCurrent: false, controlPlanePodsCurrent: false, vip: {holder: false, resume: true},
+            versions: {apiServer: 1.37.3, controllerManager: "", scheduler: "", kubelet: 1.37.3},
+            etcd: {member: false, voter: false, learner: false, leader: false, healthy: false, clusterId: ""}}
+          plan: {stages: []}
+runs:
+  - {name: holder, cluster: lab, kind: reboot, nodes: [cp-1], flags: {timeout: 10m}}
+  - {name: standby, cluster: lab, kind: reboot, nodes: [cp-2], at: run holder failed}
+hooks:
+  - {hook: vip-release, answers: ["RETRY 5s the node may still hold the VIPs"]}
+  - {hook: drain, target: cp-2, answers: ["DENIED DRAIN_FAILED pods default/web-1 still run"]}
+faults:
+  - {do: down, node: cp-2, at: hook drain for cp-2}
+expect:
+  - called: {hook: vip-release, target: cp-1, result: RETRY}
+  - called: {hook: vip-resume, target: cp-1, on: cp-1, result: OK}
+  - called: {hook: drain, target: cp-2, result: DENIED}
+  - called: {hook: uncordon, target: cp-2, result: OK}
+  - called: {hook: etcd-restart-release, target: cp-2, result: OK}
+  - notCalled: {hook: vip-resume, target: cp-2}
+  - notRebooted: [cp-1, cp-2]
+  - released: [cp-1, cp-2]
+  - run: {name: holder, state: Failed}
+  - run: {name: standby, state: Failed}

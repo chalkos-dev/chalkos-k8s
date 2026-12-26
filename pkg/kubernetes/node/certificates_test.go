@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -250,11 +251,14 @@ func TestRenewControlPlaneWaitsForThePreparation(t *testing.T) {
 	})
 }
 
+// A failed preparation removes the certificates, so the next one issues them again and every static
+// pod restarts.
 func TestPrepareFailureRemovesOldCertificates(t *testing.T) {
 	s := bootstrappedControlPlane(t)
 	if err := s.RenewControlPlane(context.Background(), time.Now(), mayRestart); err != nil {
 		t.Fatal(err)
 	}
+	hashes := podHashes(t, s)
 	// This sibling directory is left over from a preparation that failed while it wrote the
 	// certificates.
 	write(t, filepath.Join(s.PKI+".new", kpki.FileAPIServer), "partial")
@@ -266,6 +270,14 @@ func TestPrepareFailureRemovesOldCertificates(t *testing.T) {
 	for _, dir := range []string{s.PKI, s.OldPKI(), s.PKI + ".new"} {
 		if _, err := os.Stat(dir); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s remained after a failed preparation: %v", dir, err)
+		}
+	}
+	if err := s.Prepare(time.Now(), picked, nil); err != nil {
+		t.Fatal(err)
+	}
+	for component, hash := range podHashes(t, s) {
+		if hash == hashes[component] {
+			t.Errorf("%s keeps running on the removed files", component)
 		}
 	}
 }
@@ -478,4 +490,200 @@ func TestLockPKIEndsWithItsContext(t *testing.T) {
 		}
 		again()
 	})
+}
+
+// readFiles returns the control plane's certificates and its static pods by file name.
+func readFiles(t *testing.T, s State) (certificates, pods map[string][]byte) {
+	t.Helper()
+	certificates, err := readDir(s.PKI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pods, err = readDir(s.Manifests()); err != nil {
+		t.Fatal(err)
+	}
+	return certificates, pods
+}
+
+// podHashes returns the certificates hash of each static pod by component.
+func podHashes(t *testing.T, s State) map[string]string {
+	t.Helper()
+	hashes, err := s.StaticPodCertificates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hashes) != 4 {
+		t.Fatalf("the node has %d static pods, want 4", len(hashes))
+	}
+	return hashes
+}
+
+// A delivery prepares the node again. Unless it changes what the certificates are made from, they
+// stay, in the directory that the running pods mounted. The kubelet then restarts only a pod whose
+// own manifest changed.
+func TestPrepareKeepsControlPlaneCertificates(t *testing.T) {
+	extraArg := func(component, name, value string) func(t *testing.T, s State) {
+		return func(t *testing.T, s State) {
+			withCluster(t, s, func(c *kubernetes.Cluster) { c.ExtraArgs[component] = map[string]string{name: value} })
+		}
+	}
+	for name, tc := range map[string]struct {
+		change func(t *testing.T, s State)
+		// dueForRenewal prepares the node a day after the certificates became due for renewal. chalkd
+		// renews them, because only a renewal reserves etcd's restart.
+		dueForRenewal bool
+		// changedPod is the only static pod whose manifest changes. Empty means that none does.
+		changedPod string
+	}{
+		"nothing changed":       {},
+		"a kubelet flag":        {change: extraArg("kubelet", "max-pods", "200")},
+		"a scheduler flag":      {change: extraArg("kube-scheduler", "v", "2"), changedPod: "kube-scheduler.json"},
+		"an API server flag":    {change: extraArg("kube-apiserver", "v", "2"), changedPod: "kube-apiserver.json"},
+		"an etcd flag":          {change: extraArg("etcd", "quota-backend-bytes", "8589934592"), changedPod: "etcd.json"},
+		"due for their renewal": {dueForRenewal: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := bootstrappedControlPlane(t)
+			certificates, pods := readFiles(t, s)
+			mounted, err := os.Stat(s.PKI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			at := time.Now()
+			if tc.dueForRenewal {
+				renewAt, _, err := s.ControlPlaneRenewAt()
+				if err != nil {
+					t.Fatal(err)
+				}
+				at = renewAt.Add(24 * time.Hour)
+			}
+			if tc.change != nil {
+				tc.change(t, s)
+			}
+			if err := s.Prepare(at, picked, nil); err != nil {
+				t.Fatal(err)
+			}
+			certificatesAfter, podsAfter := readFiles(t, s)
+			if !maps.EqualFunc(certificatesAfter, certificates, bytes.Equal) {
+				t.Error("the certificates were issued again")
+			}
+			if current, err := os.Stat(s.PKI); err != nil || !os.SameFile(mounted, current) || exists(s.OldPKI()) {
+				t.Errorf("the directory that the running pods mounted was replaced: %v", err)
+			}
+			for pod := range pods {
+				if changed := !bytes.Equal(podsAfter[pod], pods[pod]); changed != (pod == tc.changedPod) {
+					t.Errorf("%s changed: %v", pod, changed)
+				}
+			}
+		})
+	}
+}
+
+// Once one of the control plane's files no longer fits, the preparation replaces all of them, and
+// every static pod gets another hash and restarts. A pod that kept running would lose the files it
+// mounted at the replacement after that, which removes OldPKI.
+func TestPrepareReplacesAllControlPlaneCertificates(t *testing.T) {
+	other := secrets(t)
+	for name, tc := range map[string]struct {
+		change  func(t *testing.T, s State)
+		expired bool
+	}{
+		"another endpoint": {change: func(t *testing.T, s State) {
+			withCluster(t, s, func(c *kubernetes.Cluster) { c.Endpoint = "https://api.lab.example:6443" })
+		}},
+		"another address": {change: func(t *testing.T, s State) {
+			write(t, s.NodeFile, `{"nodeName": "cp1", "hostname": "cp1", "addresses": ["192.168.100.11", "10.1.0.11"],
+			  "nodeIPs": ["192.168.100.11"], "labels": {}, "taints": []}`)
+		}},
+		"other CAs and keys": {change: func(t *testing.T, s State) {
+			writeMaterials(t, s, other, kubernetes.KindControlPlane, "cp1", now)
+		}},
+		"another service-account key": {change: func(t *testing.T, s State) {
+			write(t, filepath.Join(s.Credentials, "material_serviceAccountKey.key.pem"), other.ServiceAccountKey)
+		}},
+		"a missing file": {change: func(t *testing.T, s State) {
+			if err := os.Remove(filepath.Join(s.PKI, kpki.FileSchedulerConfig)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"expired certificates": {expired: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := bootstrappedControlPlane(t)
+			hashes := podHashes(t, s)
+			at := time.Now()
+			if tc.expired {
+				_, first, err := s.ControlPlaneRenewAt()
+				if err != nil {
+					t.Fatal(err)
+				}
+				at = first.NotAfter.Add(time.Second)
+			}
+			if tc.change != nil {
+				tc.change(t, s)
+			}
+			mounted, _ := readFiles(t, s)
+			if err := s.Prepare(at, picked, nil); err != nil {
+				t.Fatal(err)
+			}
+			for component, hash := range podHashes(t, s) {
+				if hash == hashes[component] {
+					t.Errorf("%s keeps running on the replaced files", component)
+				}
+			}
+			if old, err := readDir(s.OldPKI()); err != nil || !maps.EqualFunc(old, mounted, bytes.Equal) {
+				t.Errorf("the files that the running pods mounted are gone: %v", err)
+			}
+			issued, _ := readFiles(t, s)
+			if err := s.Prepare(at, picked, nil); err != nil {
+				t.Fatal(err)
+			}
+			if again, _ := readFiles(t, s); !maps.EqualFunc(again, issued, bytes.Equal) {
+				t.Error("the next preparation replaced the new files too")
+			}
+		})
+	}
+}
+
+// A replacement that ends right after it exchanged the directories leaves the previous files in the
+// sibling directory, where the running pods still use them. The next preparation keeps the new
+// files, renders the pods for them and leaves the sibling directory alone.
+func TestPrepareAfterAnInterruptedReplacement(t *testing.T) {
+	s := bootstrappedControlPlane(t)
+	hashes := podHashes(t, s)
+	mounted, _ := readFiles(t, s)
+	in, err := s.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in.node.IPs, err = s.ReadNodeIPs(); err != nil {
+		t.Fatal(err)
+	}
+	issued, err := kpki.ControlPlane(in.secrets, in.cluster, in.node, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sibling := s.PKI + ".new"
+	if err := writeDir(sibling, issued); err != nil {
+		t.Fatal(err)
+	}
+	if err := unix.Renameat2(unix.AT_FDCWD, sibling, unix.AT_FDCWD, s.PKI, unix.RENAME_EXCHANGE); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Prepare(time.Now(), picked, nil); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := readFiles(t, s); !maps.EqualFunc(kept, issued, bytes.Equal) {
+		t.Error("the preparation replaced the files of the interrupted replacement")
+	}
+	if left, err := readDir(sibling); err != nil || !maps.EqualFunc(left, mounted, bytes.Equal) {
+		t.Errorf("the files that the running pods mounted are gone: %v", err)
+	}
+	for component, hash := range podHashes(t, s) {
+		if hash == hashes[component] {
+			t.Errorf("%s keeps running on the previous files", component)
+		}
+	}
 }

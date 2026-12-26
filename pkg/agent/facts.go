@@ -51,6 +51,9 @@ type Versions struct {
 // it counts as their holder and vip-release runs before its reboot.
 type VIPFact struct {
 	Holder bool `json:"holder"`
+	// Resume is always true and says that the node's image has the hook vip-resume. The facts of an
+	// older image lack it, so the descriptor of a newer image does not call the hook there.
+	Resume bool `json:"resume"`
 }
 
 // EtcdFact is the node's part in etcd: whether it is a member, whether it is a voter or a learner,
@@ -87,7 +90,7 @@ func (a *Agent) Facts(ctx context.Context) (Facts, error) {
 	}
 	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, UpgradeCordoned: st.UpgradeCordoned, AddonsApplied: st.AddonsApplied,
 		Versions:                Versions{APIServer: st.APIServerVersion, Kubelet: st.KubeletVersion},
-		VIP:                     VIPFact{Holder: st.VIP != "" && st.VIP != "standby"},
+		VIP:                     VIPFact{Holder: st.VIP != "" && st.VIP != "standby", Resume: true},
 		ControlPlaneCurrent:     st.ControlPlaneCurrent,
 		ControlPlanePodsCurrent: st.ControlPlanePodsCurrent,
 	}
