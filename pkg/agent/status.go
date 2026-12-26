@@ -204,7 +204,7 @@ const controlPlaneCurrent = "current"
 // - the API server and etcd present the certificates in these files
 // - the API server is ready
 // - all static pods are on disk and rendered from these files
-// - each static pod's mirror pod is Ready and has the hash of the files in PKI that the pod mounts
+// - each static pod's mirror pod is Ready and has the flags and the hash of the PKI files in its manifest
 //
 // After the files are replaced, the pods run on the old ones until the kubelet restarts them. The
 // certificates alone do not always show this: an API server with an outdated encryption config
@@ -232,7 +232,7 @@ func (k *side) checkControlPlane(ctx context.Context, c k8s.Cluster, share kpki.
 	} else if stale {
 		return errors.New("its static pods are not rendered from its files yet")
 	}
-	want, err := k.state.StaticPodCertificates()
+	want, err := k.state.StaticPods()
 	if err != nil {
 		return err
 	}

@@ -89,14 +89,14 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 	return list, summary
 }
 
-// staticPodsOnFiles checks that each static pod written on the node runs with the node's current
-// files in PKI. want maps each component to the hash of the files its pod mounts, as in its
-// manifest. The mirror pod must carry this hash and be Ready, which shows that the kubelet replaced
-// the pod after the files changed.
+// staticPodsOnFiles checks that each static pod written on the node runs with its current flags and
+// the node's current files in PKI. want has the written pods by component. The mirror pod must have
+// the same command and the same hash of the files it mounts, and be Ready, which shows that the
+// kubelet replaced the pod after either changed.
 //
 // The kubelet also restarts a pod for a new encryption config or trust bundle. Checking the served
 // certificates alone would miss that.
-func staticPodsOnFiles(ctx context.Context, cs kubernetes.Interface, node string, want map[string]string) error {
+func staticPodsOnFiles(ctx context.Context, cs kubernetes.Interface, node string, want map[string]*corev1.Pod) error {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
 		FieldSelector: fields.OneTermEqualSelector("spec.nodeName", node).String(),
@@ -118,8 +118,10 @@ func staticPodsOnFiles(ctx context.Context, cs kubernetes.Interface, node string
 		switch p := byComponent[component]; {
 		case p == nil:
 			return fmt.Errorf("%s has no mirror pod yet", component)
-		case p.Annotations[manifests.CertificatesAnnotation] != want[component]:
+		case p.Annotations[manifests.CertificatesAnnotation] != want[component].Annotations[manifests.CertificatesAnnotation]:
 			return fmt.Errorf("%s runs on files the node replaced", component)
+		case !slices.Equal(p.Spec.Containers[0].Command, want[component].Spec.Containers[0].Command):
+			return fmt.Errorf("%s runs with flags the node replaced", component)
 		case !podReady(p):
 			return fmt.Errorf("%s is not Ready", component)
 		}

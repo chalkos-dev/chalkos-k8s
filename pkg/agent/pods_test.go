@@ -158,13 +158,18 @@ func TestStaticPodsOnFiles(t *testing.T) {
 		delete(p.Annotations, corev1.MirrorPodAnnotationKey)
 		return p
 	}
-	want := map[string]string{"etcd": "e2", "kube-apiserver": "a2"}
+	otherFlags := func(p *corev1.Pod) *corev1.Pod {
+		p.Spec.Containers[0].Command = []string{"etcd", "--heartbeat-interval=200"}
+		return p
+	}
+	want := map[string]*corev1.Pod{"etcd": onFiles("etcd", "cp1", "e2", true), "kube-apiserver": onFiles("kube-apiserver", "cp1", "a2", true)}
 	for name, tc := range map[string]struct {
 		pods []runtime.Object
 		want string
 	}{
 		"current":          {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), onFiles("kube-apiserver", "cp1", "a2", true)}, ""},
 		"the files before": {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), onFiles("kube-apiserver", "cp1", "a1", true)}, "kube-apiserver runs on files the node replaced"},
+		"the flags before": {[]runtime.Object{otherFlags(onFiles("etcd", "cp1", "e2", true)), onFiles("kube-apiserver", "cp1", "a2", true)}, "etcd runs with flags the node replaced"},
 		"not Ready":        {[]runtime.Object{onFiles("etcd", "cp1", "e2", false), onFiles("kube-apiserver", "cp1", "a2", true)}, "etcd is not Ready"},
 		"another node's":   {[]runtime.Object{onFiles("etcd", "cp1", "e2", true), onFiles("kube-apiserver", "cp2", "a2", true)}, "kube-apiserver has no mirror pod yet"},
 		"no mirror pod":    {nil, "etcd has no mirror pod yet"},
