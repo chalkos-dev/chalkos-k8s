@@ -130,6 +130,14 @@ func (l *drainLab) node(t *testing.T) *corev1.Node {
 	return n
 }
 
+// patchNode sends a patch of w1 to the API server, as kubectl does.
+func (l *drainLab) patchNode(t *testing.T, patchType types.PatchType, patch string) {
+	t.Helper()
+	if _, err := l.cs.CoreV1().Nodes().Patch(context.Background(), "w1", patchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (l *drainLab) pods(t *testing.T) []string {
 	t.Helper()
 	list, err := l.cs.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
@@ -288,6 +296,49 @@ func TestDrainErrorsLeaveOutTheCordon(t *testing.T) {
 			}
 			if n := l.node(t); !n.Spec.Unschedulable || n.Annotations[upgradeCordon] != "true" {
 				t.Errorf("w1 is not cordoned and marked: %+v", n)
+			}
+		})
+	}
+}
+
+// TestDrainUndoneByAnOperator checks the two commands with which the docs keep a node whose removal
+// failed after the drain: kubectl uncordon, and kubectl annotate to remove the drain's mark. With
+// both, a rolling reboot leaves a later kubectl cordon of the operator alone. With the mark left on
+// the node, the reboot takes that cordon for the drain's own and undoes it.
+func TestDrainUndoneByAnOperator(t *testing.T) {
+	for name, test := range map[string]struct {
+		removeMark, staysCordoned bool
+	}{
+		"mark removed": {removeMark: true, staysCordoned: true},
+		"mark left":    {removeMark: false, staysCordoned: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newDrainLab(t, 0, w1(false))
+			removing := true
+			l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
+				return removing && ev.Name == "web-1", apierrors.NewBadRequest("the eviction is malformed")
+			})
+			if _, err := l.drain(30); !refused(err, ReasonDrainFailed) {
+				t.Fatalf("drain = %v", err)
+			}
+			removing = false
+			l.patchNode(t, types.StrategicMergePatchType, `{"spec":{"unschedulable":null}}`) // kubectl uncordon w1
+			if test.removeMark {
+				// kubectl annotate node w1 chalkos.dev/upgrade-cordon-
+				l.patchNode(t, types.MergePatchType, `{"metadata":{"annotations":{"chalkos.dev/upgrade-cordon":null}}}`)
+			}
+			if n := l.node(t); n.Spec.Unschedulable {
+				t.Fatalf("w1 is still cordoned: %+v", n)
+			}
+			l.patchNode(t, types.StrategicMergePatchType, `{"spec":{"unschedulable":true}}`) // kubectl cordon w1
+
+			// The drain and the uncordon of a rolling reboot.
+			if _, err := l.drain(0); err != nil {
+				t.Fatal(err)
+			}
+			l.uncordon()
+			if n := l.node(t); n.Spec.Unschedulable != test.staysCordoned {
+				t.Errorf("after the reboot, w1 is cordoned: %v, want %v", n.Spec.Unschedulable, test.staysCordoned)
 			}
 		})
 	}
