@@ -164,6 +164,23 @@ func TestStatusReportsWhyTheNodeIsNotReady(t *testing.T) {
 	}
 }
 
+// TestFactsReportTheUpgradeCordon checks that the facts have the cordon of a run, but not one an
+// operator set.
+func TestFactsReportTheUpgradeCordon(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindWorker, true)
+	node := kubernetestest.ReadyNode()
+	node.Spec.Unschedulable = true
+	s.k.hooks.Node = func(context.Context) (*corev1.Node, error) { return node, nil }
+	for _, want := range []bool{false, true} {
+		if want {
+			node.Annotations = map[string]string{upgradeCordon: "true"}
+		}
+		if f, err := (&Agent{k: s.k}).Facts(t.Context()); err != nil || f.UpgradeCordoned != want {
+			t.Errorf("upgradeCordoned %v, want %v, error %v", f.UpgradeCordoned, want, err)
+		}
+	}
+}
+
 // TestStatusReportsPodsNotRunning checks which of the node's pods are listed as not running, with
 // pending ones first. These are pods that neither run nor succeeded, except a Job's failed ones,
 // and running pods with a waiting container. They are read with the kubelet's credentials.
