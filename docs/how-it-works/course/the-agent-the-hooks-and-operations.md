@@ -142,7 +142,7 @@ k8s-vip { data-part="vip" data-lit="outputs credentials f-election etcd f-vip ho
     runs only the election, which adds the VIPs to an interface while the node holds them. It
     answers two requests on `/run/k8s/vip.sock`, `POST /vip/release` and `POST /vip/resume`. The
     hooks send them around a reboot, and the agent when the node leaves etcd. On a worker, and in
-    a cluster without VIPs, it only waits.
+    a cluster without VIPs, it only waits. `k8s-vip.service` is a health unit of the image too.
     [Addresses, the VIP and pod traffic](addresses-the-vip-and-pod-traffic.md) covers the
     election.
 

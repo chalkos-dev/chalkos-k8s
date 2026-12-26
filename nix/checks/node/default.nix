@@ -191,8 +191,8 @@ pkgs.testers.runNixOSTest {
         RestartSec = 5;
       };
     };
-    # The agent as in agent.nix, with the check's materials instead of those chalkd grants. The test
-    # starts it once the node is prepared.
+    # The agent as in agent.nix, with the check's materials instead of those chalkd grants and without
+    # the sandbox, which only the end-to-end tests cover. The test starts it once the node is prepared.
     systemd.services.k8s-agent = {
       description = "chalkos-k8s agent";
       environment.CREDENTIALS_DIRECTORY = "${materials}";

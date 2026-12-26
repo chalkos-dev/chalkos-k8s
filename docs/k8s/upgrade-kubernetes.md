@@ -193,7 +193,7 @@ w1: beforeReboot action drain on cp1: OK "cordoned, evicted 0 pods, kept 3"
 w1: rebooting into ee2b7a7fcaa5
 w1: it did not reboot yet
 w1: unreachable: net/http: TLS handshake timeout
-w1: its boot is not healthy yet: units the image requires are not active: k8s-agent.service is inactive, k8s-prepare.service is activating
+w1: its boot is not healthy yet: units the image requires are not active: k8s-agent.service is inactive, k8s-vip.service is inactive, k8s-prepare.service is activating
 w1: ready gate node-ready on w1: OK "its Node is Ready"
 w1: runs ee2b7a7fcaa5, found healthy
 w1: afterReboot action uncordon on cp1: OK "uncordoned"

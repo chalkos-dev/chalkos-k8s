@@ -51,6 +51,14 @@ func TestAcceptRoundTrip(t *testing.T) {
 	}
 }
 
+// k8s-prepare can write to its runtime directory but not to the rest of /run. If the lock were
+// elsewhere, the unit would fail and the node would run no kubelet.
+func TestDefaultLocksInTheRuntimeDirectory(t *testing.T) {
+	if dir := filepath.Dir(Default().LockFile); dir != kubernetes.RunDir {
+		t.Errorf("the lock file is in %s, want %s", dir, kubernetes.RunDir)
+	}
+}
+
 // The parser accepts IPv6 addresses written in full or ending in an IPv4 address, and a last line
 // without a newline.
 func TestParseAccept(t *testing.T) {

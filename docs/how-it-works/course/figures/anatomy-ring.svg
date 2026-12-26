@@ -124,7 +124,7 @@
   <g data-part="health">
     <rect class="cf-box" x="502" y="278" width="236" height="58" rx="5"/>
     <text class="cf-label" x="514" y="298">boot health</text>
-    <text class="cf-sub" x="514" y="314">two units and the hook node-health</text>
+    <text class="cf-sub" x="514" y="314">three units and the hook node-health</text>
     <text class="cf-sub cf-mono" x="514" y="328">agent.nix orchestration.nix</text>
   </g>
   <g data-part="diagnostics">

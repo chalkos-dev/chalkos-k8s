@@ -37,8 +37,9 @@ const (
 	Mark = "0x01000000"
 	// vxlanPort is flannel's VXLAN port.
 	vxlanPort = 8472
-	// lockFile is locked during a run, so that only one runs on a node at a time.
-	lockFile = "/run/k8s-vxlan-rule.lock"
+	// lockFile is locked during a run, so that only one runs on a node at a time. It is in the
+	// runtime directory of k8s-prepare, whose sandbox makes the rest of /run read-only.
+	lockFile = kubernetes.RunDir + "/.vxlan-rule.lock"
 )
 
 // Destination is an address of the node that accepts VXLAN.

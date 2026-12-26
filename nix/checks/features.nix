@@ -6,10 +6,14 @@
 # Each image's whole system is evaluated, so the container image's assertion runs too: it may only
 # set sysctls of the network namespace. Nothing is built. The image with the features has to allow
 # the unfree NVIDIA driver.
+#
+# hardening.nix checks the units of the same images, which together have every unit of the flavor.
 {
   pkgs,
   chalkos,
   k8s,
+  # The flake's source, for hardening.nix.
+  outPath,
 }:
 let
   inherit (pkgs) lib;
@@ -140,3 +144,4 @@ in
       "the features add other parts than they should: got ${builtins.toJSON got}, want ${builtins.toJSON want}";
     pkgs.runCommand "chalkos-k8s-features" { } "touch $out";
 }
+// import ./hardening.nix { inherit pkgs outPath nixos; }

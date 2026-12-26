@@ -89,9 +89,11 @@ Units { data-part="units" data-lit="prog-k8s prog-registry materials effects" }
 :   `node.nix` declares `k8s-prepare.service`, which runs `chalkos-k8s prepare`, and
     `kubelet.service`. `agent.nix` declares `k8s-agent.service` and `k8s-vip.service`, which run
     `chalkos-k8s agent` and `chalkos-k8s vip`. All but the kubelet run in the sandbox
-    `chalkosLib.sandbox.noExec`. `chalkos.secrets.grantTo` gives `k8s-prepare`, the agent and the
-    VIP election the Kubernetes materials. Smaller units write containerd's config, the registry
-    settings and the control plane's ports.
+    `chalkosLib.sandbox.hardened`, and each opens only what it needs: the agent no capability, the
+    VIP election `CAP_NET_ADMIN` and `CAP_NET_RAW`, and `k8s-prepare` `CAP_NET_ADMIN` for the
+    VXLAN rule. `chalkos.secrets.grantTo` gives `k8s-prepare`, the agent and the VIP election the
+    Kubernetes materials. Smaller units write containerd's config, the registry settings and the
+    control plane's ports.
 
 Hooks { data-part="hooks" data-lit="prog-hooks chalkd f-hooks descriptor" }
 :   `hooks.nix` declares thirty-one hooks, and `registry.nix` three more. Each names the same
@@ -108,9 +110,9 @@ Delivery check { data-part="delivery-check" data-lit="hooks prog-hooks materials
 
 Boot health { data-part="health" data-lit="units hooks chalkd f-hooks" }
 :   `chalkos.upgrade.healthUnits` names `k8s-prepare.service` in `node.nix` and
-    `k8s-agent.service` in `agent.nix`. The descriptor's `health.node`, in `orchestration.nix`,
-    names the hook `node-health`, which asks the agent for the node's part in its cluster. Both
-    are part of the health check that decides whether a boot keeps its image.
+    `k8s-agent.service` and `k8s-vip.service` in `agent.nix`. The descriptor's `health.node`, in
+    `orchestration.nix`, names the hook `node-health`, which asks the agent for the node's part in
+    its cluster. Both are part of the health check that decides whether a boot keeps its image.
 
 Diagnostics { data-part="diagnostics" data-lit="prog-registry chalkd f-hooks" }
 :   `registry.nix` declares one, `k8s-registry`, which runs `chalkos-k8s-registry catalog` and

@@ -66,6 +66,25 @@ that chalkd runs on behalf of chalkctl:
 | `k8s-registry.service` | The cluster registry, on the nodes that serve it. |
 | `frr.service` | BGP, on a node whose config holds a `BGPSpeaker`. |
 
+`k8s-prepare`, `k8s-controlplane`, `k8s-agent` and `k8s-vip` run as root in chalkos's sandbox
+[`chalkosLib.sandbox.hardened`](https://chalkos.dev/reference/extension-api/#chalkoslibsandboxhardened),
+and `/run` is read-only for them too. Each adds only what it needs:
+
+| Unit | Capabilities | Writes to |
+| --- | --- | --- |
+| `k8s-prepare.service` | `CAP_NET_ADMIN`, only on an image with flannel and the firewall, to load the table for VXLAN | `/run/k8s`, `/var/lib/k8s`, `/var/lib/kubelet` |
+| `k8s-controlplane.service` | `CAP_NET_ADMIN`, only on an image with the firewall, to load the table for the control plane's ports | `/var/lib` |
+| `k8s-agent.service` | none | `/run/k8s`, `/var/lib/k8s`, `/var/lib/etcd`, `/var/lib/kubelet` |
+| `k8s-vip.service` | `CAP_NET_ADMIN` to add the VIPs, `CAP_NET_RAW` to announce them | `/run/k8s` |
+
+The sandbox limits what each process can do itself. The units still run as root, so each can ask
+systemd over its socket to start any unit, and all but `k8s-controlplane` can write the static pods
+below `/run/k8s`, which the kubelet runs.
+
+containerd and the kubelet are not limited this way, because they run the containers and mount their
+volumes. `k8s-nvidia-cdi.service`, on an image with NVIDIA's driver, is not either: which
+capabilities it needs is not yet tested on a node with a GPU.
+
 The agent holds the node's state and the materials, from which it issues its own clients of etcd and
 the API server. It answers on the Unix socket `/run/k8s/agent.sock`, which only root may open, with
 JSON over HTTP, such as `GET /status`, `GET /facts`, `POST /bootstrap` or `POST /drain`.

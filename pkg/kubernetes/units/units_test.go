@@ -431,34 +431,22 @@ func TestControlPlaneKeepsEtcd(t *testing.T) {
 	}
 }
 
-// A worker deletes the table if it exists, and creates no etcd directory.
+// A worker deletes the table and creates no etcd directory. nft accepts the same ruleset whether or
+// not the table exists.
 func TestControlPlaneWorker(t *testing.T) {
-	for name, tc := range map[string]struct {
-		rules []tooltest.Rule
-		want  []string
-	}{
-		"with the table": {want: []string{"nft list table inet k8s-controlplane", "nft delete table inet k8s-controlplane"}},
-		"without the table": {
-			rules: []tooltest.Rule{{Prefix: "nft list", Err: errors.New("no such table")}},
-			want:  []string{"nft list table inet k8s-controlplane"},
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			etcd := filepath.Join(t.TempDir(), "etcd")
-			r := &tooltest.Runner{Rules: tc.rules}
-			if err := ControlPlane(context.Background(), r, nodeDocs(t, "worker"), etcd, "0x02000000"); err != nil {
-				t.Fatal(err)
-			}
-			if !slices.Equal(r.Calls, tc.want) {
-				t.Errorf("calls = %q, want %q", r.Calls, tc.want)
-			}
-			if !r.Cmds[0].Quiet {
-				t.Error("the table's listing is not quiet")
-			}
-			if _, err := os.Stat(etcd); !errors.Is(err, os.ErrNotExist) {
-				t.Errorf("a worker's etcd directory: %v", err)
-			}
-		})
+	etcd := filepath.Join(t.TempDir(), "etcd")
+	r := &tooltest.Runner{}
+	if err := ControlPlane(context.Background(), r, nodeDocs(t, "worker"), etcd, "0x02000000"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"nft -f -"}; !slices.Equal(r.Calls, want) {
+		t.Fatalf("calls = %q, want %q", r.Calls, want)
+	}
+	if got, want := string(r.Cmds[0].Stdin), "table inet k8s-controlplane\ndelete table inet k8s-controlplane\n"; got != want {
+		t.Errorf("ruleset:\n%s\nwant:\n%s", got, want)
+	}
+	if _, err := os.Stat(etcd); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("a worker's etcd directory: %v", err)
 	}
 }
 
@@ -478,15 +466,17 @@ func TestControlPlaneWithoutFirewall(t *testing.T) {
 	}
 }
 
-// The unit fails if nft refuses the ruleset or cannot delete the table.
+// The unit fails if nft cannot load the table on a control plane or delete it on a worker, for
+// example because the unit's sandbox lacks a permission. Otherwise the ports of a control plane that
+// became a worker would stay open unnoticed.
 func TestControlPlaneFails(t *testing.T) {
-	r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "nft -f", Err: errors.New("refused")}}}
-	if err := ControlPlane(context.Background(), r, nodeDocs(t, "controlplane"), filepath.Join(t.TempDir(), "etcd"), "0x02000000"); err == nil {
-		t.Error("a refused ruleset did not fail")
-	}
-	r = &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "nft delete", Err: errors.New("busy")}}}
-	if err := ControlPlane(context.Background(), r, nodeDocs(t, "worker"), filepath.Join(t.TempDir(), "etcd"), "0x02000000"); err == nil {
-		t.Error("a failed deletion did not fail")
+	refused := errors.New("Operation not permitted")
+	for _, nodeType := range []string{"controlplane", "worker"} {
+		r := &tooltest.Runner{Rules: []tooltest.Rule{{Prefix: "nft", Err: refused}}}
+		err := ControlPlane(context.Background(), r, nodeDocs(t, nodeType), filepath.Join(t.TempDir(), "etcd"), "0x02000000")
+		if !errors.Is(err, refused) {
+			t.Errorf("%s: err = %v, want nft's", nodeType, err)
+		}
 	}
 }
 

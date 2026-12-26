@@ -9,6 +9,7 @@
   config,
   lib,
   pkgs,
+  rootSandbox,
   ...
 }:
 let
@@ -38,6 +39,9 @@ in
       after = [ "nftables.service" ];
       path = [ pkgs.nftables ];
       serviceConfig = {
+        # nft loads the table over netlink, which needs CAP_NET_ADMIN. mkForce, because the module
+        # system would join the list with node.nix's, whose empty entry clears the set.
+        CapabilityBoundingSet = lib.mkForce [ "CAP_NET_ADMIN" ];
         # Accept no VXLAN until the addresses are picked, or if none are found.
         ExecStartPre = [ "${exe} vxlan-rule" ];
         # prepare fills the table as its last step. The node therefore counts as prepared only with
@@ -66,13 +70,26 @@ in
         "kubelet.service"
       ];
       path = lib.optional config.networking.firewall.enable pkgs.nftables;
-      serviceConfig = chalkosLib.sandbox.noExec // {
-        Type = "oneshot";
-        RemainAfterExit = true;
-        ExecStart =
-          "${exe} controlplane"
-          + lib.optionalString config.networking.firewall.enable " --firewall-mark ${controlPlaneMark}";
-      };
+      # The unit can write to all of /var/lib, because it creates /var/lib/etcd there. It does not
+      # use StateDirectory for that, which would create the directory on a worker too. With the
+      # firewall, nft loads or deletes the table over netlink, which needs CAP_NET_ADMIN.
+      serviceConfig =
+        rootSandbox
+        // {
+          ReadWritePaths = [ "/var/lib" ];
+          Type = "oneshot";
+          RemainAfterExit = true;
+          ExecStart =
+            "${exe} controlplane"
+            + lib.optionalString config.networking.firewall.enable " --firewall-mark ${controlPlaneMark}";
+        }
+        // lib.optionalAttrs config.networking.firewall.enable {
+          CapabilityBoundingSet = [ "CAP_NET_ADMIN" ];
+          RestrictAddressFamilies = [
+            "AF_UNIX"
+            "AF_NETLINK"
+          ];
+        };
     };
 
     # --8<-- [start:accept]
