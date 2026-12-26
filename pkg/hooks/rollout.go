@@ -177,7 +177,9 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 
 // ComponentsArgs are the arguments of components-current. Files also asks whether a control plane's
 // static pods run on the node's current files. Addons also asks whether every workload of the
-// cluster's add-ons was restarted with the current Kubernetes CAs.
+// cluster's add-ons was restarted with the current Kubernetes CAs, and whether none of their pods
+// from before the restart runs. It does not ask for the pods of workloads that replace them only
+// when they are deleted.
 type ComponentsArgs struct {
 	Files  bool `json:"files,omitempty"`
 	Addons bool `json:"addons,omitempty"`
@@ -211,7 +213,7 @@ func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, args Compone
 		return hook.Retry[hook.None](agentRetry, "list the add-ons that still have to restart: %v", err)
 	}
 	if len(left) > 0 {
-		return hook.Retry[hook.None](agentRetry, "%s did not restart with the current Kubernetes CAs: %s", strs.Count(len(left), "add-on workload"), listed(left))
+		return hook.Retry[hook.None](agentRetry, "the add-ons' restart with the current Kubernetes CAs is not over: %s", listed(left))
 	}
 	return hook.OK(hook.None{}, "its components are current, and the add-ons restarted with the current CAs")
 }
