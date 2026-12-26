@@ -266,7 +266,7 @@ A node with pods that have emptyDir volumes is not drained by default, because a
 their data. The drain stops, and the hook says how to go on:
 
 ```text
-drain w1: pods default/cache have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them; it stays cordoned
+drain w1: pods default/cache have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them
 ```
 
 `--set k8s.deleteEmptyDir=true` evicts them, and their data goes. A drain whose pods do not stop in

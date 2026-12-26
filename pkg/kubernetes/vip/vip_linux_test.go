@@ -9,7 +9,6 @@ import (
 	"os/exec"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/vishvananda/netlink"
 	"golang.org/x/sys/unix"
@@ -17,43 +16,6 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/netnstest"
 )
-
-// capture opens a socket that receives the frames arriving at the interface.
-func capture(t *testing.T, iface string) int {
-	t.Helper()
-	ifi, err := net.InterfaceByName(iface)
-	if err != nil {
-		t.Fatal(err)
-	}
-	fd, err := unix.Socket(unix.AF_PACKET, unix.SOCK_RAW, int(htons(unix.ETH_P_ALL)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { unix.Close(fd) })
-	if err := unix.Bind(fd, &unix.SockaddrLinklayer{Protocol: htons(unix.ETH_P_ALL), Ifindex: ifi.Index}); err != nil {
-		t.Fatal(err)
-	}
-	tv := unix.NsecToTimeval((5 * time.Second).Nanoseconds())
-	if err := unix.SetsockoptTimeval(fd, unix.SOL_SOCKET, unix.SO_RCVTIMEO, &tv); err != nil {
-		t.Fatal(err)
-	}
-	return fd
-}
-
-// receive returns the first frame that match accepts.
-func receive(t *testing.T, fd int, what string, match func(frame []byte) bool) []byte {
-	t.Helper()
-	buf := make([]byte, 2048)
-	for {
-		n, _, err := unix.Recvfrom(fd, buf, 0)
-		if err != nil {
-			t.Fatalf("waiting for %s: %v", what, err)
-		}
-		if match(buf[:n]) {
-			return slices.Clone(buf[:n])
-		}
-	}
-}
 
 func holds(t *testing.T, iface string, addr netip.Addr) bool {
 	t.Helper()
@@ -78,7 +40,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fd := capture(t, "v1")
+	fd := netnstest.Capture(t, "v1")
 
 	v4 := Address{IP: netip.MustParseAddr("10.9.0.10"), Interface: "v0"}
 	v6 := Address{IP: netip.MustParseAddr("fd00::10"), Interface: "v0"}
@@ -132,7 +94,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 	if err := Announce(v4); err != nil {
 		t.Fatal(err)
 	}
-	arp := receive(t, fd, "the gratuitous ARP request", func(f []byte) bool {
+	arp := netnstest.Receive(t, fd, "the gratuitous ARP request", func(f []byte) bool {
 		return len(f) >= 42 && binary.BigEndian.Uint16(f[12:]) == unix.ETH_P_ARP
 	})
 	broadcast := net.HardwareAddr{0xff, 0xff, 0xff, 0xff, 0xff, 0xff}
@@ -146,7 +108,7 @@ func TestAddAnnounceRemove(t *testing.T) {
 	if err := Announce(v6); err != nil {
 		t.Fatal(err)
 	}
-	na := receive(t, fd, "the neighbour advertisement", func(f []byte) bool {
+	na := netnstest.Receive(t, fd, "the neighbour advertisement", func(f []byte) bool {
 		// The frame is Ethernet, IPv6 and ICMPv6 with a neighbour advertisement.
 		return len(f) >= 14+40+32 && binary.BigEndian.Uint16(f[12:]) == unix.ETH_P_IPV6 && f[14+6] == unix.IPPROTO_ICMPV6 && f[14+40] == 136
 	})

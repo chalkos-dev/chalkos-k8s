@@ -129,7 +129,8 @@ and workers boot the same image:
   kubelet client certificate issued for its name.
 
 A node whose config holds neither a `Node` nor a `Cluster` document is in no cluster.
-`k8s-prepare` and the kubelet do not start, and its status says
+`k8s-prepare` has nothing to prepare there, and the kubelet does not start. The node's boot is
+healthy all the same, and its status says
 `kubernetes: no cluster: the node's config gives none for this image`. A config that holds one of
 the two documents without the other is refused:
 
@@ -336,8 +337,10 @@ config:
   `/run/containerd/conf.d/k8s.toml`, which containerd imports.
 - `k8s-registry-mirrors.service` writes a `hosts.toml` per registry below
   `/run/containerd/certs.d` from the `Mirror`, `Registry` and `ClusterRegistry` documents. It
-  writes them to a new directory and swaps it in with one rename, so containerd never reads a mix
-  of two configs. containerd reads the files on every pull.
+  writes them to a new directory and swaps it in with one rename, so containerd never finds the
+  directory half written. containerd reads the files on every pull. A pull that runs during the
+  swap can combine a `hosts.toml` of the old config with the certificates of the new one. If it
+  fails, the next attempt reads the new files only.
 - `k8s-registry-credentials.service` writes the kubelet's registry credentials, as
   [Pods pull private images with node credentials](#pods-pull-private-images-with-node-credentials)
   describes.
@@ -348,6 +351,13 @@ without a `Mirror`. For HTTPS, `Registry.spec.ca` adds trust for that server eve
 has no mirrors. A PEM bundle is stored alongside its `hosts.toml`, while `cluster` refers
 to the node's current cluster CA bundle. A `Mirror` endpoint is verified with the `ca` of the
 `Registry` for the endpoint's own host, not with that of the registry it mirrors.
+
+A `Registry` with `clientCertificate: cluster` makes containerd present the node's certificate to
+that host, both as the registry itself and as the endpoint of a `Mirror`. `k8s-registry-mirrors`
+writes the certificate and its key to `/run/containerd/certs.d/k8s-registry-client.pem`, which only
+root can read, and chalkd restarts the unit when it renews the certificate. Before the node has a
+certificate, no `hosts.toml` names one, and a host that asks for it refuses the pull. For a
+`Registry` with `insecure`, containerd uses neither `ca` nor `clientCertificate`.
 
 `/lib/modules` leads to the image's module tree, so a DaemonSet that mounts it by `hostPath` reads
 the modules without the store. Programs in `chalkos.k8s.hostTools` are linked into `/usr/bin` and

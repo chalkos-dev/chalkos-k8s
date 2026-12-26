@@ -75,6 +75,17 @@
         };
       images = imagesFor system;
       armImages = imagesFor armSystem;
+      # The newest minor's KVM image for the e2e tests, with further modules. Its Bootstrap CA holds
+      # the cluster CAs of the test secrets.
+      e2eImage =
+        modules:
+        (chalkos.lib.mkImages {
+          bootstrapCA = ./test/fixtures/secrets/bootstrap-ca.pem;
+          revision = self.rev or self.dirtyRev or null;
+          images = map (image: image // { modules = image.modules ++ modules; }) (
+            builtins.filter (i: i.name == imageName newest "kvm") imageList
+          );
+        }).${imageName newest "kvm"};
       # The container images the VM checks and the e2e tests serve offline, as OCI layouts.
       kubernetesImages = import ./nix/testing/kubernetes-images.nix {
         inherit pkgs;
@@ -200,6 +211,8 @@
         inherit (self) outPath;
         vmPackages = self.legacyPackages.${system};
         schemas = self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosSchemas;
+        orchestration =
+          self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosOrchestrationSource;
       }
       // import ./nix/checks/features.nix {
         inherit pkgs chalkos;
@@ -230,7 +243,7 @@
       apps.${system} = {
         container-test = {
           type = "app";
-          meta.description = "Bring a cluster of a control plane and a worker up in Docker containers and run a pod";
+          meta.description = "Test a cluster of a control plane and a worker in Docker containers";
           program = lib.getExe containerTest;
         };
         # Checks the Go code of the working directory. chalkos's app fits because both go.mod files
@@ -276,14 +289,24 @@
             chalkos
             chalkos-k8s
             ;
-          # The newest minor's KVM image, which the e2e tests install on the nodes. Its Bootstrap CA
-          # holds the cluster CAs of the test secrets.
-          image =
-            (chalkos.lib.mkImages {
-              bootstrapCA = ./test/fixtures/secrets/bootstrap-ca.pem;
-              revision = self.rev or self.dirtyRev or null;
-              images = builtins.filter (i: i.name == imageName newest "kvm") imageList;
-            }).${imageName newest "kvm"};
+          # The newest minor's KVM image, which the e2e tests install on the nodes.
+          image = e2eImage [ ];
+          # The same image without kube-proxy, to which TestKubernetesWithoutKubeProxy switches.
+          withoutKubeProxyImage = e2eImage [ { chalkos.k8s.kubeProxy.enable = false; } ];
+          # That image again, claiming a kubelet of the next minor, though the program is the same.
+          # chalkctl plans an upgrade by the version in the image's facts. No node ever gets this
+          # image, because the upgrade to it must be refused.
+          nextMinorImage = e2eImage [
+            { chalkos.k8s.kubeProxy.enable = false; }
+            (
+              { options, ... }:
+              {
+                chalkos.k8s.package = options.chalkos.k8s.package.default // {
+                  version = "${lib.versions.major newest}.${toString (lib.toInt (lib.versions.minor newest) + 1)}.0";
+                };
+              }
+            )
+          ];
           # chalkos-router's router image, which TestKubernetesBGP peers with. Its Bootstrap CA
           # bundle includes the CA of the router's cluster, net.
           routerImage =
@@ -307,6 +330,7 @@
           pkgs.chalkos.go
           pkgs.chalkos.go.tools.gopls.latest
           pkgs.iproute2
+          pkgs.nftables
           pkgs.nixfmt
           pkgs.deadnix
         ];

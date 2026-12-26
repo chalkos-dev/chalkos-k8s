@@ -2,8 +2,8 @@
 
 # Prepares the node and runs its kubelet. k8s-prepare picks the node's addresses and writes the
 # kubelet's files. On a control plane it also writes the control plane's certificates and static
-# pods. It works from the output k8s-cluster and the materials it is granted. Without a cluster
-# there is no kubeconfig, and the kubelet does not start.
+# pods. It works from the output k8s-cluster and the materials it is granted. Without a cluster it
+# has nothing to prepare and succeeds: there is no kubeconfig, and the kubelet does not start.
 {
   chalkos-k8s,
   chalkosLib,
@@ -79,8 +79,8 @@ in
       "chalkos-node-addresses.target"
     ];
     before = [ "kubelet.service" ];
-    # Without this file the node belongs to no cluster.
-    unitConfig.ConditionPathExists = "/run/chalkos/outputs/k8s-cluster/cluster.json";
+    # No condition on the node's cluster: a unit with an unmet condition stays inactive, and the
+    # health check of the boot requires this one to be active (healthUnits below).
     serviceConfig = chalkosLib.sandbox.noExec // {
       Type = "oneshot";
       RemainAfterExit = true;
@@ -112,8 +112,8 @@ in
     ];
     unitConfig = {
       # --8<-- [start:kubelet-condition]
-      # A node that left its cluster still has the prepared files. Checking the cluster output as
-      # well keeps its kubelet from starting again.
+      # k8s-prepare removes the kubeconfig of a node that left its cluster. Checking the cluster
+      # output as well keeps the kubelet from starting again before that.
       ConditionPathExists = [
         "/run/chalkos/outputs/k8s-cluster/cluster.json"
         "${run}/kubelet/kubeconfig"

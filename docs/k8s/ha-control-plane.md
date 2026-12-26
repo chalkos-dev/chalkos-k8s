@@ -270,7 +270,30 @@ leave with a message such as
 `without cp3 etcd has 2 voters, 1 healthy, fewer than the 2 a quorum needs`. Bring the unhealthy
 member back first; [`chalkctl k8s etcd-members`](../reference/operations.md#etcd-members) shows
 which one it is. A remove phase that fails retires nothing, so the same command run again
-continues, also when the node had left etcd already.
+continues, also when the node had left etcd already. The drain cordons the node, and the remove
+phase has no step that uncordons it. To keep a node whose drain or leave was refused, uncordon it
+and remove the annotation with which the drain marked its cordon:
+
+```sh
+kubectl uncordon cp3
+kubectl annotate node cp3 chalkos.dev/upgrade-cordon-
+```
+
+If the annotation stays, the node's next rolling reboot takes a later `kubectl cordon` for the
+drain's own and undoes it.
+
+A node whose Node never registered, as after a failed first boot, has nothing to drain, so its
+removal goes on without a drain. A control plane that never started joining etcd cannot be removed
+this way. The leave is refused with `NOT_ETCD_MEMBER`, because the node could join later under the
+retired name. If the node's state is `no materials`, the leave answers `RETRY` instead and the
+command repeats it without end, so interrupt the command. In both cases power the machine off, then
+retire its name with
+[`chalkctl node revoke --retire`](https://chalkos.dev/reference/cli/chalkctl_node_revoke/), which
+skips the drain and the leave:
+
+```sh
+chalkctl node revoke cp3 --retire --secrets=lab.json
+```
 
 ## Replace a failed machine
 

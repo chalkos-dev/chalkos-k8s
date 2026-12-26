@@ -20,12 +20,21 @@ type State struct {
 	Paths
 }
 
+// ErrNoCluster means that the node is in no Kubernetes cluster: its config holds neither a Node nor
+// a Cluster document, so the output k8s-cluster has no cluster file.
+var ErrNoCluster = errors.New("the node's config gives no Kubernetes cluster for this image")
+
 // ErrNoMaterials means that the node has no Kubernetes materials yet.
 var ErrNoMaterials = errors.New("the node has no Kubernetes materials; deliver them with chalkctl install or chalkctl config apply --materials")
 
 // ReadSecrets reads the node's Kubernetes materials from the unit's credentials and validates them
-// for the node's kind. A unit gets its credentials once, when it starts, so they are never a mix of
-// two deliveries.
+// for the node's kind.
+//
+// A unit gets its credentials when it starts, and k8s-agent again when it is reloaded. A read
+// during a reload can therefore mix the materials of two deliveries. The validation refuses a
+// certificate whose key is from the other delivery. Any other mix is replaced soon: after its
+// reloads, chalkd restarts the units whose materials the delivery changed. The agent then reads
+// them again, and k8s-prepare issues the control plane's certificates from them.
 func (s State) ReadSecrets() (kpki.Secrets, error) {
 	secrets, err := kpki.ReadSecrets(func(name string) (materials.Files, error) { return ReadGranted(s.Credentials, name) })
 	if errors.Is(err, fs.ErrNotExist) {

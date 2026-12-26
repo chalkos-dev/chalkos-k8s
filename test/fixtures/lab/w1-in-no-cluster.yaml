@@ -1,0 +1,22 @@
+# The cluster files with which TestKubernetesCluster takes w1 out of its Kubernetes cluster. They
+# are those of cluster.yaml, but only cp1 gets the Kubernetes documents: w1 has neither a Node nor a
+# Cluster document.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: k8s
+  images:
+    k8s-kvm: {source: {directory: images/k8s-kvm}}
+  secrets: {file: {path: secrets.json}}
+  files: [cluster/registries.yaml, cluster/time.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: lab}
+spec:
+  clusterRef: {name: lab}
+  imageName: k8s-kvm
+  machines:
+    cp1: {address: 192.168.100.11, files: [cluster/*.yaml, nodes/cp1.yaml]}
+    w1: {address: 192.168.100.12, files: [nodes/w1-in-no-cluster.yaml]}

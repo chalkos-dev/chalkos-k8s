@@ -392,7 +392,8 @@ func TestEtcdLeaveRefusedWithoutQuorum(t *testing.T) {
 }
 
 // Listing and leaving etcd are refused on a node that is no etcd member. A worker is refused as a
-// worker, and a control plane that is not bootstrapped as a non-member.
+// worker, and a control plane that is not bootstrapped as a non-member. A control plane without
+// materials cannot leave either, but its error is no refusal, so the hook etcd-leave answers RETRY.
 func TestEtcdNeedsMember(t *testing.T) {
 	worker := kubernetesNode(t, k8s.KindWorker, true)
 	waiting := kubernetesNode(t, k8s.KindControlPlane, true)
@@ -409,6 +410,10 @@ func TestEtcdNeedsMember(t *testing.T) {
 	}
 	if err := leave(waiting, false); err == nil || err.Error() != "the node is not an etcd member" {
 		t.Errorf("leaving on a node that is not bootstrapped: %v, want %q", err, "the node is not an etcd member")
+	}
+	err := leave(kubernetesNode(t, k8s.KindControlPlane, false), false)
+	if _, isRefusal := errors.AsType[*Refusal](err); isRefusal || !errors.Is(err, knode.ErrNoMaterials) {
+		t.Errorf("leaving without materials: %v, want %v and no refusal", err, knode.ErrNoMaterials)
 	}
 }
 

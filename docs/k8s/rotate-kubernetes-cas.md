@@ -137,9 +137,8 @@ The finish waits for two guards:
 | `finishAfter` | The cluster's longest token lifetime has not passed since the switch: `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default. It covers tokens held outside pods, such as those of `kubectl create token`. | Time. |
 | `tokensCurrent` | A pod that started before the switch may still hold a projected token of the old key, which its kubelet renews once the token is older than 80% of its lifetime or than 24 hours; or a Secret of type `kubernetes.io/service-account-token`, created before the switch, holds a token of the old key, which nothing signs again. It expects to pass within two hours. | Time, for the pods: it answers RETRY until the last renewal. Deleting and recreating the Secrets it names, which it answers DENIED for. |
 
-The `finishAfter` guard is longer than `--timeout`, so the command stops at the guards. The
-rotation of the e2e test, on a cluster of one control plane, reads as follows, with its file
-paths shortened:
+The `finishAfter` guard is longer than `--timeout`, so the command stops at the guards. On a
+cluster of one control plane, the rotation reads as follows, with its file paths shortened:
 
 ```console
 $ chalkctl rotate lab/serviceAccountKey --secrets=lab.json

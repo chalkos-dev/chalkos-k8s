@@ -440,6 +440,7 @@ func TestClusterImagesRefusedBySchema(t *testing.T) {
 	}{
 		"no pause":                  {map[string]string{"pause": ""}, "missing property 'pause'"},
 		"no flannel":                {map[string]string{"flannel": ""}, "missing property 'flannel'"},
+		"no kube-proxy":             {map[string]string{"proxy": ""}, "missing property 'proxy'"},
 		"API server by digest only": {map[string]string{"apiServer": "registry.k8s.io/kube-apiserver" + digest}, "is not valid versioned-image-reference"},
 		"proxy without a version":   {map[string]string{"proxy": "registry.k8s.io/kube-proxy:latest"}, "is not valid versioned-image-reference"},
 		"flannel without registry":  {map[string]string{"flannel": "flannel:v0.28.9"}, "'flannel:v0.28.9' is not valid image-reference"},
