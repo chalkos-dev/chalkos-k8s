@@ -255,6 +255,126 @@ func TestRegistryMirrorsClientCredential(t *testing.T) {
 	}
 }
 
+// A Registry with clientCertificate: cluster makes containerd present the node's credential to its
+// host: in the host's own hosts.toml, with any ca or none and also without a Mirror, and as a
+// Mirror endpoint. The registry that such an endpoint mirrors does not get it, and neither does the
+// host of a Registry without clientCertificate. A Registry with insecure gets neither a ca nor the
+// credential, also at an https:// endpoint.
+func TestRegistryHostsClientCertificate(t *testing.T) {
+	otherCluster, err := pki.NewCA("test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := runtimeDocs(t, fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: nodes}
+spec: {host: "[fd00::11]:5000", ca: cluster, clientCertificate: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: lab}
+spec: {host: "192.0.2.11:5000", ca: %q, clientCertificate: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: public}
+spec: {host: public.example, clientCertificate: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: other}
+spec: {host: other.example, ca: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: plain}
+spec: {host: "10.0.0.5:5000", insecure: true, ca: cluster, clientCertificate: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: ghcr}
+spec:
+  registry: ghcr.io
+  endpoints:
+    - https://[fd00::11]:5000/v2/ghcr.io
+    - https://192.0.2.11:5000/v2/ghcr.io
+    - https://public.example
+    - https://other.example
+    - http://10.0.0.5:5000
+    - https://10.0.0.5:5000
+`, otherCluster.Certificate))
+	const (
+		ca       = "ca = \"/run/chalkos/node/cluster-ca.pem\"\n"
+		labCA    = "ca = \"/run/containerd/certs.d/192.0.2.11:5000/ca.crt\"\n"
+		client   = "client = \"/run/containerd/certs.d/k8s-registry-client.pem\"\n"
+		endpoint = "\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n"
+	)
+	for name, tc := range map[string]struct {
+		credential bool
+		want       map[string]string
+	}{
+		"with the node's credential": {
+			credential: true,
+			want: map[string]string{
+				"[fd00::11]:5000/hosts.toml": ca + client + "server = \"https://[fd00::11]:5000\"\n",
+				"192.0.2.11:5000/hosts.toml": "ca = \"ca.crt\"\n" + client + "server = \"https://192.0.2.11:5000\"\n",
+				"192.0.2.11:5000/ca.crt":     otherCluster.Certificate,
+				"public.example/hosts.toml":  client + "server = \"https://public.example\"\n",
+				"other.example/hosts.toml":   ca + "server = \"https://other.example\"\n",
+				"10.0.0.5:5000/hosts.toml":   "server = \"http://10.0.0.5:5000\"\n",
+				"ghcr.io/hosts.toml": "server = \"https://ghcr.io\"\n" +
+					fmt.Sprintf(endpoint, "https://[fd00::11]:5000/v2/ghcr.io") + "  override_path = true\n  " + ca + "  " + client +
+					fmt.Sprintf(endpoint, "https://192.0.2.11:5000/v2/ghcr.io") + "  override_path = true\n  " + labCA + "  " + client +
+					fmt.Sprintf(endpoint, "https://public.example") + "  " + client +
+					fmt.Sprintf(endpoint, "https://other.example") + "  " + ca +
+					fmt.Sprintf(endpoint, "http://10.0.0.5:5000") +
+					fmt.Sprintf(endpoint, "https://10.0.0.5:5000"),
+			},
+		},
+		// containerd refuses every pull through a hosts.toml whose client file is missing, so no file
+		// names it before the node has a certificate.
+		"without the node's credential": {
+			want: map[string]string{
+				"[fd00::11]:5000/hosts.toml": ca + "server = \"https://[fd00::11]:5000\"\n",
+				"192.0.2.11:5000/hosts.toml": "ca = \"ca.crt\"\nserver = \"https://192.0.2.11:5000\"\n",
+				"192.0.2.11:5000/ca.crt":     otherCluster.Certificate,
+				"other.example/hosts.toml":   ca + "server = \"https://other.example\"\n",
+				"10.0.0.5:5000/hosts.toml":   "server = \"http://10.0.0.5:5000\"\n",
+				"ghcr.io/hosts.toml": "server = \"https://ghcr.io\"\n" +
+					fmt.Sprintf(endpoint, "https://[fd00::11]:5000/v2/ghcr.io") + "  override_path = true\n  " + ca +
+					fmt.Sprintf(endpoint, "https://192.0.2.11:5000/v2/ghcr.io") + "  override_path = true\n  " + labCA +
+					fmt.Sprintf(endpoint, "https://public.example") +
+					fmt.Sprintf(endpoint, "https://other.example") + "  " + ca +
+					fmt.Sprintf(endpoint, "http://10.0.0.5:5000") +
+					fmt.Sprintf(endpoint, "https://10.0.0.5:5000"),
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := registryFiles(runDir, "/run/containerd/certs.d", tc.credential)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.Equal(got, tc.want) {
+				t.Errorf("hosts = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// containerd uses the directory _default for every host without a directory of its own. A Registry
+// for a host of that name must not make it present the node's credential to all of them.
+func TestRegistryHostsRefusesDefaultClientCertificate(t *testing.T) {
+	runDir := runtimeDocs(t, `apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: default}
+spec: {host: _default, clientCertificate: cluster}
+`)
+	if got, err := registryFiles(runDir, "/run/containerd/certs.d", true); err == nil {
+		t.Errorf("hosts = %q, want an error", got)
+	}
+}
+
 func nodeDocs(t *testing.T, typ string) string {
 	t.Helper()
 	return runtimeDocs(t, "apiVersion: k8s.chalkos.dev/v1alpha1\nkind: Node\nmetadata: {name: default}\nspec: {type: "+typ+"}\n")
