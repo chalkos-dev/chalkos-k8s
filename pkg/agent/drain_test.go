@@ -130,6 +130,14 @@ func (l *drainLab) node(t *testing.T) *corev1.Node {
 	return n
 }
 
+// patchNode sends a patch of w1 to the API server, as kubectl does.
+func (l *drainLab) patchNode(t *testing.T, patchType types.PatchType, patch string) {
+	t.Helper()
+	if _, err := l.cs.CoreV1().Nodes().Patch(context.Background(), "w1", patchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func (l *drainLab) pods(t *testing.T) []string {
 	t.Helper()
 	list, err := l.cs.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
@@ -198,8 +206,8 @@ func TestDrainKeepsAnOperatorsCordon(t *testing.T) {
 }
 
 // TestDrainWaitsForTheBudget checks that a drain gives up when a PodDisruptionBudget never allows
-// the eviction. The error has the pod and the reason, and the node stays cordoned. Another control
-// plane would do no better, so the error is not reported as a timeout.
+// the eviction. The error has the pod and the reason, and the drain leaves the node cordoned.
+// Another control plane would do no better, so the error is not reported as a timeout.
 func TestDrainWaitsForTheBudget(t *testing.T) {
 	l := newDrainLab(t, 1000, w1(false))
 	_, err := l.drain(1)
@@ -234,8 +242,8 @@ func TestDrainRefusals(t *testing.T) {
 }
 
 // TestDrainRefused checks that a drain stops at once when the API server finally refuses evictions.
-// The error has each pod and the reason, and the node stays cordoned. Another control plane would
-// be refused too.
+// The error has each pod and the reason, and the drain leaves the node cordoned. Another control
+// plane would be refused too.
 func TestDrainRefused(t *testing.T) {
 	l := newDrainLab(t, 0, w1(false))
 	l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
@@ -250,7 +258,7 @@ func TestDrainRefused(t *testing.T) {
 	start := time.Now()
 	_, err := l.drain(30)
 	if !refused(err, ReasonDrainFailed) || !strings.Contains(err.Error(), "default/web-1: ") || !strings.Contains(err.Error(), "not allowed") ||
-		!strings.Contains(err.Error(), "default/guarded: ") || !strings.Contains(err.Error(), "malformed") || !strings.Contains(err.Error(), "stays cordoned") {
+		!strings.Contains(err.Error(), "default/guarded: ") || !strings.Contains(err.Error(), "malformed") {
 		t.Errorf("drain = %v", err)
 	}
 	if d := time.Since(start); d > 5*time.Second {
@@ -258,6 +266,81 @@ func TestDrainRefused(t *testing.T) {
 	}
 	if !l.node(t).Spec.Unschedulable {
 		t.Error("w1 is not cordoned")
+	}
+}
+
+// TestDrainErrorsLeaveOutTheCordon checks the whole error of a drain that is refused and of one
+// that fails. The drain leaves the node cordoned both times, but the error does not say so, because
+// a rolling reboot uncordons the node after a failed drain.
+func TestDrainErrorsLeaveOutTheCordon(t *testing.T) {
+	for name, test := range map[string]struct {
+		eviction error
+		want     string
+	}{
+		"refused": {
+			eviction: apierrors.NewBadRequest("the eviction is malformed"),
+			want:     "drain w1: evictions refused: default/web-1: the eviction is malformed",
+		},
+		"failed": {
+			eviction: errors.New("connection refused"),
+			want:     "drain w1: evict default/web-1: connection refused",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newDrainLab(t, 0, w1(false))
+			l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
+				return ev.Name == "web-1", test.eviction
+			})
+			if _, err := l.drain(30); err == nil || err.Error() != test.want {
+				t.Errorf("drain = %v, want %s", err, test.want)
+			}
+			if n := l.node(t); !n.Spec.Unschedulable || n.Annotations[upgradeCordon] != "true" {
+				t.Errorf("w1 is not cordoned and marked: %+v", n)
+			}
+		})
+	}
+}
+
+// TestDrainUndoneByAnOperator checks the two commands with which the docs keep a node whose removal
+// failed after the drain: kubectl uncordon, and kubectl annotate to remove the drain's mark. With
+// both, a rolling reboot leaves a later kubectl cordon of the operator alone. With the mark left on
+// the node, the reboot takes that cordon for the drain's own and undoes it.
+func TestDrainUndoneByAnOperator(t *testing.T) {
+	for name, test := range map[string]struct {
+		removeMark, staysCordoned bool
+	}{
+		"mark removed": {removeMark: true, staysCordoned: true},
+		"mark left":    {removeMark: false, staysCordoned: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newDrainLab(t, 0, w1(false))
+			removing := true
+			l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
+				return removing && ev.Name == "web-1", apierrors.NewBadRequest("the eviction is malformed")
+			})
+			if _, err := l.drain(30); !refused(err, ReasonDrainFailed) {
+				t.Fatalf("drain = %v", err)
+			}
+			removing = false
+			l.patchNode(t, types.StrategicMergePatchType, `{"spec":{"unschedulable":null}}`) // kubectl uncordon w1
+			if test.removeMark {
+				// kubectl annotate node w1 chalkos.dev/upgrade-cordon-
+				l.patchNode(t, types.MergePatchType, `{"metadata":{"annotations":{"chalkos.dev/upgrade-cordon":null}}}`)
+			}
+			if n := l.node(t); n.Spec.Unschedulable {
+				t.Fatalf("w1 is still cordoned: %+v", n)
+			}
+			l.patchNode(t, types.StrategicMergePatchType, `{"spec":{"unschedulable":true}}`) // kubectl cordon w1
+
+			// The drain and the uncordon of a rolling reboot.
+			if _, err := l.drain(0); err != nil {
+				t.Fatal(err)
+			}
+			l.uncordon()
+			if n := l.node(t); n.Spec.Unschedulable != test.staysCordoned {
+				t.Errorf("after the reboot, w1 is cordoned: %v, want %v", n.Spec.Unschedulable, test.staysCordoned)
+			}
+		})
 	}
 }
 
