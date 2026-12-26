@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"slices"
+	"syscall"
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/hook"
@@ -164,6 +166,28 @@ func (h *Hooks) vipRelease(ctx context.Context, _ hook.Call, _ hook.None) hook.R
 	return hook.OK(rel, "released the VIPs")
 }
 
+// vipResumeTimeout limits vip-resume. It is short because chalkos-k8s vip answers at once, without
+// asking etcd.
+const vipResumeTimeout = 15 * time.Second
+
+// vipResume makes the node take part in the VIP election again, after vip-release was called for a
+// reboot that was then called off. After a reboot there is nothing to end, because chalkos-k8s vip
+// started anew. The hook always answers OK, because the stand-down also ends by itself, and an
+// error would hold up the run and keep the node held.
+func (h *Hooks) vipResume(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[rollout.VIPResumed] {
+	var res rollout.VIPResumed
+	err := askWithin(ctx, vipResumeTimeout, h.o.VIPSocket, http.MethodPost, "/vip/resume", nil, &res)
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ECONNREFUSED):
+		return hook.OK(res, "chalkos-k8s vip does not run, so the node does not stand down")
+	case err != nil:
+		return hook.OK(res, "could not end the stand-down: %v; it ends by itself within %v", err, agent.VIPStandDown)
+	case !res.Resumed:
+		return hook.OK(res, "it did not stand down")
+	}
+	return hook.OK(res, "takes part in the VIP election again")
+}
+
 // NodeReadyArgs are the arguments of node-ready. DaemonSets are the ones, as namespace/name, whose
 // pod on the node must be Ready too.
 type NodeReadyArgs struct {
@@ -178,6 +202,9 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, a NodeReadyArgs) hoo
 	}
 	if s.NodeReady != "True" {
 		return hook.Retry[hook.None](agentRetry, "its Node is not Ready: %s", cmp.Or(s.NodeReady, "unknown"))
+	}
+	if len(a.DaemonSets) > 0 && s.PodsError != "" {
+		return hook.Retry[hook.None](agentRetry, "its pods are unknown: %s", s.PodsError)
 	}
 	for _, ds := range a.DaemonSets {
 		if !slices.Contains(s.ReadyDaemonSets, ds) {

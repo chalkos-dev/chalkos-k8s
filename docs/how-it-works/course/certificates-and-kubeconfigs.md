@@ -214,7 +214,7 @@ this gap for a retired name alone, through the descriptor's `revoke` phase:
 
 - A cutoff leaves the name usable, so a node reinstalled under it registers again. The phase
   does nothing for a cutoff.
-- A retired name is never issued again. The hook `revoke` runs on a control plane, whose agent
+- A retired name is never issued again. The hook `revoke` runs on another control plane, whose agent
   adds the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the admission policy
   `chalkos-revoked-nodes` and deletes the name's Node.
 

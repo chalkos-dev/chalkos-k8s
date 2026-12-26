@@ -43,11 +43,11 @@ The following checks boot VMs separately. For example, run
 | --- | --- | --- |
 | `.#vmChecks.node` | `vm:node` | Bootstrap retried after a failure, kubelet registration, a missing static pod and the restarts after a flag change |
 | `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
-| `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
+| `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions, containerd pulls over TLS |
 | `.#e2e.cluster` | `e2e:cluster` | Cluster setup, changed Addon documents and control-plane flags, rotation, a worker out of its cluster, and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering, and a healthy boot without a cluster |
-| `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |
+| `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation, reboots and removal |
 | `.#e2e.kube-proxy` | `e2e:kube-proxy` | Switch of a running cluster to images without kube-proxy |
 
 The `vm` label selects all three dedicated VM checks. The `e2e` label selects all

@@ -121,6 +121,11 @@ type VIPReleased struct {
 	Released bool `json:"released"`
 }
 
+// VIPResumed is the answer of vip-resume: whether the node had stood down from the VIP election.
+type VIPResumed struct {
+	Resumed bool `json:"resumed"`
+}
+
 // Moved is the answer of etcd-move-leader: the current leader. If Away was not the leader, nothing
 // changed.
 type Moved struct {

@@ -9,7 +9,7 @@ spec:
   images:
     k8s-kvm: {source: {directory: images/k8s-kvm}}
   secrets: {file: {path: secrets.json}}
-  files: [cluster/registries.yaml, cluster/time.yaml]
+  files: [cluster/registries.yaml, cluster/registry-client.yaml, cluster/time.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

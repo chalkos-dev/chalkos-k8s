@@ -284,6 +284,79 @@ func TestVIPStandDown(t *testing.T) {
 	}
 }
 
+// winningKV calls won when a campaign finds no earlier candidate left in etcd, right before
+// Campaign returns.
+type winningKV struct {
+	clientv3.KV
+	won func()
+}
+
+func (w winningKV) Get(ctx context.Context, key string, opts ...clientv3.OpOption) (*clientv3.GetResponse, error) {
+	resp, err := w.KV.Get(ctx, key, opts...)
+	if err == nil && len(resp.Kvs) == 0 {
+		w.won()
+	}
+	return resp, err
+}
+
+// watchedAddresses calls acquiring before the node adds its VIPs.
+type watchedAddresses struct {
+	*fakeAddresses
+	acquiring func()
+}
+
+func (w watchedAddresses) Acquire() error {
+	w.acquiring()
+	return w.fakeAddresses.Acquire()
+}
+
+// A node that is asked to stand down right after it won the election never adds the VIPs. It
+// resigns, and campaigns again once the stand-down ends.
+func TestVIPStandDownRightAfterTheWin(t *testing.T) {
+	t.Parallel()
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "cp0")
+	var won, acquired atomic.Int32
+	node := startNodeWith(t, ca, m.ClientURL, "cp1", 60, &holders{}, func(e *Election) {
+		e.StandDown = &StandDown{}
+		e.Addresses = watchedAddresses{e.Addresses.(*fakeAddresses), func() { acquired.Add(1) }}
+		e.Client.KV = winningKV{e.Client.KV, func() {
+			if won.Add(1) == 1 {
+				e.StandDown.For(time.Hour)
+			}
+		}}
+	})
+	testwait.Eventually(t, "the node to win the election", func() bool { return won.Load() > 0 })
+	campaigning(t, node.election.Client, 0)
+	if n := acquired.Load(); n != 0 {
+		t.Errorf("the node added the VIPs %d times although it stands down", n)
+	}
+	testwait.Eventually(t, "the node to count as a standby", func() bool { return !node.election.Holding.Holds() })
+	node.election.StandDown.For(0)
+	holder(t, []*electionNode{node})
+}
+
+// A node counts as the holder from before it adds the VIPs. If it is asked to stand down while it
+// adds them, vip-release then waits until it has handed them off.
+func TestVIPHolderBeforeItAddsTheVIPs(t *testing.T) {
+	t.Parallel()
+	ca := etcdtest.NewCA(t)
+	m := etcdtest.StartNew(t, ca, "cp0")
+	held := make(chan bool, 1)
+	node := startNodeWith(t, ca, m.ClientURL, "cp1", electionTTL, &holders{}, func(e *Election) {
+		e.Addresses = watchedAddresses{e.Addresses.(*fakeAddresses), func() {
+			select {
+			case held <- e.Holding.Holds():
+			default:
+			}
+		}}
+	})
+	holder(t, []*electionNode{node})
+	if !<-held {
+		t.Error("the node did not count as the holder while it added the VIPs")
+	}
+}
+
 // If removing the VIPs fails, the node tries again and resigns only once they are gone. The standby
 // never has them at the same time.
 func TestVIPHandOffWaitsForTheRemoval(t *testing.T) {
