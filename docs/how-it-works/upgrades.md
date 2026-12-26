@@ -92,7 +92,8 @@ engine runs the stages.
 ## The control plane rolls out through config
 
 `chalkctl config apply` of a config that changes the API server takes the control planes one at a
-time, in the order of their names, and gives each its config on trial. For each control plane:
+time and gives each its config on trial. One that an earlier run left cordoned goes first, the
+others in the order of their names. For each control plane:
 
 1. The `beforeDelivery` gate `etcd-quorum` asks another control plane whether etcd keeps its
    quorum while this node's API server restarts. With fewer than three voters it does not, and
@@ -337,7 +338,9 @@ runs one minor ahead of the API servers not yet rolled until the rollout finishe
   control plane reboots.
 - The boot's health check decides on chalkd, etcd, the API server and the kubelet, and on whether
   the units `k8s-prepare`, `k8s-agent` and `k8s-vip` are active. An image that breaks only
-  workloads is blessed, and the run continues.
+  workloads is blessed, and the run continues. The run stops, though, if a DaemonSet that the image
+  names in `chalkos.k8s.cni.daemonSets` has no Ready pod on the node, as
+  [Networking](networking.md#a-cni-daemonset-installs-its-plugins-on-the-node) describes.
 
 ## Related pages
 

@@ -565,8 +565,8 @@ service account issuer and every service's DNS name follow the domain.
 
 `chalkctl status` shows each node's Kubernetes section. On a control plane, `control plane: current`
 means its API server and etcd run with the certificates the node holds and the API server answers
-ready. `control-plane pods current` means its API server, controller-manager and scheduler run the
-images the `Cluster` document names and are Ready. These are the lines of a control plane of
+ready. `control-plane pods current` means its API server, controller-manager, scheduler and etcd
+run the images the `Cluster` document names and are Ready. These are the lines of a control plane of
 chalkos-k8s's end-to-end test:
 
 ```text
