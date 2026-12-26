@@ -1,0 +1,11 @@
+# An Addon document whose object TestKubernetesCluster and TestKubernetesContainers change on the
+# running cluster, to see that the agent applies a changed document.
+apiVersion: k8s.chalkos.dev/v1alpha1
+kind: Addon
+metadata: {name: e2e}
+spec:
+  objects:
+    - apiVersion: v1
+      kind: ConfigMap
+      metadata: {name: addon, namespace: default}
+      data: {delivery: first}

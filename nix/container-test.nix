@@ -1,6 +1,7 @@
-# The container test: it brings up a cluster of container nodes in Docker. This wraps the test
-# program of test/container with the environment it needs. The Nix sandbox has no Docker, so run it
-# as an app with nix run .#container-test. Its arguments go to the test program.
+# The container test: it brings up a cluster of container nodes in Docker and changes one of its
+# Addon documents. This wraps the test program of test/container with the environment it needs. The
+# Nix sandbox has no Docker, so run it as an app with nix run .#container-test. Its arguments go to
+# the test program.
 {
   pkgs,
   lib,

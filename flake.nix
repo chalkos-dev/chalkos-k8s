@@ -234,7 +234,7 @@
       apps.${system} = {
         container-test = {
           type = "app";
-          meta.description = "Bring a cluster of a control plane and a worker up in Docker containers and run a pod";
+          meta.description = "Test a cluster of a control plane and a worker in Docker containers";
           program = lib.getExe containerTest;
         };
         # Checks the Go code of the working directory. chalkos's app fits because both go.mod files
