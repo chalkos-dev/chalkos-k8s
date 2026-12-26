@@ -80,6 +80,13 @@ func TestRolloutHooks(t *testing.T) {
 	if r := runWith(t, network, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium", "kube-system/cilium-envoy"}}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its pod of the DaemonSet kube-system/cilium-envoy is not Ready" {
 		t.Errorf("node-ready without the network's pod: %v", r)
 	}
+	noPods := serveAgent(t, map[string]any{"GET /status": map[string]any{"nodeReady": "True", "podsError": "pods is forbidden"}})
+	if r := runWith(t, noPods, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium"}}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its pods are unknown: pods is forbidden" {
+		t.Errorf("node-ready without the node's pods: %v", r)
+	}
+	if r := run(t, noPods, "node-ready"); !ok(r) {
+		t.Errorf("node-ready without DaemonSets and the node's pods: %v", r)
+	}
 
 	// The node's own etcd member and API server do not answer, so each hook reports only that one,
 	// as unhealthy. A drain the agent refuses is DENIED.

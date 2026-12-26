@@ -464,7 +464,8 @@ The rest of `/etc` stays read-only.
 Because the CNI configuration survives a reboot, the kubelet can report the Node as Ready before the
 DaemonSet's pod runs again. An image that names the DaemonSets in `chalkos.k8s.cni.daemonSets`, such
 as `[ "kube-system/cilium" ]`, makes an upgrade or a reboot wait until their pods on the node are
-Ready before it goes on to the next node.
+Ready before it goes on to the next node. Each of them must run a pod on every node with this image.
+Otherwise the run stops at a node without one and leaves it cordoned.
 
 ## The firewall accepts VXLAN only for the node's own addresses
 
