@@ -33,14 +33,16 @@ steps through a bring-up and plays the trail of a simulated one.
 The static pods of etcd, the API server, the controller-manager and the scheduler are manifests in
 `/run/k8s/manifests`, where the kubelet picks them up. Two programs render them:
 
-- `k8s-prepare` renders them at boot on a control plane that is an etcd member, from its cluster,
-  its addresses and its certificates.
+- `k8s-prepare` renders them on a control plane that is an etcd member, from its cluster, its
+  addresses and its certificates, at boot and after a delivery that changes the cluster or the
+  materials.
 - The agent renders them when the node becomes an etcd member, by bootstrap or by join, and again
   when it renews the control plane's certificates.
 
 Their certificates, keys and kubeconfigs are in `/run/k8s/pki`, on the tmpfs of `/run`, which the
-pods mount as `/etc/kubernetes/pki`. [Kubernetes certificates](certificates.md) explains how the
-pods start again on renewed certificates.
+pods mount as `/etc/kubernetes/pki`. The kubelet restarts a pod only when its manifest changed,
+which holds a hash of the files the pod mounts. [Kubernetes certificates](certificates.md) explains
+when these files change.
 
 etcd keeps its data on VAR in `/var/lib/etcd`. `k8s-controlplane.service` makes the directory at
 boot on a node whose `Node` document has the type `controlplane`, and opens the API server's and

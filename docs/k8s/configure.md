@@ -523,6 +523,14 @@ server's image goes control planes first, each on trial until it serves with the
 | `images.pause` | `k8s-containerd-config.service` and `containerd.service` too |
 | `Addon` documents | none; `k8s-agent.service` reloads and the control planes apply the objects again |
 
+On a control plane the kubelet then restarts only the static pods that the change affects. A
+component's flag or image restarts that component. A change of the cluster endpoint's name or
+addresses, of a VIP or of the node's addresses needs new certificates, so it restarts etcd, the API
+server, the controller-manager and the scheduler. If `k8s-prepare.service` failed, its next run that
+succeeds restarts all four too, whatever changed.
+[Kubernetes certificates](../how-it-works/certificates.md#a-control-plane-issues-its-certificates-at-every-boot)
+explains why.
+
 A node that holds Kubernetes materials refuses a config that changes `ipFamilies`, `podCIDRs`,
 `serviceCIDRs`, `dnsIPs` or `domain`, or the node's `type`, and names what the change takes. The
 service account issuer and every service's DNS name follow the domain.
@@ -550,6 +558,15 @@ kubectl shows what reached Kubernetes. The labels and taints of a node, and the 
 kubectl --kubeconfig kubeconfig get node w1 --show-labels
 kubectl --kubeconfig kubeconfig describe node w1
 kubectl --kubeconfig kubeconfig get rolebinding -n apps
+```
+
+After a change of `extraArgs` alone, the status can show `control plane: current` and
+`control-plane pods current` before the kubelet has restarted the component, because neither
+compares flags. The component's pod shows the flags it runs with, here the scheduler's on `cp1`:
+
+```sh
+kubectl --kubeconfig kubeconfig -n kube-system get pod kube-scheduler-cp1 \
+  -o jsonpath='{.spec.containers[0].command}'
 ```
 
 A component that does not start with an extra flag shows in its control plane's status and in the

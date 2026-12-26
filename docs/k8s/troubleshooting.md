@@ -347,10 +347,11 @@ The rollout's action `etcd-restart-reserve` may also answer RETRY with
 `waiting for etcd's quorum: cp3 holds etcd's restart reservation` until the run's `--timeout`, and
 `chalkctl status` on another control plane may show its renewal failing with that message.
 
-Every planned restart of an etcd member takes this reservation first, so only one member restarts
-at a time. A renewal of a control plane's certificates holds it until its member is a healthy voter
-and serves the renewed certificate, or for five minutes at most. A rollout's reboot of a control
-plane holds it until the node's member is a healthy voter again. While the member stays down or a
+A renewal of a control plane's certificates and a rollout's reboot of a control plane each take this
+reservation first, so only one of them restarts an etcd member at a time. A delivery that restarts
+etcd for new certificates, a flag or an image does not take it. A renewal holds the reservation
+until its member is a healthy voter and serves the renewed certificate, or for five minutes at most.
+A reboot holds it until the node's member is a healthy voter again. While the member stays down or a
 learner, the reservation stays until its lease expires, 30 minutes after the reboot took it.
 [Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains it.
 `chalkctl k8s etcd-restart-lock` shows who holds it and for how long:

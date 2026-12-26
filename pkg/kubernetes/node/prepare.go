@@ -68,7 +68,8 @@ func (in inputs) check() error {
 
 // Prepare prepares the node's Kubernetes files in this order:
 //   - It picks the node's address and writes the kubelet's files.
-//   - On a control plane it writes the certificates and, once bootstrapped, the static pods.
+//   - On a control plane it writes the certificates, unless those of an earlier preparation or
+//     renewal still fit, and, once bootstrapped, the static pods.
 //   - It lets the firewall, if any, accept VXLAN to the address.
 //   - It marks the node as prepared.
 //
@@ -139,11 +140,7 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 	}
 	kubeletCert := in.secrets.Kubelet
 	if in.cluster.Kind == kubernetes.KindControlPlane {
-		files, err := kpki.ControlPlane(in.secrets, in.cluster, in.node, now)
-		if err != nil {
-			return err
-		}
-		if err := replaceDir(s.PKI, files); err != nil {
+		if err := s.updateCertificates(in, now); err != nil {
 			return err
 		}
 		issued, err := kpki.IssueKubeletClient(in.secrets.CA, in.node.Name, now)

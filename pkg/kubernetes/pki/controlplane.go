@@ -3,11 +3,13 @@
 package pki
 
 import (
+	"bytes"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -69,8 +71,89 @@ const (
 )
 
 // ControlPlane issues the certificates and kubeconfigs of a control-plane node's static pods from
-// its materials. They are valid for one year and are issued again at every boot.
+// its materials. They are valid for one year. They are issued again at every boot, when they are due
+// for renewal, and when CheckControlPlane finds that they no longer fit.
 func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.Time) (map[string][]byte, error) {
+	return controlPlaneFiles(s, c, n, func(file string, ca pki.CertKey, l pki.Leaf) (pki.CertKey, error) {
+		ck, err := pki.IssueLeaf(ca, l, now)
+		if err != nil {
+			return pki.CertKey{}, fmt.Errorf("issue %s: %w", file, err)
+		}
+		return ck, nil
+	})
+}
+
+// CheckControlPlane checks that files, which ControlPlane issued earlier, still fit. They do if
+// ControlPlane would return the same ones now, apart from new leaf keys and later expiries. The
+// error says what differs and never contains a key.
+//
+// Each leaf certificate must be valid at now, name exactly what it would name now, and come from the
+// CA that issues now. A CA that is only accepted during a rotation is not enough, because the
+// finish removes it.
+func CheckControlPlane(files map[string][]byte, s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.Time) error {
+	want, err := controlPlaneFiles(s, c, n, func(file string, ca pki.CertKey, l pki.Leaf) (pki.CertKey, error) {
+		ck, err := leafIn(files, file)
+		if err == nil {
+			err = checkLeaf(ck, ca, l, now)
+		}
+		if err != nil {
+			return pki.CertKey{}, fmt.Errorf("%s: %w", file, err)
+		}
+		return ck, nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(want)) {
+		if !bytes.Equal(files[name], want[name]) {
+			return fmt.Errorf("%s changed", name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if _, ok := want[name]; !ok {
+			return fmt.Errorf("%s is not one of the control plane's files", name)
+		}
+	}
+	return nil
+}
+
+// checkLeaf checks that ca would issue ck for l at now, apart from the key and the expiry.
+func checkLeaf(ck, ca pki.CertKey, l pki.Leaf, now time.Time) error {
+	cert, _, err := ck.Parse()
+	if err != nil {
+		return err
+	}
+	issuer, err := pki.BundlePool(ca.Certificate)
+	if err != nil {
+		return fmt.Errorf("the issuing CA: %w", err)
+	}
+	if _, err := cert.Verify(x509.VerifyOptions{Roots: issuer, CurrentTime: now, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageAny}}); err != nil {
+		return fmt.Errorf("it does not verify against the issuing CA: %w", err)
+	}
+	if !pki.NamesOf(cert).Equal(pki.NodeNames{CommonName: l.CommonName, DNSNames: l.DNSNames, IPs: l.IPs}) {
+		return errors.New("the names it is issued for changed")
+	}
+	var usages []x509.ExtKeyUsage
+	if l.Server {
+		usages = append(usages, x509.ExtKeyUsageServerAuth)
+	}
+	if l.Client {
+		usages = append(usages, x509.ExtKeyUsageClientAuth)
+	}
+	if !slices.Equal(cert.ExtKeyUsage, usages) || !slices.Equal(cert.Subject.Organization, l.Organization) {
+		return errors.New("its usages or groups changed")
+	}
+	return nil
+}
+
+// leafSource returns the certificate and key for file, one of Leaves or Kubeconfigs. ca is the CA
+// that issues it, and l what it is issued for.
+type leafSource func(file string, ca pki.CertKey, l pki.Leaf) (pki.CertKey, error)
+
+// controlPlaneFiles returns the files of a control-plane node's static pods, with the leaf
+// certificates from leaf. ControlPlane and CheckControlPlane share it, so the check covers every
+// file.
+func controlPlaneFiles(s Secrets, c kubernetes.Cluster, n kubernetes.Node, leaf leafSource) (map[string][]byte, error) {
 	if s.Kind() != kubernetes.KindControlPlane {
 		return nil, errors.New("the node's materials are not a control plane's")
 	}
@@ -118,9 +201,9 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 	}
 	// --8<-- [end:leaves]
 	for _, l := range leaves {
-		ck, err := pki.IssueLeaf(l.ca, l.leaf, now)
+		ck, err := leaf(l.cert, l.ca, l.leaf)
 		if err != nil {
-			return nil, fmt.Errorf("issue %s: %w", l.cert, err)
+			return nil, err
 		}
 		files[l.cert] = []byte(ck.Certificate)
 		files[l.key] = []byte(ck.Key)
@@ -135,9 +218,9 @@ func ControlPlane(s Secrets, c kubernetes.Cluster, n kubernetes.Node, now time.T
 		{FileControllerManagerConfig, ControllerManagerUser},
 		{FileSchedulerConfig, SchedulerUser},
 	} {
-		ck, err := pki.IssueLeaf(s.CA, pki.Leaf{CommonName: kc.user, Client: true}, now)
+		ck, err := leaf(kc.file, s.CA, pki.Leaf{CommonName: kc.user, Client: true})
 		if err != nil {
-			return nil, fmt.Errorf("issue %s: %w", kc.file, err)
+			return nil, err
 		}
 		data, err := Kubeconfig{Name: "chalkos", Server: c.LocalAPIServer(), CA: []byte(s.CABundle()), Client: ck}.Encode()
 		if err != nil {
@@ -307,31 +390,41 @@ var (
 // returns them by file name.
 func ControlPlaneLeaves(files map[string][]byte) (map[string]*x509.Certificate, error) {
 	leaves := map[string]*x509.Certificate{}
-	for _, name := range Leaves {
-		cert, err := pki.ParseCertificate(files[name])
+	for _, name := range slices.Concat(Leaves, Kubeconfigs) {
+		ck, err := leafIn(files, name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		leaves[name] = cert
-	}
-	for _, name := range Kubeconfigs {
-		cert, err := kubeconfigCertificate(files[name])
-		if err != nil {
+		if leaves[name], err = pki.ParseCertificate([]byte(ck.Certificate)); err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		leaves[name] = cert
 	}
 	return leaves, nil
 }
 
-// kubeconfigCertificate parses the client certificate a kubeconfig embeds.
-func kubeconfigCertificate(data []byte) (*x509.Certificate, error) {
+// leafIn returns the leaf certificate in the file name, one of Leaves or Kubeconfigs, with its key.
+// It leaves out the cross certificate that may follow the API server's own.
+func leafIn(files map[string][]byte, name string) (pki.CertKey, error) {
+	if slices.Contains(Kubeconfigs, name) {
+		return kubeconfigClient(files[name])
+	}
+	cert, err := pki.ParseCertificate(files[name])
+	if err != nil {
+		return pki.CertKey{}, err
+	}
+	key := files[strings.TrimSuffix(name, ".crt")+".key"]
+	return pki.CertKey{Certificate: pki.EncodeCertificate(cert.Raw), Key: string(key)}, nil
+}
+
+// kubeconfigClient returns the client certificate and key that a kubeconfig embeds.
+func kubeconfigClient(data []byte) (pki.CertKey, error) {
 	var kc kubeconfigFile
 	if err := json.Unmarshal(data, &kc); err != nil {
-		return nil, fmt.Errorf("parse the kubeconfig: %w", err)
+		return pki.CertKey{}, fmt.Errorf("parse the kubeconfig: %w", err)
 	}
 	if len(kc.Users) != 1 {
-		return nil, errors.New("the kubeconfig has no single user")
+		return pki.CertKey{}, errors.New("the kubeconfig has no single user")
 	}
-	return pki.ParseCertificate(kc.Users[0].User.ClientCertificateData)
+	user := kc.Users[0].User
+	return pki.CertKey{Certificate: string(user.ClientCertificateData), Key: string(user.ClientKeyData)}, nil
 }

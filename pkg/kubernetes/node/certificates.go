@@ -5,6 +5,8 @@ import (
 	"crypto/x509"
 	"errors"
 	"fmt"
+	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -96,6 +98,35 @@ func writeDir(dir string, files map[string][]byte) error {
 	return nil
 }
 
+// updateCertificates issues the control plane's certificates and kubeconfigs, unless the ones in PKI
+// still fit in. New files restart every static pod, etcd included, and a preparation does not
+// reserve etcd's restart. A delivery that changes nothing in the files therefore leaves them alone.
+//
+// It replaces all files or none. If it replaced only some, a pod that mounts none of those would
+// not restart and would stay on the replaced directory. The next replacement removes that
+// directory, and etcd reads its certificate again for every new connection.
+//
+// Certificates that are due for renewal stay until they expire. chalkd renews them, because its
+// renewal reserves etcd's restart.
+func (s State) updateCertificates(in inputs, now time.Time) error {
+	current, err := readDir(s.PKI)
+	if err == nil {
+		err = kpki.CheckControlPlane(current, in.secrets, in.cluster, in.node, now)
+	}
+	if err == nil {
+		return nil
+	}
+	// At a boot there are no files yet.
+	if !errors.Is(err, fs.ErrNotExist) {
+		log.Printf("issuing the control plane's certificates again: %v", err)
+	}
+	files, err := kpki.ControlPlane(in.secrets, in.cluster, in.node, now)
+	if err != nil {
+		return err
+	}
+	return replaceDir(s.PKI, files)
+}
+
 // ControlPlaneRenewAt returns when the control plane's certificates are to be renewed, and the
 // certificate that expires first. The renewal is due once two thirds of that certificate's lifetime
 // have passed.
@@ -122,7 +153,8 @@ func (s State) ControlPlaneRenewAt() (time.Time, *x509.Certificate, error) {
 // and the kubelet restarts them because their certificate hash changed. On any failure the current
 // certificates stay.
 //
-// A running preparation writes the certificates itself, so the renewal waits for it until ctx ends.
+// A running preparation may write the certificates itself, so the renewal waits for it until ctx
+// ends.
 //
 // After an interrupted renewal, static pods may still run on the previous certificates. They are
 // then only rendered, because issuing again would remove the certificates they run on.
