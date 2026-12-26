@@ -180,8 +180,8 @@ func reserveEtcdRestart(ctx context.Context, r restartReservations, members []et
 const restartBackoff, maxRestartBackoff = 5 * time.Second, time.Minute
 
 // superviseControlPlane runs the control plane's loop. It restarts the loop with backoff when it
-// fails, and at once when reloadControlPlane asks for it. Each start reads the materials from
-// STATE, so newly delivered materials take effect.
+// fails, and at once when reloadControlPlane asks for it. Each start reads the materials from the
+// unit's credentials.
 func (k *side) superviseControlPlane(ctx context.Context, applied func(n int), reload <-chan struct{}) {
 	backoff := restartBackoff
 	for {

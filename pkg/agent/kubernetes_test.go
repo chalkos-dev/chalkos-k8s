@@ -409,7 +409,7 @@ func TestStatusEtcdDataMissing(t *testing.T) {
 	}
 }
 
-// The control plane's loop restarts after an error and reads the share from STATE again.
+// The control plane's loop restarts after an error and reads the share from the credentials again.
 func TestControlPlaneLoopRestarts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)

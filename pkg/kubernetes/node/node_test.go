@@ -1009,7 +1009,7 @@ func staticPods(t *testing.T, s State) []string {
 	return names
 }
 
-// Once etcd was initialised, an empty data directory means that VAR was reset or lost. A new etcd
+// Once etcd was initialised, an empty data directory means that etcd's data was lost. A new etcd
 // would start a second, empty cluster.
 func TestPrepareRefusesMissingEtcdData(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
