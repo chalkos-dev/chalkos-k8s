@@ -30,7 +30,7 @@ type Kubeconfig struct {
 	Namespace string
 }
 
-// A kubeconfig file, with its fields in key order. Encode writes it and kubeconfigCertificate reads
+// A kubeconfig file, with its fields in key order. Encode writes it and kubeconfigClient reads
 // it.
 type (
 	kubeconfigFile struct {

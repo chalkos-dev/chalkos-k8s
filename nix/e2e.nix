@@ -34,9 +34,10 @@ let
 in
 {
   # A control plane and a worker: bring-up from nothing, pods on both nodes, the status, a changed
-  # Addon document, the cluster registry, renewals, one delivery of a changed Addon document with the
-  # materials of a stopped rotation, rotations, a config that takes the worker out of its cluster for
-  # a while, and the removal of the worker with the revocation of its name.
+  # Addon document, the cluster registry, a changed and a refused control-plane flag, renewals, one
+  # delivery of a changed Addon document with the materials of a stopped rotation, rotations, a
+  # config that takes the worker out of its cluster for a while, and the removal of the worker with
+  # the revocation of its name.
   cluster = e2e "cluster" "^TestKubernetesCluster$" { };
   # A control plane and a worker: bring-up, then a reboot of the worker and of the control plane.
   reboot = e2e "reboot" "^TestKubernetesReboot$" { };

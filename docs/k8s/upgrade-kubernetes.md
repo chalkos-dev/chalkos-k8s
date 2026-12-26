@@ -212,8 +212,9 @@ unhealthy. Bring it back, then run the same command again. A control plane that 
 holds the check with `etcd member cp3 is a learner yet; it joins first`.
 
 A control plane that renews its certificates restarts its etcd member, and so does a reboot. Each
-takes etcd's restart reservation first, so only one member restarts at a time. The check counts
-the member of the node that holds the reservation as unhealthy and names it:
+takes etcd's restart reservation first, so these two never restart two members at once. A delivery
+that restarts etcd does not take it. The check counts the member of the node that holds the
+reservation as unhealthy and names it:
 `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds
 etcd's restart reservation`. A renewal holds the reservation until its member is a healthy voter
 and serves the renewed certificate, five minutes at most. A rebooting control plane holds it until
