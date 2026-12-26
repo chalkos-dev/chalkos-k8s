@@ -14,8 +14,8 @@
 #     member out of etcd, and show or delete etcd's restart reservation.
 #   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current are what a
 #     rollout reads, see orchestration.nix.
-#   - drain, uncordon, etcd-move-leader, etcd-restart-reserve, etcd-restart-release and
-#     vip-release are a rollout's actions. vip-release uses the socket of chalkos-k8s vip.
+#   - drain, uncordon, etcd-move-leader, etcd-restart-reserve, etcd-restart-release, vip-release
+#     and vip-resume are a rollout's actions. The last two use the socket of chalkos-k8s vip.
 #   - revoke shuts a retired name out of the cluster: the API server's admission policy refuses it
 #     and its Node is deleted.
 #   - renew-kubelet-serving, restart-addons, reencrypt-secrets and token-secrets are steps of the
@@ -149,6 +149,7 @@ in
         "etcd-restart-reserve"
         "etcd-restart-release"
         "vip-release"
+        "vip-resume"
       ]
       (
         _:

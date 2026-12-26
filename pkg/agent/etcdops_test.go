@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
 	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 )
@@ -389,6 +391,119 @@ func TestEtcdLeaveRefusedWithoutQuorum(t *testing.T) {
 	if pods, _ := os.ReadDir(p.Manifests()); len(pods) != 4 {
 		t.Errorf("static pods %v after a refused leave", pods)
 	}
+}
+
+// vipProcess records what the agent asks chalkos-k8s vip.
+type vipProcess struct {
+	mu       sync.Mutex
+	requests []string
+}
+
+func (v *vipProcess) add(request string) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.requests = append(v.requests, request)
+}
+
+func (v *vipProcess) asked() []string {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return slices.Clone(v.requests)
+}
+
+// serveVIPProcess gives the cluster of the node s a VIP and serves the socket of a chalkos-k8s vip
+// that s then asks. onRelease runs while the process releases the VIPs.
+func serveVIPProcess(t *testing.T, s *testNode, onRelease func()) *vipProcess {
+	t.Helper()
+	withVIP(t, s.k.state.Cluster)
+	s.k.o.NoVIP, s.k.o.VIPSocket = true, filepath.Join(t.TempDir(), "vip.sock")
+	v := &vipProcess{}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /vip/release", func(w http.ResponseWriter, _ *http.Request) {
+		v.add("release")
+		onRelease()
+		answer(w, rollout.VIPReleased{Released: true}, nil)
+	})
+	mux.HandleFunc("POST /vip/resume", func(w http.ResponseWriter, _ *http.Request) {
+		v.add("resume")
+		answer(w, rollout.VIPResumed{Resumed: true}, nil)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	served := make(chan error, 1)
+	go func() { served <- serve(ctx, s.k.o.VIPSocket, mux) }()
+	t.Cleanup(func() {
+		cancel()
+		if err := <-served; err != nil {
+			t.Error(err)
+		}
+	})
+	testwait.Eventually(t, "the socket of chalkos-k8s vip", func() bool { return exists(s.k.o.VIPSocket) })
+	return v
+}
+
+// On a node, chalkos-k8s vip runs the VIP election. A node that leaves etcd asks it to release the
+// VIPs while the node is still a member, so that another control plane takes them over at once.
+func TestEtcdLeaveReleasesTheVIPs(t *testing.T) {
+	t.Parallel()
+	s, _, _ := memberNode(t, "cp2")
+	v := serveVIPProcess(t, s, func() {
+		if members, err := agentOf(s).EtcdMembers(context.Background()); err != nil || len(members) != 2 {
+			t.Errorf("members %v, %v while the VIPs are released, want cp2 and n1", members, err)
+		}
+		if m, _, err := s.k.state.ReadMembership(); err != nil || m != knode.MembershipBootstrapped {
+			t.Errorf("membership %v, %v while the VIPs are released, want a bootstrapped node", m, err)
+		}
+	})
+	if err := leave(s, false); err != nil {
+		t.Fatal(err)
+	}
+	if asked := v.asked(); !slices.Equal(asked, []string{"release"}) {
+		t.Errorf("chalkos-k8s vip was asked for %v, want one release", asked)
+	}
+	checkLeft(t, s)
+}
+
+// A node whose leave fails after it released the VIPs stays a member and takes part in the VIP
+// election again.
+func TestEtcdLeaveThatFailsResumesTheVIPs(t *testing.T) {
+	t.Parallel()
+	s, _, _ := memberNode(t, "cp2")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	v := serveVIPProcess(t, s, cancel)
+	if err := agentOf(s).EtcdLeave(ctx, false, ""); err == nil {
+		t.Fatal("the node left although its request was cancelled")
+	}
+	if asked := v.asked(); !slices.Equal(asked, []string{"release", "resume"}) {
+		t.Errorf("chalkos-k8s vip was asked for %v, want a release and then a resume", asked)
+	}
+}
+
+// A node whose leave is refused keeps the VIPs.
+func TestEtcdLeaveRefusedKeepsTheVIPs(t *testing.T) {
+	t.Parallel()
+	s, _, members := memberNode(t, "cp2", "cp3")
+	stoppedMember(s)
+	members["cp3"].Stop()
+	v := serveVIPProcess(t, s, func() {})
+	if err := leave(s, false); !refused(err, ReasonQuorum) {
+		t.Errorf("leaving while cp3 is down: %v", err)
+	}
+	if asked := v.asked(); len(asked) != 0 {
+		t.Errorf("chalkos-k8s vip was asked for %v by a refused leave", asked)
+	}
+}
+
+// A node leaves although its chalkos-k8s vip does not run. The VIPs' lease then expires.
+func TestEtcdLeaveWithoutTheVIPProcess(t *testing.T) {
+	t.Parallel()
+	s, _, _ := memberNode(t, "cp2")
+	withVIP(t, s.k.state.Cluster)
+	s.k.o.NoVIP, s.k.o.VIPSocket = true, filepath.Join(t.TempDir(), "vip.sock")
+	if err := leave(s, false); err != nil {
+		t.Fatal(err)
+	}
+	checkLeft(t, s)
 }
 
 // Listing and leaving etcd are refused on a node that is no etcd member. A worker is refused as a

@@ -47,7 +47,7 @@ The following checks boot VMs separately. For example, run
 | `.#e2e.cluster` | `e2e:cluster` | Cluster setup, rotation and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering |
-| `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |
+| `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation, reboots and removal |
 
 The `vm` label selects all three dedicated VM checks. The `e2e` label selects all
 end-to-end checks except those marked `nightlyOnly` (currently HA). It also runs the

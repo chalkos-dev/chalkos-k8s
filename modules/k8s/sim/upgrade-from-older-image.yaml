@@ -1,0 +1,57 @@
+# Upgrades a cluster from an image without the hook vip-resume. The drain of cp-1, which holds the
+# VIPs, is refused, so cp-1 does not reboot. The run follows the descriptor of the new image, but
+# cp-1 still runs the old one, whose facts have no vip.resume. The run therefore releases cp-1
+# without calling vip-resume, which would fail and keep cp-1 held.
+#
+# There is no golden trail, for the reason in upgrade-coordinators-first.yaml.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: upgrade-from-older-image
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - name: cp-1
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: true},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: true, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: &etcd {etcd: {voters: [{name: cp-1, healthy: true}, {name: cp-2, healthy: true}, {name: cp-3, healthy: true}], learners: [], leader: cp-1, clusterId: 8f3a1c62d0e94b17}}
+          api-servers: &apis {apiServers: [{node: cp-1, ready: true, version: 1.37.3}, {node: cp-2, ready: true, version: 1.37.3}, {node: cp-3, ready: true, version: 1.37.3}],
+            nodes: [{name: cp-1, ready: true}, {name: cp-2, ready: true}, {name: cp-3, ready: true}, {name: w-1, ready: true}]}
+      - name: cp-2
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: *etcd
+          api-servers: *apis
+      - name: cp-3
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: *etcd
+          api-servers: *apis
+      - name: w-1
+        config: worker.yaml
+        hookFacts:
+          facts: {kind: worker, phase: joined, nodeReady: "True", addonsApplied: false, controlPlaneCurrent: false, controlPlanePodsCurrent: false, vip: {holder: false},
+            versions: {apiServer: 1.37.3, controllerManager: "", scheduler: "", kubelet: 1.37.3},
+            etcd: {member: false, voter: false, learner: false, leader: false, healthy: false, clusterId: ""}}
+          plan: {stages: []}
+images:
+  - name: k8s-next
+runs:
+  - {name: upgrade, cluster: lab, kind: upgrade, image: k8s-next}
+hooks:
+  - {hook: drain, target: cp-1, answers: ["DENIED EMPTYDIR_VOLUMES pods on cp-1 have emptyDir volumes"]}
+expect:
+  - called: {hook: drain, target: cp-1, result: DENIED}
+  - notCalled: {hook: vip-resume}
+  - notRebooted: [cp-1]
+  - released: [cp-1]
+  - run: {name: upgrade, state: Failed}

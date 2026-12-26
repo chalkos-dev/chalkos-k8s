@@ -141,14 +141,15 @@ Each node passes the descriptor's phases around its reboot, as `chalkctl node re
    on a control plane: `etcd-restart-reserve` takes etcd's restart reservation in the name of a
    control plane that is an etcd member, `etcd-move-leader` hands etcd's leadership away from a
    control plane that leads, when another voter exists, and `drain` cordons the node and evicts
-   its pods.
+   its pods. Last, `vip-release` makes the VIP's holder hand it to another control plane.
 2. The node activates its new image and reboots into it.
 3. `ready`: the gate `node-ready` waits on the node until its Node is Ready, and chalkctl waits
    until the node's boot is found healthy, its health hook `node-health` included.
 4. `afterReboot`: the action `uncordon` makes the node schedulable again on a control plane, and
    on a control plane `etcd-restart-release` releases etcd's restart reservation once the node's
-   member is a healthy voter again. Both are completion actions, so they run also after a stopped
-   run.
+   member is a healthy voter again. On the VIP's holder itself, `vip-resume` ends the stand-down
+   that `vip-release` began, which matters only if the node did not reboot. All three are
+   completion actions, so they run also after a stopped run.
 
 Between the waves, the engine checks the cluster's health: etcd's voters healthy, no learner, a
 leader, every API server ready and every Node Ready, settled for a minute. A node's own reboot
@@ -287,11 +288,24 @@ A run stops at the first node that fails. A node that rolled back, or that did n
 healthy and Ready in time, stays cordoned for an operator to look at, and keeps etcd's restart
 reservation until its lease expires. A run also stops when a drain fails or when a control plane
 would take etcd's quorum with it. Such a node has not rebooted. If the run had started to hold it,
-the completion actions `uncordon` and `etcd-restart-release` release it again. The engine records
-where the run stopped, and `--resume` continues it, as [Runs, fencing and
-resuming](https://chalkos.dev/operate/runs/) describes. Running the same command again continues
-from what the nodes run: a node that runs the new image with a blessed boot is skipped, or only
-uncordoned once its Node is Ready.
+the completion actions `uncordon` and `etcd-restart-release` release it again, and `vip-resume`
+returns the VIP's holder to the election. The engine records where the run stopped, and `--resume`
+continues it, as [Runs, fencing and resuming](https://chalkos.dev/operate/runs/) describes. Running
+the same command again continues from what the nodes run: a node that runs the new image with a
+blessed boot is skipped, or only uncordoned once its Node is Ready.
+
+`vip-resume` runs only on the node that held the VIP when the run last read its facts. This sets
+three limits:
+
+- If the holder cannot be reached any more, for example because it went down during its drain, the
+  action fails. The run then says that the node stays cordoned and records it as held, although the
+  other two actions have already released it.
+- If the holder's image lacks the hook, as in the first upgrade to a release that has it, the run
+  skips the action. If `vip-release` had already run, the node stays out of the VIP election until
+  the 10 minutes of its stand-down have passed.
+- If a run is killed after `vip-release`, the next run, with or without `--resume`, no longer sees
+  the node as the holder. If that run is then called off, it skips the action, and here too the
+  10 minutes have to pass.
 
 ## Add-ons follow the new image and the new config
 

@@ -129,16 +129,19 @@ func (k *side) leaveEndpoints(ctx context.Context, c k8s.Cluster, share kpki.Sec
 // the name of the member that takes over etcd's leadership, as in EtcdLeaveRequest.leader.
 func (k *side) leaveEtcd(ctx context.Context, cp controlPlaneNode, bootstrapped, force bool, leader string) error {
 	c, name, share := cp.cluster, cp.name, cp.share
-	// If the leave is refused, the loops it stopped are started again.
+	// If the leave is refused or fails, the node takes part in the VIP election again, and the loops
+	// it stopped are started again.
 	restart := false
 	defer func() {
 		if restart {
+			k.resumeVIP(context.WithoutCancel(ctx), c)
 			k.startLoops()
 		}
 	}()
 	stop := func() {
 		// The VIPs must be released before the node leaves, even when the request is cancelled.
 		k.stopLoops(context.WithoutCancel(ctx))
+		k.releaseVIP(context.WithoutCancel(ctx), c)
 		restart = true
 	}
 	// The join's loop holds the membership lock while it waits for etcd, so stop it first. A

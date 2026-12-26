@@ -126,7 +126,10 @@ Each step names a hook, the node that answers and a `when` over the target's rol
 `anyControlPlane` selects any coordinator that is an etcd member, and `anyOtherControlPlane` any
 except the target: a node that goes down is the wrong one to ask what remains. A worker fails
 `role.coordinator`, so it skips the etcd steps and keeps `drain` and `uncordon`. `vip-release`
-runs on the target itself, when it holds the VIP.
+runs on the target itself, when it holds the VIP. It also keeps the target out of the VIP election
+for ten minutes, which `vip-resume` ends when the reboot was called off. A holder with an older
+image may lack that hook. Its facts then have no `vip.resume`, the run skips the step, and the ten
+minutes pass.
 
 A gate that answers `RETRY` is asked again until the phase's `timeout`, and then the run fails.
 `voters` counts the cluster's etcd voters. With fewer than three, no reboot of a voter keeps the
@@ -151,17 +154,20 @@ scripts the answers of `etcd-quorum`: `RETRY` twice, as while another member is 
 
 The gate and the hand-off of the leadership ran on cp-2, another control plane. The reservation,
 the drain and both release actions ran on cp-1 itself, which any control plane may do while it
-runs. A second scenario, `upgrade-coordinators-first.yaml`, upgrades the whole cluster and expects
-the waves cp-1, cp-2, cp-3, w-1 and no etcd step for the worker. The homework runs it.
+runs. cp-1 does not hold the VIP, so `vip-release` and `vip-resume` did not run. A second scenario,
+`upgrade-coordinators-first.yaml`, upgrades the whole cluster and expects the waves cp-1, cp-2,
+cp-3, w-1 and no etcd step for the worker. The homework runs it.
 
 ### What a failed run leaves
 
-A run stops at the first node that fails. `uncordon` and `etcd-restart-release` are `completion`
-actions, so the engine also runs them when a hold fails after its first action, or when the run
-is stopped before the reboot is sent. The node is schedulable again and the reservation is free. A
-node whose boot fell back or was not found healthy stays cordoned, for an operator to look at, and
-its reservation ends with its lease. Running the same command again continues from what the nodes
-run.
+A run stops at the first node that fails. `uncordon`, `etcd-restart-release` and `vip-resume` are
+`completion` actions, so the engine also runs them when a hold fails after its first action, or
+when the run is stopped before the reboot is sent. The node is schedulable again, the reservation
+is free, and the VIP's holder takes part in the election again. Any control plane can answer for
+the first two, but only the holder itself for `vip-resume`. If the holder went down meanwhile, the
+run reports that the node stays cordoned, although it is schedulable. A node whose boot fell back or
+was not found healthy does stay cordoned, for an operator to look at, and its reservation ends with
+its lease. Running the same command again continues from what the nodes run.
 
 The add-ons need no step of their own. The agent applies them on every bootstrapped control plane
 when its loop starts, so the first control plane that gets a new config moves kube-proxy's

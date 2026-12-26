@@ -44,12 +44,13 @@ type haCluster struct {
 }
 
 // TestKubernetesHA proves that the API server stays reachable at its VIP while control planes
-// reboot. It brings up a cluster of three control planes behind a VIP, rotates its Kubernetes CAs
-// and reboots each control plane in turn. The VIP's holder reboots first as long as it has not
-// rebooted yet, so that the VIP moves.
+// reboot and while one is removed. It brings up a cluster of three control planes behind a VIP,
+// rotates its Kubernetes CAs and reboots each control plane in turn. The VIP's holder reboots first
+// as long as it has not rebooted yet, so that the VIP moves. At the end it removes the VIP's
+// holder.
 //
-// During each reboot a pod on a node that stays up probes the API server's /readyz at the VIP. The
-// longest gap must stay within vipGap.
+// During each reboot and the removal, a pod on a node that stays up probes the API server's /readyz
+// at the VIP. The longest gap must stay within vipGap.
 //
 // The test runs each night and not with a pull request's e2e label, because three VMs take long.
 func TestKubernetesHA(t *testing.T) {
@@ -57,7 +58,7 @@ func TestKubernetesHA(t *testing.T) {
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"rotate-cas", c.rotateCAs}, {"rolling-reboot", c.rollingReboot}} {
+	}{{"bring-up", c.bringUp}, {"rotate-cas", c.rotateCAs}, {"rolling-reboot", c.rollingReboot}, {"remove-holder", c.removeHolder}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
@@ -251,7 +252,7 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 			}
 			return nil
 		})
-		c.stopProbe(t, cs, probe, target)
+		c.stopProbe(t, cs, probe, target+" rebooted")
 		now := c.holder(t)
 		switch {
 		case target == holder && now == holder:
@@ -263,6 +264,53 @@ func (c *haCluster) rollingReboot(t *testing.T) {
 		rebooted = append(rebooted, target)
 	}
 	c.checkHealthy(t)
+	// A run calls vip-resume only if the reboot of the VIP's holder was called off, which no reboot
+	// here is. So call both hooks directly, on a node without the VIP, which then does not move.
+	standby := haNodes[(slices.Index(haNodes, c.holder(t))+1)%len(haNodes)]
+	for _, call := range []struct{ hook, want string }{
+		{"vip-release", "it held no VIPs"},
+		{"vip-resume", "takes part in the VIP election again"},
+	} {
+		out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "hook", standby, call.hook)
+		if err != nil || !strings.Contains(out, call.want) {
+			t.Errorf("%s on %s did not answer %q: %v\n%s", call.hook, standby, call.want, err, out)
+		}
+	}
+}
+
+// removeHolder removes the VIP's holder with chalkctl node remove. The node leaves etcd, and hands
+// the VIP to one of the other two control planes before that. It must be the last phase, because
+// the cluster then has only two control planes.
+func (c *haCluster) removeHolder(t *testing.T) {
+	removed := c.holder(t)
+	other := haNodes[(slices.Index(haNodes, removed)+1)%len(haNodes)]
+	cs := c.clients[other]
+	probe := c.startProbe(t, cs, other, removed)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "node", "remove", removed)
+	if err != nil {
+		t.Fatalf("node remove %s: %v\n%s", removed, err, out)
+	}
+	want := []string{"drain on ", "etcd-leave on " + removed + ": OK"}
+	// The first control plane by name deletes a removed node's Node. If it was removed itself, its
+	// Node stays until its machine is taken out of the cluster file.
+	if removed != haNodes[0] {
+		want = append(want, "revoke on "+haNodes[0]+": OK")
+	}
+	for _, line := range want {
+		if !strings.Contains(out, line) {
+			t.Errorf("node remove %s did not print %q:\n%s", removed, line, out)
+		}
+	}
+	now := c.holder(t)
+	if now == removed {
+		t.Errorf("%s still holds the VIP after it left etcd", removed)
+	}
+	c.stopProbe(t, cs, probe, removed+" was removed")
+	t.Logf("the VIP was on %s before its removal and is on %s after it", removed, now)
+	out, err = labtest.ChalkctlAt(t, nil, c.file, "node", "hook", other, "etcd-members")
+	if err != nil || !strings.Contains(out, "members: 2") {
+		t.Errorf("etcd-members on %s: %v\n%s", other, err, out)
+	}
 }
 
 // probeScript requests /readyz at the VIP about five times a second. For each request it prints the
@@ -279,7 +327,7 @@ var probeScript = `while true; do
 done`
 
 // startProbe runs a pod on node that probes the API server's /readyz at the VIP while target
-// reboots. It waits for the first answer.
+// reboots or is removed. It waits for the first answer.
 func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, target string) string {
 	t.Helper()
 	ctx := t.Context()
@@ -308,15 +356,16 @@ func (c *haCluster) startProbe(t *testing.T, cs kubernetes.Interface, node, targ
 	return name
 }
 
-// vipGap is how long /readyz at the VIP may fail while a control plane reboots. vip-release hands
-// over the VIPs before the reboot, which keeps the gap within a second or two. Without it the VIPs
-// move only after the holder's shutdown has stopped its API server and the lease has expired, which
-// takes about ten seconds or more.
+// vipGap is how long /readyz at the VIP may fail while a control plane reboots or is removed.
+// vip-release hands over the VIPs before the reboot, and etcd-leave before the node leaves etcd,
+// which keeps the gap within a second or two. Otherwise the VIPs move only after the holder's API
+// server has stopped and the lease has expired, which takes about ten seconds or more.
 const vipGap = 5 * time.Second
 
-// stopProbe deletes the probe and logs the longest time /readyz at the VIP did not answer while
-// target rebooted. The VIP must answer again, within vipGap.
-func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, target string) {
+// stopProbe deletes the probe and logs the longest time /readyz at the VIP did not answer while it
+// ran. The VIP must answer again, within vipGap. event says what happened meanwhile, such as "cp1
+// rebooted".
+func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, event string) {
 	t.Helper()
 	ctx := t.Context()
 	logs, err := cs.CoreV1().Pods("default").GetLogs(name, &corev1.PodLogOptions{}).DoRaw(ctx)
@@ -327,9 +376,9 @@ func (c *haCluster) stopProbe(t *testing.T, cs kubernetes.Interface, name, targe
 	if err != nil {
 		t.Fatalf("the probe's log: %v\n%s", err, logs)
 	}
-	t.Logf("while %s rebooted, /readyz at the VIP failed %d times, at most for %v", target, fails, gap.Round(100*time.Millisecond))
+	t.Logf("while %s, /readyz at the VIP failed %d times, at most for %v", event, fails, gap.Round(100*time.Millisecond))
 	if gap > vipGap {
-		t.Errorf("/readyz at the VIP failed for %v while %s rebooted, want at most %v", gap.Round(100*time.Millisecond), target, vipGap)
+		t.Errorf("/readyz at the VIP failed for %v while %s, want at most %v", gap.Round(100*time.Millisecond), event, vipGap)
 	}
 	if err := cs.CoreV1().Pods("default").Delete(ctx, name, metav1.DeleteOptions{GracePeriodSeconds: new(int64)}); err != nil {
 		t.Error(err)

@@ -166,6 +166,26 @@ in
           completion = true;
           args.node = cel "target.name";
         })
+        # Ends the stand-down of vip-release if the reboot was called off. Otherwise the node stays
+        # out of the VIP election for ten minutes. The run reads the node's facts before it holds
+        # the node and again only after a reboot. If the same run calls the reboot off, the node
+        # therefore still has the role vipHolder here, although it handed the VIPs off. After a
+        # reboot there is no stand-down to end.
+        #
+        # If a run is killed after vip-release, the next one reads the facts anew, and by them the
+        # node is no longer the holder. If that run calls the reboot off, it skips the action, and
+        # the ten minutes pass.
+        #
+        # A rollback, or an upgrade called off before the reboot, runs this descriptor on a node
+        # with an older image, which may lack the hook and then has no fact vip.resume.
+        #
+        # Only the target itself can answer, and the release of a node stops at the first action
+        # that fails. So the action comes last, and it runs only for a holder. If the holder cannot
+        # be reached, the run reports it as still held, although the actions above released it.
+        (hooks.vip-resume.on on.target {
+          when = cel "role.vipHolder && has(target.status.k8s.vip.resume)";
+          completion = true;
+        })
       ];
       # --8<-- [end:reboot]
       beforeDelivery = {

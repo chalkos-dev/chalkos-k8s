@@ -344,17 +344,21 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 	return serve(ctx, path, mux)
 }
 
-// VIPSocket is where chalkos-k8s vip answers the hook vip-release.
+// VIPSocket is where chalkos-k8s vip answers the hooks vip-release and vip-resume, and the agent
+// before the node leaves etcd.
 const VIPSocket = "/run/k8s/vip.sock"
 
-// ServeVIP answers the hooks of chalkos-k8s vip on the Unix socket path until ctx ends. POST
-// /vip/release makes the node stand down from the VIP election. Only root can read the socket, and
-// the hooks run as root.
+// ServeVIP answers the hooks and the agent on the Unix socket path of chalkos-k8s vip until ctx
+// ends. POST /vip/release makes the node stand down from the VIP election, and POST /vip/resume
+// ends that. Only root can read the socket, and the hooks run as root.
 func (a *Agent) ServeVIP(ctx context.Context, path string) error {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /vip/release", func(w http.ResponseWriter, r *http.Request) {
 		rel, err := a.ReleaseVIP(r.Context())
 		answer(w, rel, err)
+	})
+	mux.HandleFunc("POST /vip/resume", func(w http.ResponseWriter, _ *http.Request) {
+		answer(w, a.ResumeVIP(), nil)
 	})
 	return serve(ctx, path, mux)
 }

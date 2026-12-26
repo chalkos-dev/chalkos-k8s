@@ -107,7 +107,7 @@
     <rect class="cf-box" x="264" y="226" width="232" height="54" rx="5"/>
     <text class="cf-label" x="276" y="246">chalkos-k8s-hooks</text>
     <text class="cf-sub" x="276" y="261">a transient unit for each call</text>
-    <text class="cf-sub" x="276" y="274" data-label="hooks-note">33 hooks in one program</text>
+    <text class="cf-sub" x="276" y="274" data-label="hooks-note">34 hooks in one program</text>
   </g>
   <g data-part="units">
     <rect class="cf-box" x="506" y="226" width="232" height="54" rx="5"/>
