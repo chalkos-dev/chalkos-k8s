@@ -332,8 +332,9 @@ spec:
   clientCertificate: cluster
 ```
 
-`lab-cp2` and `lab-cp3` follow for the other endpoints. Apply the edge cluster's config, and its
-nodes pull through the lab's registry with their node certificates.
+`lab-cp2` and `lab-cp3` follow for the other endpoints. Apply the edge cluster's config. Its nodes
+then pull through the lab's registry with their node certificates: chalkd the OS images, and
+containerd the images of pods.
 
 A PEM copied by hand follows no rotation. A rotation's refresh phase gives the nodes certificates
 of the new CA, so the other cluster's pulls fail from then until its documents name the new CA:
@@ -345,7 +346,8 @@ of the new CA, so the other cluster's pulls fail from then until its documents n
 - When the edge cluster's CA rotates, do the same with the context `edge` and the lab's
   `readerCAs`.
 
-Hold off upgrades of the edge nodes between a rotation's refresh phase and that delivery.
+Hold off upgrades of the edge nodes between a rotation's refresh phase and that delivery. Their pods
+cannot pull new images through the lab's registry in that time either.
 
 ## List the images on every node
 

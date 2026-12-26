@@ -48,12 +48,12 @@ The following checks boot VMs separately. For example, run
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering |
 | `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |
+| `.#e2e.kube-proxy` | `e2e:kube-proxy` | Switch of a running cluster to images without kube-proxy |
 
 The `vm` label selects all three dedicated VM checks. The `e2e` label selects all
-end-to-end checks except those marked `nightlyOnly` (currently HA). It also runs the
-separate Docker container test, which brings up a cluster of container nodes, runs a pod and
-delivers a changed Addon document. Use `e2e:container` for just that test. Label selections
-combine, so adding `e2e:ha` alongside `e2e` includes HA.
+end-to-end checks except those marked `nightlyOnly` (currently HA and kube-proxy). It also
+runs the separate Docker container test. Use `e2e:container` for just that test. Label
+selections combine, so adding `e2e:ha` alongside `e2e` includes HA.
 
 ## Commit
 

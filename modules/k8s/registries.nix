@@ -18,13 +18,18 @@ in
   config = {
     # Writes a hosts.toml for each registry in the Mirror and Registry documents. containerd can
     # then also reach a registry over plain HTTP if its Registry allows it. The files replace
-    # /run/containerd/certs.d in one rename, so containerd never sees a mix of two configs or none
-    # at all. If a document cannot be read, the old files stay.
+    # /run/containerd/certs.d in one rename, so containerd never finds a half-written directory or
+    # none at all. A pull that runs during the exchange can still combine a hosts.toml of the old
+    # config with the files of the new one, and the next attempt reads the new files only. If a
+    # document cannot be read, the old files stay.
     #
     # The endpoints of the cluster registry come first, starting with the one this node serves
     # itself, which is found by the node's static addresses. containerd verifies them with the
-    # cluster CAs in /run/chalkos/node and presents the node's certificate. chalkd grants that to
-    # the unit and restarts it on renewal.
+    # cluster CAs in /run/chalkos/node.
+    #
+    # containerd presents the node's certificate to them and to the host of a Registry with
+    # clientCertificate: cluster. chalkd grants the certificate to the unit and restarts the unit
+    # on renewal.
     systemd.services.k8s-registry-mirrors = {
       description = "Write containerd's registry hosts from the config";
       chalkos.kinds = [
@@ -67,7 +72,9 @@ in
       };
     };
 
-    chalkos.secrets.grantTo."k8s-registry-mirrors.service" = lib.mkIf clusterRegistry [ "node" ];
+    # An image without the cluster registry needs the grant too, because any Registry can ask for
+    # the node's certificate.
+    chalkos.secrets.grantTo."k8s-registry-mirrors.service" = [ "node" ];
 
     # The unit reads its documents only when it starts. These are Mirror and Registry and, for the
     # cluster registry, ClusterRegistry and the Network documents with the node's static addresses.
