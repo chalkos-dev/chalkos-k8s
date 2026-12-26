@@ -36,7 +36,8 @@ The static pods of etcd, the API server, the controller-manager and the schedule
 - `k8s-prepare` renders them at boot on a control plane that is an etcd member, from its cluster,
   its addresses and its certificates.
 - The agent renders them when the node becomes an etcd member, by bootstrap or by join, and again
-  when it renews the control plane's certificates.
+  when it renews the control plane's certificates. When it starts, and about once an hour, it also
+  renders them if one is missing.
 
 Their certificates, keys and kubeconfigs are in `/run/k8s/pki`, on the tmpfs of `/run`, which the
 pods mount as `/etc/kubernetes/pki`. [Kubernetes certificates](certificates.md) explains how the
@@ -162,10 +163,12 @@ sequenceDiagram
     hook-->>chalkctl: OK once Node Ready and pods current
 ```
 
-The agent pins its addresses and marks the node bootstrapped before it starts anything. A failure
-after that point is retried by the next boot, and never initialises a second cluster. It then
+The agent pins its addresses and marks the node bootstrapped before it starts anything. It then
 renders the static pods with an etcd of one member, waits for the API server, and applies the
-add-ons and the objects of the node's `Addon` documents.
+add-ons and the objects of the node's `Addon` documents. A failure after the mark never initialises
+a second cluster. While the static pods cannot be rendered, the hook answers `RETRY` with the
+reason. Its next call after that renders them and starts the control plane, and so does a restart of
+the agent or a reboot.
 
 The agent refuses to bootstrap a node that may already belong to a cluster, so the node joins it
 instead. It refuses when:

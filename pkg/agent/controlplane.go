@@ -40,7 +40,7 @@ func (k *side) controlPlaneRenewal() *renewal.Renewal {
 		if err != nil {
 			return false, time.Time{}, err
 		}
-		// Static pods that still use the previous certificates are rendered at once.
+		// Static pods that are missing or still use the previous certificates are rendered at once.
 		stale, err := k.state.StaticPodsStale()
 		if err != nil {
 			return false, first.NotAfter, err
@@ -232,7 +232,8 @@ func (k *side) runControlPlaneOnce(ctx context.Context, applied func(n int)) err
 		return err
 	}
 	// A renewal that was interrupted after it replaced the certificates left the static pods on the
-	// previous ones. Unchanged manifests are not written, so this restarts nothing needlessly.
+	// previous ones, and a bootstrap that failed after its marker left none. If every pod is there
+	// and current, this writes nothing, so no pod restarts needlessly.
 	if err := k.state.RefreshStaticPods(); err != nil {
 		log.Printf("kubernetes: render the static pods: %v", err)
 	}

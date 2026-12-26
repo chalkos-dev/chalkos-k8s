@@ -41,7 +41,7 @@ The following checks boot VMs separately. For example, run
 
 | Nix target | PR label | Coverage |
 | --- | --- | --- |
-| `.#vmChecks.node` | `vm:node` | Control plane startup and kubelet registration |
+| `.#vmChecks.node` | `vm:node` | Bootstrap retried after a failure, kubelet registration and a missing static pod |
 | `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
 | `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
 | `.#e2e.cluster` | `e2e:cluster` | Cluster setup, changed Addon documents, rotation, a worker out of its cluster, and worker removal |

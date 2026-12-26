@@ -198,7 +198,7 @@ const controlPlaneCurrent = "current"
 // checkControlPlane checks that the control plane runs on its current files:
 // - the API server and etcd present the certificates in these files
 // - the API server is ready
-// - the static pods on disk are rendered from these files
+// - all static pods are on disk and rendered from these files
 // - each static pod's mirror pod is Ready and has the hash of the files in PKI that the pod mounts
 //
 // After the files are replaced, the pods run on the old ones until the kubelet restarts them. The
