@@ -137,9 +137,8 @@ The finish waits for two guards:
 | `finishAfter` | The cluster's longest token lifetime has not passed since the switch: `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default. It covers tokens held outside pods, such as those of `kubectl create token`. | Time. |
 | `tokensCurrent` | A pod that started before the switch may still hold a projected token of the old key, which its kubelet renews once the token is older than 80% of its lifetime or than 24 hours; or a Secret of type `kubernetes.io/service-account-token`, created before the switch, holds a token of the old key, which nothing signs again. It expects to pass within two hours. | Time, for the pods: it answers RETRY until the last renewal. Deleting and recreating the Secrets it names, which it answers DENIED for. |
 
-The `finishAfter` guard is longer than `--timeout`, so the command stops at the guards. The
-rotation of the e2e test, on a cluster of one control plane, reads as follows, with its file
-paths shortened:
+The `finishAfter` guard is longer than `--timeout`, so the command stops at the guards. On a
+cluster of one control plane, the rotation reads as follows, with its file paths shortened:
 
 ```console
 $ chalkctl rotate lab/serviceAccountKey --secrets=lab.json
@@ -268,9 +267,26 @@ kubectl --kubeconfig=admin.kubeconfig get nodes
   plane's API server does not start on its new files. `chalkctl logs cp1 --unit kubelet.service`
   and `chalkctl status cp1` show why. `its control plane: etcd runs on files the node replaced`
   means that the kubelet has not restarted that static pod yet, and the same commands show why.
-- `components-current` answers RETRY with `<n> add-on workloads did not restart with the current
-  Kubernetes CAs`: the restart of the add-ons failed. Continue with `--resume`, which restarts them
-  again.
+- `components-current` answers RETRY with `the add-ons' restart with the current Kubernetes CAs is
+  not over`: it names the add-ons that did not restart and, as `<namespace>/Pod/<name>`, their pods
+  from before the restart that still run. `kubectl get pods -A -l chalkos.dev/replace` lists these
+  pods too. Continue with `--resume`, which waits for an add-on whose pods are still being replaced
+  and restarts the others again.
+- One of these pods stays, because the new pod of its add-on does not become Ready: fix the add-on
+  and run `--resume`. To go on without it, wait until the `chalkctl` command has ended, delete the
+  named pod and then run `--resume`. While the command runs, deleting the pod does not help, because
+  the next attempt waits for the pod that took its place. The accept, the switch and the finish each
+  restart the add-ons, so the rotation stops at this add-on again in the next of these phases.
+- In the rotation of the service-account key, `restart-addons` does not end within its ten minutes:
+  an add-on does not roll out. `kubectl get pods -A -l chalkos.dev/replace` lists the old pods that
+  still run. If the rollout only takes longer, run `--resume`. If the add-on's new pod does not
+  become Ready, fix the add-on before that, or remove it from its `Addon` document and delete it
+  with kubectl. Deleting an old pod does not help in this rotation, because `--resume` then waits
+  for the pod that took its place.
+- `restart-addons` answers RETRY with `delete these pods, which may hold old CAs or tokens and which
+  no add-on replaces any more`: the Deployment, DaemonSet or StatefulSet of an add-on was deleted
+  during the restart, and its pods run on. Delete the pods it names. The rotation then goes on. If
+  the command has ended, run `--resume`.
 - The service-account key's finish waits at `finishAfter`: the cluster's token lifetime has not
   passed since the switch. Wait and run `--resume`, or pass `--finish-now` knowing that tokens not
   renewed yet are refused.

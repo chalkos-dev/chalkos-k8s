@@ -1,7 +1,7 @@
 lab/cas: the accept phase
   cp-1: gate components-current on cp-1: OK ""
   cp-1 applied the accept phase
-  cp-2: gate components-current on cp-2: RETRY "1 add-on workload did not restart with the current Kubernetes CAs: kube-system/Deployment/coredns"
+  cp-2: gate components-current on cp-2: RETRY "the add-ons' restart with the current Kubernetes CAs is not over: kube-system/Deployment/coredns"
   cp-2: hooks[0] restart-addons on cp-2: OK "restarted 4 workloads"
   cp-2: gate components-current on cp-2: OK ""
   cp-2 applied the accept phase

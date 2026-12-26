@@ -175,8 +175,8 @@ func WriteMaterials(t *testing.T, p knode.Paths, ms *nodev1.Materials) {
 	}
 }
 
-// Paths returns the Kubernetes files of a test node: those on STATE below stateDir, the others
-// below root.
+// Paths returns the Kubernetes files of a test node: the flavor's state directory below stateDir,
+// the others below root.
 func Paths(root, stateDir string) knode.Paths {
 	return knode.Paths{
 		StateDir:    filepath.Join(stateDir, "k8s"),

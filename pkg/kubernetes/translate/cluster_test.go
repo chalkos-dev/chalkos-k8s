@@ -135,6 +135,9 @@ func TestClusterRejects(t *testing.T) {
 		"protected kubelet flag": {minimal + kubetest.ClusterDoc("k", "{}") +
 			kubetest.NodeDoc("w", `{type: worker, kubeletExtraArgs: {anonymous-auth: "true"}}`),
 			`Node "w": kubeletExtraArgs: --anonymous-auth is set by chalkos and cannot be overridden`},
+		// Every node reads the Cluster document, so a worker refuses the flag too.
+		"protected etcd flag": {minimal + kubetest.ClusterDoc("k", `{extraArgs: {etcd: {client-cert-auth: "false"}}}`) + worker,
+			`Cluster "k": extraArgs: etcd --client-cert-auth is set by chalkos and cannot be overridden`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, err := config.NewSet(parseDocs(t, tc.yaml), allSchemas(t))
@@ -440,6 +443,7 @@ func TestClusterImagesRefusedBySchema(t *testing.T) {
 	}{
 		"no pause":                  {map[string]string{"pause": ""}, "missing property 'pause'"},
 		"no flannel":                {map[string]string{"flannel": ""}, "missing property 'flannel'"},
+		"no kube-proxy":             {map[string]string{"proxy": ""}, "missing property 'proxy'"},
 		"API server by digest only": {map[string]string{"apiServer": "registry.k8s.io/kube-apiserver" + digest}, "is not valid versioned-image-reference"},
 		"proxy without a version":   {map[string]string{"proxy": "registry.k8s.io/kube-proxy:latest"}, "is not valid versioned-image-reference"},
 		"flannel without registry":  {map[string]string{"flannel": "flannel:v0.28.9"}, "'flannel:v0.28.9' is not valid image-reference"},

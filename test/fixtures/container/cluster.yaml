@@ -10,7 +10,7 @@ spec:
     k8s-container: {source: {directory: images/k8s-container}}
   # The test writes a copy of the test secrets there.
   secrets: {file: {path: secrets.json}}
-  files: [../lab/cluster/k8s.yaml, registries.yaml]
+  files: [../lab/cluster/k8s.yaml, ../lab/cluster/addon.yaml, registries.yaml]
 ---
 apiVersion: fleet.chalkos.dev/v1alpha1
 kind: MachinePool

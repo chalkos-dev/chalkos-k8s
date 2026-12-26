@@ -278,8 +278,7 @@ func etcdStopped(ctx context.Context, c k8s.Cluster) error {
 }
 
 // errNoCluster refuses a request on a node whose config has no Kubernetes cluster for its image.
-// WriteConfig removes the cluster file in that case.
-var errNoCluster = errors.New("the node's config gives no Kubernetes cluster for this image")
+var errNoCluster = knode.ErrNoCluster
 
 // cluster reads the node's cluster file. It returns errNoCluster when the file does not exist.
 func (k *side) cluster() (k8s.Cluster, error) {

@@ -129,7 +129,8 @@ and workers boot the same image:
   kubelet client certificate issued for its name.
 
 A node whose config holds neither a `Node` nor a `Cluster` document is in no cluster.
-`k8s-prepare` and the kubelet do not start, and its status says
+`k8s-prepare` has nothing to prepare there, and the kubelet does not start. The node's boot is
+healthy all the same, and its status says
 `kubernetes: no cluster: the node's config gives none for this image`. A config that holds one of
 the two documents without the other is refused:
 
@@ -433,7 +434,9 @@ in the middle of a sweep. A push whose layers went up before the collection and 
 comes after it fails, and is pushed again. A second collection asked for while one runs gets 409.
 A collection runs to its end even when its client goes away. The hooks of these operations reach
 the registry through its socket, `/run/k8s-registry/registry.sock`, which serves reads, deletions
-of manifests by digest and collections to the registry's group alone.
+of manifests by digest and collections to the registry's group alone. They read from the node's
+output `k8s-registry` whether it serves the registry, because systemd removes the socket whenever
+the registry stops.
 [Serve images from the cluster registry](../k8s/cluster-registry.md) gives the steps.
 
 ## Pods pull private images with node credentials

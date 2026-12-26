@@ -15,6 +15,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -196,6 +197,54 @@ func TestPrepareWithoutShare(t *testing.T) {
 }
 
 // --8<-- [end:without-share]
+
+// TestPrepareWithoutACluster checks that the preparation succeeds on a node whose config gives no
+// cluster, whether or not the node holds materials, and removes the kubelet's files of an earlier
+// cluster. The boot's health check requires k8s-prepare.service to be active on every node.
+func TestPrepareWithoutACluster(t *testing.T) {
+	k := secrets(t)
+	for _, tc := range []struct {
+		name      string
+		kind      string
+		materials *k8ssecrets.KubernetesSecrets
+	}{
+		{"worker without materials", kubernetes.KindWorker, nil},
+		{"worker with materials", kubernetes.KindWorker, k},
+		{"control plane with materials", kubernetes.KindControlPlane, k},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testNode(t, tc.kind, "n1", tc.materials)
+			if err := s.Prepare(now, picked, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{s.Cluster, s.NodeFile} {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, s.PrepareError(), "the reason of an earlier failure\n")
+			firewall := &recordingFirewall{}
+			if err := s.Prepare(now, picked, firewall.allow); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{s.KubeletDir(), s.NodeIP(), s.VXLAN(), s.PrepareError()} {
+				if exists(path) {
+					t.Errorf("%s outlived the node's cluster", path)
+				}
+			}
+			if !slices.Equal(firewall.calls, []string{"no address"}) {
+				t.Errorf("firewall calls %q", firewall.calls)
+			}
+			if !exists(s.PreparedMarker()) {
+				t.Error("a node without a cluster is not marked prepared")
+			}
+			// The static pods of the earlier cluster run until the reboot and mount the certificates.
+			if tc.kind == kubernetes.KindControlPlane && (!exists(s.PKI) || !exists(s.Manifests())) {
+				t.Error("the preparation removed the control plane's files")
+			}
+		})
+	}
+}
 
 func TestPrepareWorker(t *testing.T) {
 	k := secrets(t)
@@ -960,7 +1009,7 @@ func staticPods(t *testing.T, s State) []string {
 	return names
 }
 
-// Once etcd was initialised, an empty data directory means that VAR was reset or lost. A new etcd
+// Once etcd was initialised, an empty data directory means that etcd's data was lost. A new etcd
 // would start a second, empty cluster.
 func TestPrepareRefusesMissingEtcdData(t *testing.T) {
 	s := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
@@ -1335,6 +1384,69 @@ func TestReadGrantedCrossCertificate(t *testing.T) {
 	}
 	if share.CACross == "" || share.CACross != s.CrossSignedOf("ca") {
 		t.Errorf("the control plane holds the cross certificate %q, want the secrets file's", share.CACross)
+	}
+}
+
+// TestReadSecretsMixedDeliveries reads what k8s-agent finds when systemd replaces the unit's
+// credentials during a read: some files are from the old delivery and the others from the new one.
+// Here the files change one at a time, so that every CA once has only a new certificate and once
+// only a new key.
+//
+// Such a CA is refused. Any other mix is read, because whole materials of two deliveries fit
+// together. That is why the agent has to be restarted after the reload. A read after the last file
+// returns the new delivery, so nothing is kept from the mixes.
+func TestReadSecretsMixedDeliveries(t *testing.T) {
+	cas := []string{kpki.MaterialCA, kpki.MaterialEtcdCA, kpki.MaterialFrontProxyCA, kpki.MaterialKubeletServingCA}
+	for _, order := range []struct {
+		name    string
+		reverse bool
+	}{{"certificates before keys", false}, {"keys before certificates", true}} {
+		t.Run(order.name, func(t *testing.T) {
+			node := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
+			delivered := testNode(t, kubernetes.KindControlPlane, "cp1", secrets(t))
+			want, err := delivered.ReadSecrets()
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries, err := os.ReadDir(delivered.Credentials)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var files []string
+			for _, entry := range entries {
+				files = append(files, entry.Name())
+			}
+			if order.reverse {
+				slices.Reverse(files)
+			}
+			replaced := map[string]bool{}
+			refused := 0
+			for _, file := range files {
+				data, err := os.ReadFile(filepath.Join(delivered.Credentials, file))
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(t, filepath.Join(node.Credentials, file), string(data))
+				replaced[file] = true
+				mixed := slices.ContainsFunc(cas, func(ca string) bool {
+					return replaced[credentialPrefix+ca+".cert.pem"] != replaced[credentialPrefix+ca+".key.pem"]
+				})
+				got, err := node.ReadSecrets()
+				switch {
+				case mixed && err == nil:
+					t.Errorf("after %s: read a CA whose certificate and key are from two deliveries", file)
+				case mixed:
+					refused++
+				case err != nil:
+					t.Errorf("after %s: %v", file, err)
+				case len(replaced) == len(files) && !reflect.DeepEqual(got, want):
+					t.Error("after the last file: did not read the new delivery")
+				}
+			}
+			if refused != len(cas) {
+				t.Errorf("refused %d reads, want one for each of the CAs %v", refused, cas)
+			}
+		})
 	}
 }
 

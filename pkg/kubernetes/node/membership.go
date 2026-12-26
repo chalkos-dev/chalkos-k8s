@@ -1,6 +1,7 @@
 package node
 
-// Membership is a control-plane node's state in etcd, as recorded by its markers on STATE.
+// Membership is a control-plane node's state in etcd, as recorded by its markers in StateDir, which
+// is on VAR.
 type Membership int
 
 const (
@@ -39,7 +40,7 @@ type Leftovers struct {
 	// EtcdData is set when etcd's data directory is not empty.
 	EtcdData bool
 	// EtcdDataMissing is set when etcd was initialised but its data directory is empty, for example
-	// after VAR was reset.
+	// after /var/lib/etcd alone was emptied. A reset of VAR removes the marker with the data.
 	EtcdDataMissing bool
 }
 

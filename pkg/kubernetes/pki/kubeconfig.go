@@ -3,7 +3,6 @@ package pki
 import (
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
@@ -115,13 +114,4 @@ func (k Kubeconfig) Encode() ([]byte, error) {
 		return nil, err
 	}
 	return append(data, '\n'), nil
-}
-
-// IssueAdmin issues a client certificate in the group that the built-in manifests bind to
-// cluster-admin. This binding can be revoked in RBAC, unlike the rights of system:masters.
-func IssueAdmin(ca pki.CertKey, name string, ttl time.Duration, now time.Time) (pki.CertKey, error) {
-	if ttl <= 0 {
-		return pki.CertKey{}, errors.New("the validity must be positive")
-	}
-	return pki.IssueLeaf(ca, pki.Leaf{CommonName: name, Organization: []string{ClusterAdminGroup}, Client: true, Validity: ttl}, now)
 }

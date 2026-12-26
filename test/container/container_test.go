@@ -2,7 +2,7 @@
 // control plane and a worker run as privileged containers on their own Docker network, at the
 // addresses of the lab's VMs. They pull every image from a registry container on that network.
 // chalkctl node state writes their state, chalkctl config apply brings the cluster up, and a pod
-// runs on the worker.
+// runs on the worker. Another config apply then changes an Addon document of the running cluster.
 //
 // The flake's app container-test runs it with these variables, without which the test is skipped:
 //   - CHALKOS_K8S_CONTAINER_IMAGE: the output of the container image.
@@ -115,6 +115,7 @@ func TestKubernetesContainers(t *testing.T) {
 	cs := adminClient(t, chalkctl)
 	labtest.WaitFor(t, 5*time.Minute, "cp1 and w1 Ready", func() error { return nodesReady(ctx, cs, "cp1", "w1") })
 	runPod(t, cs)
+	changeAddon(t, cs, chalkctl, file)
 	for _, n := range nodes {
 		out, err := chalkctl(t.Context(), "status", n.name)
 		if err != nil || strings.Contains(out, "failed unit") || !strings.Contains(out, "platform container") {
@@ -320,6 +321,76 @@ func runPod(t *testing.T, cs kubernetes.Interface) {
 		}
 		return nil
 	})
+}
+
+// changeAddon delivers a changed Addon document to cp1, whose bring-up applied the object of
+// test/fixtures/lab/cluster/addon.yaml. The delivery only reloads the agent. systemd then has to
+// replace the unit's credentials inside the container, and the agent has to read the changed
+// document in the running process and apply its object.
+func changeAddon(t *testing.T, cs kubernetes.Interface, chalkctl func(context.Context, ...string) (string, error), file string) {
+	t.Helper()
+	applied := func(delivery string) error {
+		configMap, err := cs.CoreV1().ConfigMaps("default").Get(t.Context(), "addon", metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		if got := configMap.Data["delivery"]; got != delivery {
+			return fmt.Errorf("the ConfigMap addon is from the %s delivery, want the %s", got, delivery)
+		}
+		return nil
+	}
+	// If systemd cannot replace the credentials, config apply can still succeed, and only the unit's
+	// journal has the reason. t.Context() has ended by the time of the cleanup.
+	t.Cleanup(func() {
+		if t.Failed() {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			_, _ = chalkctl(ctx, "logs", "cp1", "--unit", "k8s-agent.service")
+		}
+	})
+	labtest.WaitFor(t, time.Minute, "the Addon document's object after the bring-up", func() error { return applied("first") })
+	starts := agentStarts(t, chalkctl)
+	path := filepath.Join(filepath.Dir(file), "..", "lab", "cluster", "addon.yaml")
+	document, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(document), "delivery: first", "delivery: second", 1)
+	if changed == string(document) {
+		t.Fatalf("%s has no delivery: first to change", path)
+	}
+	if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Only a control plane applies the object. A delivery to w1 too would take another minute, in
+	// which chalkctl watches the cluster's health.
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
+	defer cancel()
+	if _, err := chalkctl(ctx, "config", "apply", "cp1"); err != nil {
+		t.Fatalf("config apply of the changed Addon document: %v", err)
+	}
+	labtest.WaitFor(t, 2*time.Minute, "the changed Addon document's object", func() error { return applied("second") })
+	// A restarted agent reads the changed document in any case. The object would then say nothing
+	// about the reload.
+	if got := agentStarts(t, chalkctl); got != starts {
+		t.Errorf("cp1 had started the agent %d times before the changed Addon document and %d times after it, want no restart", starts, got)
+	}
+}
+
+// agentStarts returns how often systemd has started k8s-agent.service on cp1 since the container
+// started. The journal has every restart. The output of config apply lacks those that chalkd makes
+// for changed materials and those after a crash.
+func agentStarts(t *testing.T, chalkctl func(context.Context, ...string) (string, error)) int {
+	t.Helper()
+	out, err := chalkctl(t.Context(), "logs", "cp1", "--unit", "k8s-agent.service")
+	if err != nil {
+		t.Fatalf("logs of k8s-agent.service on cp1: %v", err)
+	}
+	starts := strings.Count(out, "systemd[1]: Started ")
+	if starts == 0 {
+		t.Fatal("the journal of cp1 has no start of k8s-agent.service")
+	}
+	return starts
 }
 
 // load pipes the output of the program stream into docker load and returns the image's name and

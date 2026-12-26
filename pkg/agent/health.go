@@ -17,11 +17,16 @@ import (
 // kubelet must be healthy and the Node registered. On a bootstrapped control plane, the etcd member
 // must answer, the API server must be ready and the kubelet healthy.
 //
-// decided is false for a node without materials and for a control plane that is not an etcd member
-// yet. The boot's other checks then decide. If decided is true, err says why the node is not
-// healthy.
+// decided is false for a node in no cluster, for a node without materials and for a control plane
+// that is not an etcd member yet. The boot's other checks then decide. If decided is true, err says
+// why the node is not healthy.
 func (a *Agent) Health(ctx context.Context) (decided bool, err error) {
 	k := a.k
+	// A node in no cluster may still hold materials, so this comes first.
+	c, clusterErr := k.cluster()
+	if errors.Is(clusterErr, errNoCluster) {
+		return false, nil
+	}
 	if _, err := k.state.ReadSecrets(); errors.Is(err, knode.ErrNoMaterials) {
 		return false, nil
 	}
@@ -31,9 +36,8 @@ func (a *Agent) Health(ctx context.Context) (decided bool, err error) {
 	case prep.problem() != "":
 		return true, errors.New(prep.problem())
 	}
-	c, err := k.cluster()
-	if err != nil {
-		return true, err
+	if clusterErr != nil {
+		return true, clusterErr
 	}
 	if c.Kind == k8s.KindWorker {
 		if err := k.kubeletHealthy(ctx); err != nil {

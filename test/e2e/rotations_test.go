@@ -18,30 +18,100 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/lab/labtest"
 )
 
-// rotations rotates the service-account key and then the Kubernetes CAs with chalkctl rotate, which
-// runs all phases without a pause.
+// stoppedRotation delivers a changed Addon document and changed materials to cp1 in one config
+// apply. While a control plane keeps its image, only a rotation changes its materials, and it
+// delivers them without documents. But a rotation can stop before a node has them. The next config
+// apply then brings the node both.
+//
+// The rotation of the service-account key stops here because its calls to cp1 may take only 1ns.
+// By then chalkctl has recorded the accept phase in the secrets file. The phase rotations resumes
+// it.
+//
+// chalkd first reloads the agent for the document, which loads the new materials too, and then
+// restarts it for the materials. Whether the object is applied before or after the restart is open,
+// so the test does not check it. The restart alone would bring the object too, so the phase addon
+// and not this one tests the reload.
+func (c *kubernetesCluster) stoppedRotation(t *testing.T) {
+	target := clusterName + "/serviceAccountKey"
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "rotate", target, "--timeout", "1ns")
+	if err == nil || !strings.Contains(out, "the accept phase of rotation "+target+" stopped: cp1: ") {
+		t.Fatalf("rotate %s with a timeout of 1ns: %v, want a stop at cp1 in the accept phase:\n%s", target, err, out)
+	}
+	secrets, err := labtest.ReadSecrets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The version tells the materials of the accept phase from those before it. A unit that does not
+	// run with them would follow it on the line.
+	current := fmt.Sprintf("materials: cluster %s, store version %d", clusterName, secrets.StoreVersion)
+	if got := c.materialsLine(t, "cp1"); got == current {
+		t.Fatalf("the stopped rotation delivered cp1 its materials: %s", got)
+	}
+
+	changeAddon(t, "second", "third")
+	// Only a control plane applies the object, so w1 keeps its config.
+	out, err = labtest.ChalkctlAt(t, nil, c.file, "config", "apply", "cp1")
+	if err != nil {
+		t.Fatalf("config apply of the changed Addon document and materials: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "cp1: config 0 added, 0 removed, 1 changed") {
+		t.Errorf("config apply did not deliver the changed Addon document:\n%s", out)
+	}
+	// chalkctl prints this when it delivers materials on their own.
+	if strings.Contains(out, "materials cp1") {
+		t.Errorf("config apply delivered the materials apart from the Addon document:\n%s", out)
+	}
+	if got := c.materialsLine(t, "cp1"); got != current {
+		t.Errorf("cp1's status after the delivery has %q, want %q", got, current)
+	}
+	labtest.WaitFor(t, 2*time.Minute, "the object of the Addon document delivered with materials", func() error { return c.addonApplied(t, "third") })
+	labtest.WaitFor(t, 3*time.Minute, "cp1 and w1 Ready", func() error { return nodesReady(t.Context(), c.cs, "cp1", "w1") })
+	c.status(t)
+}
+
+// materialsLine returns the line of the node's status about its materials. It has the version of
+// the secrets file they are from and the units that do not run with them, such as an agent that was
+// not restarted since they changed.
+func (c *kubernetesCluster) materialsLine(t *testing.T, node string) string {
+	t.Helper()
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "status", node)
+	if err != nil {
+		t.Fatalf("status of %s: %v\n%s", node, err, out)
+	}
+	for line := range strings.Lines(out) {
+		if strings.HasPrefix(line, "materials: ") {
+			return strings.TrimSpace(line)
+		}
+	}
+	t.Fatalf("the status of %s has no line about its materials:\n%s", node, out)
+	return ""
+}
+
+// rotations finishes the rotation of the service-account key that the phase stopped-rotation left,
+// and then rotates the Kubernetes CAs. chalkctl rotate runs all phases without a pause.
 func (c *kubernetesCluster) rotations(t *testing.T) {
 	c.rotateServiceAccountKey(t)
 	c.rotateCAs(t)
 }
 
-// rotateServiceAccountKey rotates the service-account key. cp1 goes through accept, switch and
-// refresh, and the add-ons restart. The finish waits for its guards, one of which is the token
-// lifetime. --finish-now removes the old key without that wait. A token signed by the old key is
-// accepted until the finish and refused after it. One signed by the new key is accepted.
+// rotateServiceAccountKey resumes the rotation of the service-account key. cp1 already holds the
+// materials of the accept phase. It goes through switch and refresh, and the add-ons restart. The
+// finish waits for its guards, one of which is the token lifetime. --finish-now removes the old key
+// without that wait. A token signed by the old key is accepted until the finish and refused after
+// it. One signed by the new key is accepted.
 func (c *kubernetesCluster) rotateServiceAccountKey(t *testing.T) {
 	old := c.saToken(t)
 	if err := c.tokenAuthenticates(t, old); err != nil {
-		t.Fatalf("a token of the old key before the rotation: %v", err)
+		t.Fatalf("a token of the old key before the switch: %v", err)
 	}
 	target := clusterName + "/serviceAccountKey"
-	out, err := labtest.ChalkctlAt(t, nil, c.file, "rotate", target)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "rotate", target, "--resume")
 	if err != nil {
-		t.Fatalf("rotate %s: %v\n%s", target, err, out)
+		t.Fatalf("rotate %s --resume: %v\n%s", target, err, out)
 	}
 	for _, line := range []string{"components-current on cp1: OK", "restart-addons on cp1: OK", "the finish waits for", "  finishAfter: ", "--finish-now finishes it now."} {
 		if !strings.Contains(out, line) {
-			t.Errorf("rotate %s did not print %q:\n%s", target, line, out)
+			t.Errorf("rotate %s --resume did not print %q:\n%s", target, line, out)
 		}
 	}
 	if err := c.tokenAuthenticates(t, old); err != nil {
@@ -70,14 +140,14 @@ func (c *kubernetesCluster) rotateServiceAccountKey(t *testing.T) {
 // CA, and for the server pod, which read the old CA when it started. Once the kubeconfig is written
 // again and the pod is deleted, --resume finishes the rotation. The new kubeconfig then reaches the
 // API server.
+//
+// On the way to the finish, an add-on that cannot roll out holds the accept, as
+// rotatePastBrokenAddon describes.
 func (c *kubernetesCluster) rotateCAs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	c.cs = c.adminClient(t, path)
 	target := clusterName + "/cas"
-	out, err := labtest.ChalkctlAt(t, nil, c.file, "rotate", target)
-	if err != nil {
-		t.Fatalf("rotate %s: %v\n%s", target, err, out)
-	}
+	out := c.rotatePastBrokenAddon(t, target)
 	for _, line := range []string{"restart-addons on cp1: OK", "renew-kubelet-serving on w1: OK", "the finish waits for", "  outputs: ", path,
 		"podsTrustCA (pods-trust-ca on cp1): DENIED", "default/server", "--resume finishes the rotation"} {
 		if !strings.Contains(out, line) {

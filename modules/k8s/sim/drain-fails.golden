@@ -1,0 +1,13 @@
+== run uncordoned
+wave 1: w-1
+cluster: health OK
+cluster: settle 1m: OK
+w-1: beforeReboot action drain on cp-1: DENIED k8s/DRAIN_FAILED "drain w-1: evictions refused: default/web-1: the eviction is malformed"
+w-1: afterReboot action uncordon on cp-1: OK ""
+run Failed: cp-1: drain on cp-1 denied it: k8s/DRAIN_FAILED: drain w-1: evictions refused: default/web-1: the eviction is malformed
+== run cordoned
+wave 1: w-2
+cluster: health OK
+cluster: settle 1m: OK
+w-2: beforeReboot action drain on cp-1: DENIED k8s/DRAIN_FAILED "drain w-2: evictions refused: default/web-1: the eviction is malformed"
+run Failed: cp-1: drain on cp-1 denied it: k8s/DRAIN_FAILED: drain w-2: evictions refused: default/web-1: the eviction is malformed; releasing it failed: cp-1: uncordon on cp-1: internal: hook failed: the API server does not answer; it stays cordoned; run the command again to wait for it and release it

@@ -7,6 +7,13 @@
 # Control planes receive every material with its key, and the node issuer for renewing node
 # certificates. Workers receive only the certificates of the Kubernetes CA and the kubelet serving
 # CA, and their kubelet's certificate. node.nix grants them to k8s-prepare.
+#
+# Nothing on a worker verifies a certificate with the kubelet serving CA, because the API server
+# alone trusts it. A worker holds its certificate so that chalkctl status lists when the CA that
+# issued the kubelet's serving certificate expires. Do not drop it from the share alone:
+# k8s-prepare takes a worker without it for a node without materials and removes the kubelet's
+# files. Even once k8s-prepare no longer needs it, a rollback to an older image would do that,
+# because the node keeps the materials it holds.
 { chalkosLib, ... }:
 let
   inherit (chalkosLib) cel;
