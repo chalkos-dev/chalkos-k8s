@@ -270,7 +270,17 @@ leave with a message such as
 `without cp3 etcd has 2 voters, 1 healthy, fewer than the 2 a quorum needs`. Bring the unhealthy
 member back first; [`chalkctl k8s etcd-members`](../reference/operations.md#etcd-members) shows
 which one it is. A remove phase that fails retires nothing, so the same command run again
-continues, also when the node had left etcd already.
+continues, also when the node had left etcd already. The drain cordons the node, and the remove
+phase has no step that uncordons it. To keep a node whose drain or leave was refused, uncordon it
+and remove the annotation with which the drain marked its cordon:
+
+```sh
+kubectl uncordon cp3
+kubectl annotate node cp3 chalkos.dev/upgrade-cordon-
+```
+
+If the annotation stays, the node's next rolling reboot takes a later `kubectl cordon` for the
+drain's own and undoes it.
 
 ## Replace a failed machine
 

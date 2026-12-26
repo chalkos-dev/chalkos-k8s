@@ -198,8 +198,8 @@ func TestDrainKeepsAnOperatorsCordon(t *testing.T) {
 }
 
 // TestDrainWaitsForTheBudget checks that a drain gives up when a PodDisruptionBudget never allows
-// the eviction. The error has the pod and the reason, and the node stays cordoned. Another control
-// plane would do no better, so the error is not reported as a timeout.
+// the eviction. The error has the pod and the reason, and the drain leaves the node cordoned.
+// Another control plane would do no better, so the error is not reported as a timeout.
 func TestDrainWaitsForTheBudget(t *testing.T) {
 	l := newDrainLab(t, 1000, w1(false))
 	_, err := l.drain(1)
@@ -234,8 +234,8 @@ func TestDrainRefusals(t *testing.T) {
 }
 
 // TestDrainRefused checks that a drain stops at once when the API server finally refuses evictions.
-// The error has each pod and the reason, and the node stays cordoned. Another control plane would
-// be refused too.
+// The error has each pod and the reason, and the drain leaves the node cordoned. Another control
+// plane would be refused too.
 func TestDrainRefused(t *testing.T) {
 	l := newDrainLab(t, 0, w1(false))
 	l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
@@ -250,7 +250,7 @@ func TestDrainRefused(t *testing.T) {
 	start := time.Now()
 	_, err := l.drain(30)
 	if !refused(err, ReasonDrainFailed) || !strings.Contains(err.Error(), "default/web-1: ") || !strings.Contains(err.Error(), "not allowed") ||
-		!strings.Contains(err.Error(), "default/guarded: ") || !strings.Contains(err.Error(), "malformed") || !strings.Contains(err.Error(), "stays cordoned") {
+		!strings.Contains(err.Error(), "default/guarded: ") || !strings.Contains(err.Error(), "malformed") {
 		t.Errorf("drain = %v", err)
 	}
 	if d := time.Since(start); d > 5*time.Second {
@@ -258,6 +258,38 @@ func TestDrainRefused(t *testing.T) {
 	}
 	if !l.node(t).Spec.Unschedulable {
 		t.Error("w1 is not cordoned")
+	}
+}
+
+// TestDrainErrorsLeaveOutTheCordon checks the whole error of a drain that is refused and of one
+// that fails. The drain leaves the node cordoned both times, but the error does not say so, because
+// a rolling reboot uncordons the node after a failed drain.
+func TestDrainErrorsLeaveOutTheCordon(t *testing.T) {
+	for name, test := range map[string]struct {
+		eviction error
+		want     string
+	}{
+		"refused": {
+			eviction: apierrors.NewBadRequest("the eviction is malformed"),
+			want:     "drain w1: evictions refused: default/web-1: the eviction is malformed",
+		},
+		"failed": {
+			eviction: errors.New("connection refused"),
+			want:     "drain w1: evict default/web-1: connection refused",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			l := newDrainLab(t, 0, w1(false))
+			l.onEviction(func(ev *policyv1.Eviction) (bool, error) {
+				return ev.Name == "web-1", test.eviction
+			})
+			if _, err := l.drain(30); err == nil || err.Error() != test.want {
+				t.Errorf("drain = %v, want %s", err, test.want)
+			}
+			if n := l.node(t); !n.Spec.Unschedulable || n.Annotations[upgradeCordon] != "true" {
+				t.Errorf("w1 is not cordoned and marked: %+v", n)
+			}
+		})
 	}
 }
 
