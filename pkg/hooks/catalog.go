@@ -139,7 +139,13 @@ func (s *catalogScan) page(ctx context.Context, path, field string) ([]string, s
 		return nil, "", fmt.Errorf("%w: more than %d pages", errCatalogLimit, maxPages)
 	}
 	s.pages++
-	resp, err := registryDo(ctx, s.client, http.MethodGet, path, http.StatusOK)
+	accepted := []int{http.StatusOK}
+	if field == "tags" {
+		// A repository whose images were all pushed by digest has no tags, and the registry answers
+		// 404 NAME_UNKNOWN for them.
+		accepted = append(accepted, http.StatusNotFound)
+	}
+	resp, err := registryDo(ctx, s.client, http.MethodGet, path, accepted...)
 	if err != nil {
 		return nil, "", err
 	}
@@ -153,6 +159,9 @@ func (s *catalogScan) page(ctx context.Context, path, field string) ([]string, s
 		return nil, "", fmt.Errorf("%w: more than %d bytes per page or %d total", errCatalogLimit, maxPageBytes, maxListingBytes)
 	}
 	s.bytes += len(body)
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, "", nil
+	}
 	var page map[string]json.RawMessage
 	if err := json.Unmarshal(body, &page); err != nil {
 		return nil, "", fmt.Errorf("read %s: %w", field, err)

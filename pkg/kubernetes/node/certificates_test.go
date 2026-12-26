@@ -329,8 +329,8 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 		t.Errorf("stale = %v, %v after rendering", stale, err)
 	}
 
-	// The control-plane loop renders the static pods when it starts. Unchanged manifests are not
-	// written.
+	// The control-plane loop renders the static pods when it starts. If all are current, it writes
+	// none.
 	if files, err = kpki.ControlPlane(in.secrets, in.cluster, in.node, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -354,6 +354,89 @@ func TestRenewControlPlaneRendersAfterAnInterruptedSwap(t *testing.T) {
 	}
 	if again, err := os.Stat(filepath.Join(s.Manifests(), "kube-apiserver.json")); err != nil || !again.ModTime().Equal(info.ModTime()) || !os.SameFile(info, again) {
 		t.Error("RefreshStaticPods wrote manifests that had not changed")
+	}
+}
+
+// A static pod can be missing on a bootstrapped node, for example because the bootstrap failed after
+// it wrote its marker. RefreshStaticPods then renders it, so the node recovers without a reboot. The
+// other static pods keep their content.
+func TestRefreshStaticPodsRendersMissingPods(t *testing.T) {
+	removeScheduler := func(t *testing.T, s State) {
+		if err := os.Remove(filepath.Join(s.Manifests(), "kube-scheduler.json")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	removeAll := func(t *testing.T, s State) {
+		if err := os.RemoveAll(s.Manifests()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, remove := range map[string]func(*testing.T, State){"one pod": removeScheduler, "all pods": removeAll} {
+		t.Run(name, func(t *testing.T) {
+			s := bootstrappedControlPlane(t)
+			want, err := readDir(s.Manifests())
+			if err != nil {
+				t.Fatal(err)
+			}
+			remove(t, s)
+			if stale, err := s.StaticPodsStale(); err != nil || !stale {
+				t.Errorf("stale = %v, %v with missing static pods", stale, err)
+			}
+			if err := s.RefreshStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+			got, err := readDir(s.Manifests())
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, content := range want {
+				if !bytes.Equal(got[name], content) {
+					t.Errorf("%s is missing or has other content than before", name)
+				}
+			}
+			if len(got) != len(want) {
+				t.Errorf("static pods %v, want %d", staticPods(t, s), len(want))
+			}
+			if stale, err := s.StaticPodsStale(); err != nil || stale {
+				t.Errorf("stale = %v, %v after rendering", stale, err)
+			}
+		})
+	}
+}
+
+// Missing static pods stay missing on a node that must not run the control plane: one that is not
+// bootstrapped, one that left etcd, and one that lost etcd's data, where etcd would start a second
+// cluster.
+func TestRefreshStaticPodsKeepsPodsAway(t *testing.T) {
+	for name, tc := range map[string]struct {
+		change func(*testing.T, State)
+		want   error
+	}{
+		"not bootstrapped": {change: func(t *testing.T, s State) {
+			if err := os.Remove(s.BootstrappedMarker()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"left etcd": {change: func(t *testing.T, s State) {
+			if err := s.MarkLeft(time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		"without etcd's data": {change: func(t *testing.T, s State) { write(t, s.EtcdInitialisedMarker(), "") }, want: ErrEtcdDataMissing},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := bootstrappedControlPlane(t)
+			tc.change(t, s)
+			if err := s.RemoveStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.RefreshStaticPods(); !errors.Is(err, tc.want) {
+				t.Errorf("RefreshStaticPods() = %v, want %v", err, tc.want)
+			}
+			if pods := staticPods(t, s); len(pods) != 0 {
+				t.Errorf("rendered %v", pods)
+			}
+		})
 	}
 }
 

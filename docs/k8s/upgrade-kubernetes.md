@@ -212,8 +212,9 @@ unhealthy. Bring it back, then run the same command again. A control plane that 
 holds the check with `etcd member cp3 is a learner yet; it joins first`.
 
 A control plane that renews its certificates restarts its etcd member, and so does a reboot. Each
-takes etcd's restart reservation first, so only one member restarts at a time. The check counts
-the member of the node that holds the reservation as unhealthy and names it:
+takes etcd's restart reservation first, so these two never restart two members at once. A delivery
+that restarts etcd does not take it. The check counts the member of the node that holds the
+reservation as unhealthy and names it:
 `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds
 etcd's restart reservation`. A renewal holds the reservation until its member is a healthy voter
 and serves the renewed certificate, five minutes at most. A rebooting control plane holds it until
@@ -261,9 +262,10 @@ pods <pods> have emptyDir volumes, whose data an eviction deletes; pass --set k8
 ```
 
 Pass `--set k8s.deleteEmptyDir=true` when that data may be lost. A budget that allows no eviction
-within the five minutes stops the run, with `drain <node>: pods <pods> still run: <why>; it stays
-cordoned`. `kubectl get pdb -A` shows the budget whose `ALLOWED DISRUPTIONS` is 0. Make room for
-the pods, or change the budget, then run the same command again: it continues where it stopped.
+within the five minutes stops the run, with `drain <node>: pods <pods> still run: <why>`. The run
+uncordons the node before it ends. `kubectl get pdb -A` shows the budget whose `ALLOWED DISRUPTIONS`
+is 0. Make room for the pods, or change the budget, then run the same command again: it continues
+where it stopped.
 
 A node that was cordoned before the run, by `kubectl cordon` for example, stays cordoned after it,
 and the drain's answer reads `was cordoned before and stays so`. The uncordon touches only nodes a
@@ -332,8 +334,8 @@ versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
   k8s.deleteEmptyDir=true to evict them`: pass the flag when the data may be lost.
 - `etcd member cp3 is a learner yet; it joins first`: a control plane is still joining. Run the
   command again once it has joined.
-- `drain w1: pods ... still run: ...; it stays cordoned`: a PodDisruptionBudget allowed no
-  eviction in time. `kubectl get pdb -A` shows it.
+- `drain w1: pods ... still run: ...`: a PodDisruptionBudget allowed no eviction in time.
+  `kubectl get pdb -A` shows it.
 - `images.apiServer: ... minors newer than the API server ...`: the config skips a minor. Name the
   next minor first, and roll the control plane out once per minor.
 - `w1: the image's kubelet ... would be newer than the API server ...`: roll the control plane out

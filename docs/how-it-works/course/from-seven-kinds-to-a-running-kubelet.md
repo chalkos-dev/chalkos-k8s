@@ -80,7 +80,7 @@ each step, say which box acts next and what it needs to find.
    starts. `k8s-registry-mirrors.service` writes a `hosts.toml` for each registry below
    `/run/containerd/certs.d`. containerd runs, and nothing asks it for a pod.
    { data-lit="f-cconfig" data-set="cconfig=written containerd=active" data-text="containerd-note='runs, and has no pods'" }
-4. `k8s-prepare.service` starts, because `cluster.json` exists. It reads its credentials and finds
+4. `k8s-prepare.service` starts and finds `cluster.json`. It reads its credentials and finds
    none. It logs `the node has no Kubernetes materials`, writes no file for the kubelet and
    marks the node as prepared all the same. `kubelet.service` finds no kubeconfig, so its
    condition fails. The node's status reads `kubernetes: worker, no materials`.
@@ -198,8 +198,8 @@ Answer each question before you open it.
     What ran before. The renderer of `k8s-cluster` fails with a message that ends
     `no Cluster: the config of a node whose image runs Kubernetes holds one Cluster document`, so
     the node refuses the delivery and keeps its config. A config with neither document is
-    accepted: the renderer writes no file, the check passes, and without `cluster.json` neither
-    `k8s-prepare` nor the kubelet starts. The status then reads
+    accepted: the renderer writes no file and the check passes. Without `cluster.json`,
+    `k8s-prepare` has nothing to prepare and the kubelet does not start. The status then reads
     `kubernetes: no cluster: the node's config gives none for this image`.
 
 ??? question "A node was installed an hour ago. `k8s-prepare.service` is active, `/run/k8s/prepared` exists, and no kubelet runs. Has something failed?"
@@ -208,8 +208,8 @@ Answer each question before you open it.
     removes the kubelet's directory, returns without an error and writes the marker. A failure
     looks different: `/run/k8s/prepare.error` holds the reason, the marker is missing, and the
     status reads `preparation failed:` with the reason. `k8s-prepare.service` is one of the
-    image's health units, so a boot of a node that only waits for materials must leave it
-    active.
+    image's health units, so the boot of a node that only waits for materials, or that is in no
+    cluster, must leave it active.
 
 ??? question "An operator changes `spec.type` of `w1` from `worker` to `controlplane` and applies the config. What happens, and what if `w1` had never received materials?"
 
@@ -224,10 +224,11 @@ Answer each question before you open it.
 ??? question "A delivery removes the `Node` and `Cluster` documents of a node whose kubelet runs. `/run/k8s/kubelet/kubeconfig` is still there. Does the kubelet keep running?"
 
     No. The output renders no file now, so its files changed and the effect `k8s-node` restarts
-    `k8s-prepare.service` and `kubelet.service`. Both have `cluster.json` in their conditions, so
-    neither starts again. `k8s-prepare` did not run, so it removed nothing, and its runtime
-    directory is preserved. This is why the kubelet's condition names `cluster.json` as well as
-    the kubeconfig.
+    `k8s-prepare.service` and `kubelet.service`. `k8s-prepare` finds no `cluster.json`, removes
+    the kubelet's directory and marks the node as prepared, so the kubelet's condition fails.
+    The condition names `cluster.json` as well as the kubeconfig because systemd restarts a
+    kubelet that exits. Between the new output and the end of the preparation the kubeconfig
+    still exists, and the missing `cluster.json` keeps the kubelet from starting again.
 
 ??? question "A worker has run for a month. Its operator adds a label to its `Node` document. Why is that refused, when the label would only be one more flag?"
 
@@ -422,7 +423,7 @@ nix develop --command go test ./pkg/kubernetes/node -run TestPrepareForAnotherNo
 
     ```text
     === RUN   TestPrepareForAnotherNode
-        node_test.go:1446: the node's kubelet certificate is for node w2, not w1
+        node_test.go:1494: the node's kubelet certificate is for node w2, not w1
     --- PASS: TestPrepareForAnotherNode (0.00s)
     ```
 

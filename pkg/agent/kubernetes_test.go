@@ -68,6 +68,86 @@ func TestBootstrap(t *testing.T) {
 	}
 }
 
+// failBootstrapAfterMarker bootstraps the node while a file is in the place of the static pods'
+// directory. The node is then marked as bootstrapped, but has no static pods and runs no loops. The
+// returned function removes the file.
+func failBootstrapAfterMarker(t *testing.T, s *testNode) (repair func()) {
+	t.Helper()
+	p := s.k.state
+	if err := os.RemoveAll(p.Manifests()); err != nil {
+		t.Fatal(err)
+	}
+	write(t, p.Manifests(), "")
+	if _, err := s.Bootstrap(context.Background()); err == nil || !strings.Contains(err.Error(), "render the static pods") {
+		t.Fatalf("bootstrap = %v, want an error from rendering the static pods", err)
+	}
+	if m, _, err := p.ReadMembership(); err != nil || m != knode.MembershipBootstrapped {
+		t.Fatalf("membership = %v, %v after the failed bootstrap", m, err)
+	}
+	return func() {
+		if err := os.Remove(p.Manifests()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// checkControlPlaneStarts waits until the control plane's loop applied its objects, and checks that
+// the static pods are rendered.
+func checkControlPlaneStarts(t *testing.T, s *testNode) {
+	t.Helper()
+	testwait.Eventually(t, "the control plane's loop to apply its objects", func() bool { return s.Status(t).AddonsApplied })
+	if entries, err := os.ReadDir(s.k.state.Manifests()); err != nil || len(entries) != 4 {
+		t.Errorf("static pods %v, %v, want 4", entries, err)
+	}
+}
+
+// The bootstrap hook asks again after a bootstrap that failed. If the marker is already written, the
+// next bootstrap reports the error while its cause lasts, and then starts the control plane.
+func TestBootstrapResumesAfterItsMarker(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	repair := failBootstrapAfterMarker(t, s)
+	if _, err := s.Bootstrap(context.Background()); err == nil || errors.Is(err, ErrBootstrappedAlready) || !strings.Contains(err.Error(), "render the static pods") {
+		t.Errorf("bootstrap while the cause lasts: %v, want an error from rendering the static pods", err)
+	}
+	repair()
+	if _, err := s.Bootstrap(context.Background()); !errors.Is(err, ErrBootstrappedAlready) {
+		t.Errorf("bootstrap after the repair: %v, want ErrBootstrappedAlready", err)
+	}
+	checkControlPlaneStarts(t, s)
+}
+
+// An agent that starts after such a failure starts the control plane without another bootstrap.
+func TestAgentStartResumesBootstrap(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	repair := failBootstrapAfterMarker(t, s)
+	repair()
+	s.k.startLoops()
+	checkControlPlaneStarts(t, s)
+}
+
+// A leave holds the membership lock while it stops the control plane. A bootstrap in the meantime
+// must not start it again.
+func TestBootstrapDuringLeaveStartsNothing(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindControlPlane, true)
+	repair := failBootstrapAfterMarker(t, s)
+	repair()
+	k := s.k
+	k.membership.Lock()
+	defer k.membership.Unlock()
+	if _, err := s.Bootstrap(context.Background()); !errors.Is(err, ErrBootstrappedAlready) {
+		t.Errorf("bootstrap during a leave: %v, want ErrBootstrappedAlready", err)
+	}
+	if entries, err := os.ReadDir(k.state.Manifests()); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("static pods %v, %v, want none", entries, err)
+	}
+	k.mu.Lock()
+	started := k.started
+	k.mu.Unlock()
+	if started {
+		t.Error("the control plane's loop started during a leave")
+	}
+}
+
 func TestBootstrapRefusals(t *testing.T) {
 	worker := kubernetesNode(t, k8s.KindWorker, true)
 	noShare := kubernetesNode(t, k8s.KindControlPlane, false)
@@ -329,7 +409,7 @@ func TestStatusEtcdDataMissing(t *testing.T) {
 	}
 }
 
-// The control plane's loop restarts after an error and reads the share from STATE again.
+// The control plane's loop restarts after an error and reads the share from the credentials again.
 func TestControlPlaneLoopRestarts(t *testing.T) {
 	testwait.Bubble(t, func(t *testing.T) {
 		s := kubernetesNode(t, k8s.KindControlPlane, true)

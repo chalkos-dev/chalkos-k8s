@@ -25,8 +25,15 @@ type inputs struct {
 }
 
 // load reads the node's materials, its cluster file and its identity, and checks that they belong
-// together.
+// together. It returns ErrNoCluster on a node in no cluster, even if the node holds materials.
 func (s State) load() (inputs, error) {
+	inCluster, err := marked(s.Cluster)
+	if err != nil {
+		return inputs{}, err
+	}
+	if !inCluster {
+		return inputs{}, ErrNoCluster
+	}
 	secrets, err := s.ReadSecrets()
 	if err != nil {
 		return inputs{}, err
@@ -73,8 +80,11 @@ func (in inputs) check() error {
 //   - It lets the firewall, if any, accept VXLAN to the address.
 //   - It marks the node as prepared.
 //
-// Without materials or an address, or on any other failure, the node keeps none of these files. Its
-// kubelet then does not start and no VXLAN is accepted. PrepareError says why.
+// Without a cluster or without materials there is nothing to prepare. Prepare then removes the
+// kubelet's files, accepts no VXLAN and marks the node as prepared.
+//
+// Without an address, or on any other failure, the node keeps none of these files. Its kubelet then
+// does not start and no VXLAN is accepted. PrepareError says why.
 func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error {
 	// chalkd renews the control plane's certificates only between preparations.
 	unlock, err := s.lockPKI(true)
@@ -109,7 +119,9 @@ func (s State) Prepare(now time.Time, resolve Resolver, firewall Firewall) error
 			log.Print(ferr)
 		}
 	}
-	// chalkd reports the reason in the node's status. The errors never contain key material.
+	// Once the node has materials, the agent reports the reason in the node's status and health.
+	// chalkd reports it in the error of a delivery whose effects could not restart the units. The
+	// errors never contain key material.
 	if werr := atomicfile.WriteFile(s.PrepareError(), []byte(err.Error()+"\n"), 0o644); werr != nil {
 		log.Print(werr)
 	}
@@ -124,8 +136,10 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 		}
 	}
 	in, err := s.load()
-	if errors.Is(err, ErrNoMaterials) {
+	if errors.Is(err, ErrNoCluster) || errors.Is(err, ErrNoMaterials) {
 		log.Print(err)
+		// A control plane's certificates and manifests stay: its static pods run until the reboot
+		// and mount the certificates.
 		return os.RemoveAll(s.KubeletDir())
 	}
 	if err != nil {

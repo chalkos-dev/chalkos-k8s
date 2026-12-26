@@ -31,10 +31,11 @@ func (s State) RemoveStaticPods() error {
 	return emptyDir(s.Manifests())
 }
 
-// RefreshStaticPods renders the static pods again if they do not use the current certificates.
-// chalkd's control-plane loop calls it when it starts. Manifests that would not change are not
-// written, so no pod restarts needlessly. While a preparation runs it does nothing, because that
-// renders the pods itself.
+// RefreshStaticPods renders the static pods again if one is missing or does not use the current
+// certificates. The control plane's loop calls it when it starts, and so does a bootstrap of a node
+// that is bootstrapped already. If every pod is there and current, it writes nothing, so no pod
+// restarts needlessly. Otherwise it writes all of them, and one whose inputs did not change keeps
+// its content. While a preparation runs it does nothing, because that renders the pods itself.
 func (s State) RefreshStaticPods() error {
 	unlock, err := s.lockPKI(false)
 	if errors.Is(err, errPKIBusy) {
@@ -58,8 +59,8 @@ func (s State) RefreshStaticPods() error {
 	return err
 }
 
-// refreshFrom writes the static pods from in and the certificates in PKI if a written pod has a
-// different certificates hash than it should. wrote reports whether it did. It refuses to write
+// refreshFrom writes the static pods from in and the certificates in PKI if a pod is missing or has
+// a different certificates hash than it should. wrote reports whether it did. It refuses to write
 // them while etcd's data is missing.
 func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	pods, err := s.pods(in)
@@ -75,8 +76,9 @@ func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	return true, s.writePods(pods, "")
 }
 
-// StaticPodsStale reports whether a static pod has a different certificates hash than the control
-// plane's current certificates. It is always false on a node that renders no static pods.
+// StaticPodsStale reports whether a static pod is missing or has a different certificates hash than
+// the control plane's current certificates. It is always false on a node that renders no static
+// pods.
 func (s State) StaticPodsStale() (bool, error) {
 	if renders, err := s.rendersStaticPods(); err != nil || !renders {
 		return false, err
@@ -92,13 +94,14 @@ func (s State) StaticPodsStale() (bool, error) {
 	return s.stale(pods)
 }
 
-// stale reports whether a written static pod has a different certificates hash than its manifest in
-// pods.
+// stale reports whether a static pod in pods is not written, or is written with a different
+// certificates hash. A pod is missing after a bootstrap that failed between its marker and the
+// rendering.
 func (s State) stale(pods map[string][]byte) (bool, error) {
 	for name, data := range pods {
 		rendered, err := os.ReadFile(filepath.Join(s.Manifests(), name))
 		if errors.Is(err, fs.ErrNotExist) {
-			continue
+			return true, nil
 		}
 		if err != nil {
 			return false, err

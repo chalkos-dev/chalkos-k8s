@@ -157,7 +157,8 @@ func (s State) ControlPlaneRenewAt() (time.Time, *x509.Certificate, error) {
 // ends.
 //
 // After an interrupted renewal, static pods may still run on the previous certificates. They are
-// then only rendered, because issuing again would remove the certificates they run on.
+// then only rendered, because issuing again would remove the certificates they run on. The same
+// happens when a static pod is missing.
 //
 // Changing the static pods restarts the etcd member. A bootstrapped node therefore first calls
 // mayRestart, while it holds the lock. If that fails, the renewal fails with its error.

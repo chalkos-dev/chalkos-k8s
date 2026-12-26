@@ -255,3 +255,33 @@ func TestAPIServerFlagsAreChalkos(t *testing.T) {
 		t.Errorf("the API server's flags are %v, kubernetes.APIServerFlags %v", got, kubernetes.APIServerFlags)
 	}
 }
+
+// Extra flags may override only these of the flags chalkos sets on etcd, the controller-manager and
+// the scheduler. A flag added to a manifest is therefore either protected or listed here. The
+// cluster has both address families, because some flags are set per family.
+func TestOverridableFlags(t *testing.T) {
+	setup := familySetups()["ipv4-ipv6"]
+	setup.c.ExtraArgs = nil
+	pods, err := StaticPods(setup.c, setup.n, kubernetes.PKIDir, testFiles(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for component, want := range map[string][]string{
+		"etcd": {"listen-metrics-urls", "snapshot-count"},
+		"kube-controller-manager": {
+			"allocate-node-cidrs", "bind-address", "cluster-cidr", "cluster-name", "controllers", "leader-elect",
+			"node-cidr-mask-size-ipv4", "node-cidr-mask-size-ipv6", "profiling", "service-cluster-ip-range",
+		},
+		"kube-scheduler": {"bind-address", "leader-elect", "profiling"},
+	} {
+		var got []string
+		for _, name := range slices.Sorted(maps.Keys(commandFlags(t, pods[component+".json"]))) {
+			if kubernetes.ValidateFlags(component, map[string]string{name: "x"}) == nil {
+				got = append(got, name)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: extra flags may override %v, want %v", component, got, want)
+		}
+	}
+}

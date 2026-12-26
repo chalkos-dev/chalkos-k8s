@@ -332,8 +332,9 @@ spec:
   clientCertificate: cluster
 ```
 
-`lab-cp2` and `lab-cp3` follow for the other endpoints. Apply the edge cluster's config, and its
-nodes pull through the lab's registry with their node certificates.
+`lab-cp2` and `lab-cp3` follow for the other endpoints. Apply the edge cluster's config. Its nodes
+then pull through the lab's registry with their node certificates: chalkd the OS images, and
+containerd the images of pods.
 
 A PEM copied by hand follows no rotation. A rotation's refresh phase gives the nodes certificates
 of the new CA, so the other cluster's pulls fail from then until its documents name the new CA:
@@ -345,7 +346,8 @@ of the new CA, so the other cluster's pulls fail from then until its documents n
 - When the edge cluster's CA rotates, do the same with the context `edge` and the lab's
   `readerCAs`.
 
-Hold off upgrades of the edge nodes between a rotation's refresh phase and that delivery.
+Hold off upgrades of the edge nodes between a rotation's refresh phase and that delivery. Their pods
+cannot pull new images through the lab's registry in that time either.
 
 ## List the images on every node
 
@@ -374,8 +376,9 @@ results. Check the registry directly and reduce the listing before retrying.
 Each serving node lists what it holds, so an endpoint that lacks a tag, or holds it with another
 digest, shows by its rows; push the image again to make the endpoints alike. With every image of
 `refs.txt` pushed, each shows once for each serving node. A node that serves no
-registry lists nothing, and manifests without a tag are not listed. The diagnostic `k8s-registry`
-lists one node's repositories:
+registry lists nothing, and manifests without a tag are not listed. While the registry of a serving
+node is stopped, that node answers `RETRY`. chalkctl then asks it again until the operation's
+`--timeout`, and fails without a list. The diagnostic `k8s-registry` lists one node's repositories:
 
 ```console
 $ chalkctl node diag cp1 k8s-registry
@@ -480,6 +483,14 @@ hosts. The images stay in `/var/lib/k8s-registry`.
   k8s-registry.service` shows its journal. A unit skipped on
   `ConditionPathExists=/run/chalkos/outputs/k8s-registry/registry.env` means none of the node's
   static addresses is in `endpoints`.
+- `chalkctl k8s registry-list`, `registry-delete` or `registry-gc` repeats `RETRY in 5s` for a node
+  with `the registry does not answer`. The node should serve the registry, but the registry is
+  stopped or does not start. Stop the waiting command first: `registry-delete` and `registry-gc`
+  hold the cluster's run lock while they wait, and `chalkctl config apply`, `node reboot` and
+  `upgrade` refuse to start meanwhile. Then repair the registry as above and run the operation
+  again. chalkctl asks the nodes one after another in the order of their names, so it has not
+  reached the nodes after this one. Until it does, they keep an image that `registry-delete` should
+  delete.
 - The workstation cannot reach the port. `chalkctl node diag <node> nft-ruleset` shows the table
   `inet k8s-registry`, which opens it; a network firewall in front of the nodes must let TCP to the
   port through.

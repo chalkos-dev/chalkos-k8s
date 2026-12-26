@@ -129,10 +129,11 @@ cp1: delivered gate components-current on cp1: OK "its components are current"
 
 ## Control planes reboot first, one at a time
 
-`chalkctl upgrade` takes the control planes first, one at a time, when their image changes, then
-the other nodes in batches of `--max-unavailable`. Within each group the nodes go in the order of
-their names. This order also keeps every kubelet at or behind its API server's version, as
-Kubernetes requires.
+`chalkctl upgrade` takes the control planes first, one at a time, when their image changes, then the
+other nodes in batches of `--max-unavailable`. Within each group a node that an earlier run left
+cordoned goes first, so that the run does not drain a second node while that one takes no pods. The
+others go in the order of their names. This order also keeps every kubelet at or behind its API
+server's version, as Kubernetes requires.
 
 Each node passes the descriptor's phases around its reboot, as `chalkctl node reboot` does:
 
@@ -267,7 +268,7 @@ A node with pods that have emptyDir volumes is not drained by default, because a
 their data. The drain stops, and the hook says how to go on:
 
 ```text
-drain w1: pods default/cache have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them; it stays cordoned
+drain w1: pods default/cache have emptyDir volumes, whose data an eviction deletes; pass --set k8s.deleteEmptyDir=true to evict them
 ```
 
 `--set k8s.deleteEmptyDir=true` evicts them, and their data goes. A drain whose pods do not stop in

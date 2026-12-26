@@ -166,6 +166,14 @@ again: the delivery, which changes nothing, the hook and the gate.
 In the switch a control plane trusts the same two CAs as in the accept, but the new one issues. The
 digest covers the order of the CAs, so it differs in every phase that restarts the add-ons.
 
+The annotation says that a restart began, not that it ended, and it goes with its Deployment when
+someone deletes that and keeps the pods. So the agent also marks the pods themselves. Before it
+changes a pod template, it puts the label `chalkos.dev/replace` on the pods that the restart has to
+replace. The label ends with its pod, and the new pods do not have it. While a pod with the label
+runs, the gate answers RETRY. A repeated `restart-addons` leaves a rollout that still replaces these
+pods to its controller and waits for it. If no add-on replaces a pod any more, the hook names the
+pod and answers RETRY until someone deletes it.
+
 `modules/k8s/sim/rotate-cas-restart-fails.yaml` scripts the first call of `restart-addons` on
 cp-2 to fail. A failed call prints no line, so the trail of cp-2 begins with the gate:
 
@@ -248,7 +256,7 @@ The module holds what is declared, and the Go packages hold what runs:
 | The hash that restarts a static pod | `CertificatesAnnotation` in `pkg/kubernetes/manifests/manifests.go` |
 | The kubelet's CA file and its client certificate | `installKubeletClient` in `pkg/kubernetes/node/kubelet.go` |
 | The hooks' answers | `pkg/hooks/rotation.go`, and `componentsCurrent` in `pkg/hooks/rollout.go` |
-| The restart of the add-ons and its annotation | `pkg/agent/rotation_addons.go` |
+| The restart of the add-ons, its annotation and its label | `pkg/agent/rotation_addons.go` |
 | The kubelet's new serving certificate | `pkg/agent/rotation_kubelet.go` |
 | The pods and tokens that the guards name | `pkg/agent/rotation_observations.go` |
 | The rewrite of the encrypted objects | `pkg/agent/rotation_encryption.go` |
@@ -388,9 +396,9 @@ cat /tmp/course/rotate/rotate.golden
 ### Read: which pods the guard names
 
 About 15 minutes. Read `PodsTrustCA` in `pkg/agent/rotation.go`, and `podsTrustCA`,
-`podsStartedBefore` and `mountsRootCA` in `pkg/agent/rotation_observations.go`. Then read the
-seven pods of `TestPodsTrustCA` in `pkg/agent/rotation_observations_test.go`. Answer from the
-code:
+`podsStartedBefore`, `runningPods` and `mountsRootCA` in `pkg/agent/rotation_observations.go`. Then
+read the seven pods of `TestPodsTrustCA` in `pkg/agent/rotation_observations_test.go`. Answer from
+the code:
 
 1. The Job pod `a/done` started before the rotation and has completed. Why does the guard not
    name it?
@@ -403,8 +411,9 @@ code:
 
 ??? success "Answers"
 
-    1. `podsStartedBefore` leaves out the pods whose phase is Succeeded or Failed, and those
-       without a start time. No program runs in them that could lose the API server.
+    1. `runningPods` leaves out the pods whose phase is Succeeded or Failed, and
+       `podsStartedBefore` those without a start time. No program runs in them that could lose the
+       API server.
     2. Yes. `mountsRootCA` looks for the ConfigMap by name, in a ConfigMap volume and in the
        sources of a projected volume such as `kube-api-access`. The test's pod `a/root-ca` is
        this case.

@@ -8,7 +8,7 @@
 # - approves the kubelets' serving certificates,
 # - renews the control plane's certificates.
 #
-# k8s-vip runs the VIP election. Only this unit has the capability to add the VIPs.
+# k8s-vip runs the VIP election, which adds the VIPs to an interface while the node holds them.
 #
 # Node certificates are renewed by chalkd, not by the agent. On a control plane chalkd uses the node
 # issuer stored there (secrets.nix). A worker's chalkd asks the chalkd of a control plane at the
@@ -56,7 +56,12 @@ in
       {
         # The Addon documents are withheld in the image. Only the agent gets them, as credentials.
         chalkos.kinds = [ "Addon" ];
-        serviceConfig.ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+        serviceConfig = {
+          # Only with this setting does a reload load the unit's credentials again. systemd does so
+          # before ExecReload=, so the agent finds the new Addon documents when the signal arrives.
+          RefreshOnReload = "credentials";
+          ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+        };
       };
   systemd.services.k8s-vip = service "chalkos-k8s vip: the control plane's VIP election" "vip";
 

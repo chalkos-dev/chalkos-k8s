@@ -489,7 +489,7 @@ afterwards.
     --- FAIL: TestControlPlaneCertificates (0.00s)
         controlplane_test.go:128: the kubelet serving CA files differ from the share
     --- FAIL: TestKubeletServingTrustedByTheAPIServerAlone (0.00s)
-        controlplane_test.go:441: the API server's kubelet CA refuses the kubelet's serving certificate: x509: certificate signed by unknown authority
+        controlplane_test.go:428: the API server's kubelet CA refuses the kubelet's serving certificate: x509: certificate signed by unknown authority
     FAIL
     FAIL	github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki	0.091s
     FAIL

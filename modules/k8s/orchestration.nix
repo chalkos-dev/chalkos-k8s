@@ -17,6 +17,8 @@
 #
 # Rollout. Upgrades, reboots and deliveries take the control planes first and one at a time if their
 # image or the API server in their config changes. A change of the API server is planned in stages.
+# Among the control planes, and among the other nodes, one that an earlier run left cordoned goes
+# first.
 #
 # - Before a control plane reboots or its API server restarts, etcd must keep its quorum without it.
 #   Another control plane checks that.
@@ -40,6 +42,10 @@ let
   # Whether the change gives the target another API server version than its running config,
   # including patch releases.
   boundedVersion = ''change.k8s.apiServer != "" && target.status.k8s.versions.apiServer != change.k8s.apiServer'';
+  # Whether an earlier run left the node cordoned. The fact is absent if it did not, and on an older
+  # image.
+  cordoned = "has(node.status.k8s.upgradeCordoned) && node.status.k8s.upgradeCordoned";
+  inherit (config.chalkos.k8s.cni) daemonSets;
   # Whether only the target degrades the cluster's health, through its etcd member, API server or
   # Node.
   targetOnly = ''
@@ -81,10 +87,15 @@ in
     # --8<-- [start:order]
     order = [
       {
+        select = cel "role.coordinator && ${cordoned}";
+        maxParallel = 1;
+      }
+      {
         select = cel "role.coordinator";
         maxParallel = 1;
         when = cel "change.image || (${boundedVersion})";
       }
+      { select = cel cordoned; }
       { select = cel "true"; }
     ];
     # --8<-- [end:order]
@@ -150,7 +161,12 @@ in
           for = "15m";
         };
       };
-      ready.gates = [ (hooks.node-ready.on on.target { when = cel "role.member"; }) ];
+      ready.gates = [
+        (hooks.node-ready.on on.target {
+          when = cel "role.member";
+          args = lib.optionalAttrs (daemonSets != [ ]) { inherit daemonSets; };
+        })
+      ];
       afterReboot.actions = [
         (hooks.uncordon.on anyControlPlane {
           when = cel "role.member";
@@ -189,6 +205,8 @@ in
       # control plane. A control plane also leaves etcd.
       remove.actions = [
         (hooks.drain.on (on.anyOf (cel "role.coordinator && node.name != target.name")) {
+          # A node that never registered has no Node to drain.
+          done = [ "NO_NODE" ];
           args = {
             node = cel "target.name";
             deleteEmptyDir = true;

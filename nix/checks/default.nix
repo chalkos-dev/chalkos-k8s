@@ -8,6 +8,8 @@
   vmPackages,
   # The schemas of the newest release's KVM image.
   schemas,
+  # Its orchestration descriptor, as JSON.
+  orchestration,
 }:
 {
   # Tests which checks CI selects by label, against the flake's real exports and without booting
@@ -41,7 +43,7 @@
         test "$(selectChecks pull_request '["vm"]')" = "$expectedVM"
         test "$(selectChecks pull_request '[]')" = '[]'
         test "$(selectChecks pull_request '["e2e:container","vm:unknown"]')" = '[]'
-        test "$(selectChecks pull_request '["e2e","vm","e2e:ha","vm:bgp"]')" = "$expected"
+        test "$(selectChecks pull_request '["e2e","vm","e2e:ha","e2e:kube-proxy","vm:bgp"]')" = "$expected"
         test "$(selectChecks pull_request '["e2e"]')" = '["e2e.bgp","e2e.cluster","e2e.reboot"]'
         test "$(selectChecks pull_request '["vm:bgp","e2e:bgp"]')" = '["e2e.bgp","vmChecks.bgp"]'
         # The nightly run must fail visibly if one of the exports disappears.
@@ -63,12 +65,26 @@
 
   go-test = chalkos-k8s.overrideAttrs (old: {
     pname = "chalkos-k8s-go-test";
-    # The tests of the node address picker use ip in a network namespace.
-    nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.iproute2 ];
+    # Some tests use ip and nft in a network namespace (pkg/netnstest).
+    nativeBuildInputs = old.nativeBuildInputs ++ [
+      pkgs.iproute2
+      pkgs.nftables
+    ];
+    # TestRemovePhase runs the remove phase of this descriptor.
+    env = old.env // {
+      CHALKOS_K8S_ORCHESTRATION = "${pkgs.writeText "orchestration.json" orchestration}";
+    };
+    # Without the descriptor TestRemovePhase is skipped, and go test ./... still prints ok. So the
+    # check runs it once more and looks for its result.
     buildPhase = ''
       runHook preBuild
       go vet ./...
       go test ./...
+      go test -run '^TestRemovePhase$' -v ./pkg/hooks | tee remove-phase.log
+      grep -q -e '^--- PASS: TestRemovePhase ' remove-phase.log || {
+        echo "error: TestRemovePhase did not run" >&2
+        exit 1
+      }
       runHook postBuild
     '';
     installPhase = "touch $out";

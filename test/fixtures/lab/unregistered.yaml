@@ -1,0 +1,25 @@
+# The cluster of TestKubernetesCluster in its phase remove-unregistered, after w1 is gone. cp2 and
+# w2 exist only here: no machine listens at their addresses, as with a node whose first boot failed
+# and that is powered off. The test gives cp1's forwarded address with --address.
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: Cluster
+metadata: {name: lab}
+spec:
+  flavor: k8s
+  images:
+    k8s-kvm: {source: {directory: images/k8s-kvm}}
+  # The copy of the test secrets with which the test runs the cluster.
+  secrets: {file: {path: secrets.json}}
+  files: [cluster/*.yaml]
+---
+apiVersion: fleet.chalkos.dev/v1alpha1
+kind: MachinePool
+metadata: {name: lab}
+spec:
+  clusterRef: {name: lab}
+  imageName: k8s-kvm
+  machines:
+    cp1: {address: 192.168.100.11, files: [nodes/cp1.yaml]}
+    # Port 1 of the host refuses connections at once.
+    cp2: {address: "127.0.0.1:1", files: [nodes/ha-cp2.yaml]}
+    w2: {address: "127.0.0.1:1", files: [nodes/w1.yaml]}
