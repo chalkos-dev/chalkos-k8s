@@ -282,6 +282,19 @@ kubectl annotate node cp3 chalkos.dev/upgrade-cordon-
 If the annotation stays, the node's next rolling reboot takes a later `kubectl cordon` for the
 drain's own and undoes it.
 
+A node whose Node never registered, as after a failed first boot, has nothing to drain, so its
+removal goes on without a drain. A control plane that never started joining etcd cannot be removed
+this way. The leave is refused with `NOT_ETCD_MEMBER`, because the node could join later under the
+retired name. If the node's state is `no materials`, the leave answers `RETRY` instead and the
+command repeats it without end, so interrupt the command. In both cases power the machine off, then
+retire its name with
+[`chalkctl node revoke --retire`](https://chalkos.dev/reference/cli/chalkctl_node_revoke/), which
+skips the drain and the leave:
+
+```sh
+chalkctl node revoke cp3 --retire --secrets=lab.json
+```
+
 ## Replace a failed machine
 
 A control plane whose machine is gone cannot leave by itself, because the leave runs on the node.

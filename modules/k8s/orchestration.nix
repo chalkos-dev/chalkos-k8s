@@ -189,6 +189,8 @@ in
       # control plane. A control plane also leaves etcd.
       remove.actions = [
         (hooks.drain.on (on.anyOf (cel "role.coordinator && node.name != target.name")) {
+          # A node that never registered has no Node to drain.
+          done = [ "NO_NODE" ];
           args = {
             node = cel "target.name";
             deleteEmptyDir = true;

@@ -8,6 +8,8 @@
   vmPackages,
   # The schemas of the newest release's KVM image.
   schemas,
+  # Its orchestration descriptor, as JSON.
+  orchestration,
 }:
 {
   # Tests which checks CI selects by label, against the flake's real exports and without booting
@@ -68,10 +70,21 @@
       pkgs.iproute2
       pkgs.nftables
     ];
+    # TestRemovePhase runs the remove phase of this descriptor.
+    env = old.env // {
+      CHALKOS_K8S_ORCHESTRATION = "${pkgs.writeText "orchestration.json" orchestration}";
+    };
+    # Without the descriptor TestRemovePhase is skipped, and go test ./... still prints ok. So the
+    # check runs it once more and looks for its result.
     buildPhase = ''
       runHook preBuild
       go vet ./...
       go test ./...
+      go test -run '^TestRemovePhase$' -v ./pkg/hooks | tee remove-phase.log
+      grep -q -e '^--- PASS: TestRemovePhase ' remove-phase.log || {
+        echo "error: TestRemovePhase did not run" >&2
+        exit 1
+      }
       runHook postBuild
     '';
     installPhase = "touch $out";

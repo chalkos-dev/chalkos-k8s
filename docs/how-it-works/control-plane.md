@@ -240,7 +240,8 @@ reinstall.
 
 `chalkctl node remove` runs the descriptor's `remove` phase, which drains the node through another
 control plane and has a control plane leave etcd before chalkctl retires its name, as
-[Kubernetes certificates](certificates.md#a-retired-names-kubelet-can-write-nothing) describes.
+[Kubernetes certificates](certificates.md#a-retired-names-kubelet-can-write-nothing) describes. A
+node whose Node never registered has nothing to drain, and the phase goes on without it.
 
 ## Workers join with the certificate from their materials
 
