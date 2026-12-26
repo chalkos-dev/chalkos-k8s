@@ -25,7 +25,7 @@
       ../../test/container
     ];
   };
-  vendorHash = "sha256-Z2gBD3G43I0MXC7ilsqZpvXOTN26MRf20R19+EnYoog=";
+  vendorHash = "sha256-c3fO5blcbxNPA3FaFyuO832m7g6jmVQ3PL6VU8eDM0k=";
   subPackages = [ "cmd/chalkos-k8s" ];
   doCheck = false;
   env.CGO_ENABLED = 0;

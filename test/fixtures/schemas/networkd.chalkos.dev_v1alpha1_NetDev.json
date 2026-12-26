@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge.",
+  "description": "A systemd-networkd .netdev file, which creates a virtual network device, such as a VLAN, a bond or a bridge. The kinds vcan and vxcan need the image's kernel module group can, ipoib needs infiniband, and wlan needs wireless.",
   "properties": {
     "apiVersion": {
       "const": "networkd.chalkos.dev/v1alpha1"

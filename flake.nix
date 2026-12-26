@@ -6,7 +6,7 @@
   #
   # go.mod requires the same versions of both. Update them together with
   # .github/scripts/bump-upstream.sh.
-  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.40.3";
+  inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.41.0";
   inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.18.1";
   inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
