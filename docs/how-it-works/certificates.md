@@ -193,9 +193,10 @@ issuing the control plane's certificates again: apiserver.crt: the names it is i
 
 The set is replaced as a whole because a pod that kept running would stay on the directory it
 mounted, which the next replacement removes. A set that is due for renewal but still valid stays,
-because only the agent's renewal reserves etcd's restart. A delivery takes no reservation, also when
-it restarts etcd for new certificates, a flag or an image. `chalkctl config apply` changes one
-control plane at a time instead, and checks the cluster's health before the next.
+because the agent renews it at a time of its own. A delivery that may restart etcd, for new
+certificates, a flag or an image, reserves etcd's restart like the agent's renewal does.
+`chalkctl config apply` changes one control plane at a time and checks the cluster's health before
+the next.
 
 A preparation that fails removes the set. The next one that succeeds issues it again, and all four
 static pods restart, even if the config is back to what it was.

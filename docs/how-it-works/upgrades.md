@@ -198,11 +198,16 @@ always needs the flag.
 
 The quorum gate looks at etcd as it is at that moment. A certificate renewal on another control
 plane restarts that node's etcd member too, and it could start while the rebooting node drains.
-So a rollout's reboot and a renewal of the control plane's certificates, which
-[Certificates](certificates.md#a-control-plane-issues-its-certificates-at-every-boot) describes,
-both take one reservation in etcd first, the key `/chalkos/k8s/etcd-restart`, and only one node
-holds it at a time. A delivery that restarts etcd for new certificates, a flag or an image does not
-take it.
+So each of them takes one reservation in etcd first, the key `/chalkos/k8s/etcd-restart`, and only
+one node holds it at a time. A renewal of the control plane's certificates is described in
+[Certificates](certificates.md#a-control-plane-issues-its-certificates-at-every-boot).
+
+A delivery to a control plane takes the reservation too when it changes a document `k8s-prepare`
+reads, because that may restart etcd for new certificates, a flag or an image. The action
+`etcd-restart-release` of the `delivered` phase deletes it once the run keeps the config. After
+a delivery that failed, or a trial confirmed with `chalkctl config confirm`, it stays until its lease
+expires or `chalkctl k8s etcd-restart-unlock` deletes it. A rotation with `chalkctl rotate` takes
+none.
 
 Right after the quorum gate passes, the action `etcd-restart-reserve` runs on a control plane and
 reserves the restart in the rebooting node's name. It checks the quorum again, with every member
