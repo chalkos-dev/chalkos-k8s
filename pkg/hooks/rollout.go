@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/chalkos-dev/chalkos/pkg/hook"
@@ -163,14 +164,25 @@ func (h *Hooks) vipRelease(ctx context.Context, _ hook.Call, _ hook.None) hook.R
 	return hook.OK(rel, "released the VIPs")
 }
 
-// nodeReady checks that the node's Node is Ready.
-func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+// NodeReadyArgs are the arguments of node-ready. DaemonSets are the ones, as namespace/name, whose
+// pod on the node must be Ready too.
+type NodeReadyArgs struct {
+	DaemonSets []string `json:"daemonSets,omitempty"`
+}
+
+// nodeReady checks that the node's Node and its pods of the given DaemonSets are Ready.
+func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, a NodeReadyArgs) hook.Result[hook.None] {
 	var s agent.StatusAnswer
 	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
 		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
 	}
 	if s.NodeReady != "True" {
 		return hook.Retry[hook.None](agentRetry, "its Node is not Ready: %s", cmp.Or(s.NodeReady, "unknown"))
+	}
+	for _, ds := range a.DaemonSets {
+		if !slices.Contains(s.ReadyDaemonSets, ds) {
+			return hook.Retry[hook.None](agentRetry, "its pod of the DaemonSet %s is not Ready", ds)
+		}
 	}
 	return hook.OK(hook.None{}, "its Node is Ready")
 }

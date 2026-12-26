@@ -461,6 +461,11 @@ containerd searches `/opt/cni/bin` first and then the plugins the image ships fr
 `chalkos.k8s.cni.plugins`, so a DaemonSet's plugin wins over the image's plugin of the same name.
 The rest of `/etc` stays read-only.
 
+Because the CNI configuration survives a reboot, the kubelet can report the Node as Ready before the
+DaemonSet's pod runs again. An image that names the DaemonSets in `chalkos.k8s.cni.daemonSets`, such
+as `[ "kube-system/cilium" ]`, makes an upgrade or a reboot wait until their pods on the node are
+Ready before it goes on to the next node.
+
 ## The firewall accepts VXLAN only for the node's own addresses
 
 VXLAN carries pod packets unauthenticated, so the firewall accepts it only when it is sent to one of

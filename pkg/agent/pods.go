@@ -137,6 +137,19 @@ func podReady(p *corev1.Pod) bool {
 	return false
 }
 
+// readyDaemonSets returns the DaemonSets, as namespace/name, that have a Ready pod among pods. A
+// pod that is being deleted does not count, because a new one replaces it.
+func readyDaemonSets(pods []corev1.Pod) []string {
+	var names []string
+	for _, p := range pods {
+		owner := metav1.GetControllerOf(&p)
+		if owner != nil && owner.Kind == "DaemonSet" && p.DeletionTimestamp == nil && podReady(&p) {
+			names = append(names, p.Namespace+"/"+owner.Name)
+		}
+	}
+	return names
+}
+
 // maxPodsNotRunning is how many pods that do not run the status lists at most.
 const maxPodsNotRunning = 20
 

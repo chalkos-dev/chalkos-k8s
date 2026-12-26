@@ -45,6 +45,7 @@ let
   # Whether an earlier run left the node cordoned. The fact is absent if it did not, and on an older
   # image.
   cordoned = "has(node.status.k8s.upgradeCordoned) && node.status.k8s.upgradeCordoned";
+  inherit (config.chalkos.k8s.cni) daemonSets;
   # Whether only the target degrades the cluster's health, through its etcd member, API server or
   # Node.
   targetOnly = ''
@@ -160,7 +161,12 @@ in
           for = "15m";
         };
       };
-      ready.gates = [ (hooks.node-ready.on on.target { when = cel "role.member"; }) ];
+      ready.gates = [
+        (hooks.node-ready.on on.target {
+          when = cel "role.member";
+          args = lib.optionalAttrs (daemonSets != [ ]) { inherit daemonSets; };
+        })
+      ];
       afterReboot.actions = [
         (hooks.uncordon.on anyControlPlane {
           when = cel "role.member";
