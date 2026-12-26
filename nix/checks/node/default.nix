@@ -1,15 +1,23 @@
 # The VM check node: a control plane comes up from what chalkos-k8s prepares, and its kubelet
-# registers with it.
+# registers with it. Its first bootstrap fails, and a missing static pod is brought back.
 #
 # - The image's own renderer renders config.yaml into the output k8s-cluster.
 # - test/nodecheck/materials creates the materials of a new cluster's control plane, in the form
 #   chalkd grants them to k8s-prepare.
-# - chalkos-k8s prepare writes the kubelet's files and the control plane's certificates. The node is
-#   marked bootstrapped, so it also writes the static pods of etcd, the API server, the controller
-#   manager and the scheduler.
+# - chalkos-k8s prepare writes the kubelet's files and the control plane's certificates.
+# - The hook bootstrap runs while /run is full. The agent marks the node as bootstrapped and cannot
+#   write the static pods of etcd, the API server, the controller manager and the scheduler. The
+#   hook answers RETRY with the reason, also when it is called again. Once /run has room, its next
+#   call writes the static pods and starts the control plane's loop in the same agent.
 # - containerd runs the pods from images imported from nix/testing, without network access.
 # - The kubelet registers the Node r1. The check reads it with kubectl and the kubelet's
-#   credentials.
+#   credentials. The Node does not become Ready, because the VM has no CNI.
+# - The scheduler's manifest is removed. The node's status then no longer reports the control plane
+#   as current. The next start of the agent writes all four manifests again, and only the scheduler
+#   gets a new pod sandbox. The kubelet makes a new sandbox for a static pod whose manifest changed.
+#   A container says less, because a component that exits on its own gets a new one in the same
+#   sandbox.
+# - The static pods are removed, as by a reboot, and prepare writes them on the bootstrapped node.
 #
 # It uses one VM of 2 GiB.
 {
@@ -32,6 +40,34 @@ let
     ];
   };
   cluster = "${tested.config.system.build.chalkosTestResults}/node/outputs/k8s-cluster";
+  hooks = pkgs.callPackage ../../packages/chalkos-k8s-hooks.nix { };
+  # Succeeds if the hook bootstrap answers RETRY with a message that matches the pattern $1. The
+  # request is like chalkd's.
+  bootstrapRetries = pkgs.writeShellApplication {
+    name = "bootstrap-retries";
+    runtimeInputs = [
+      hooks
+      pkgs.jq
+    ];
+    text = ''
+      run='{"hook": "bootstrap"}'
+      request='{"apiVersion": "hook.chalkos.dev/v1", "method": "METHOD_RUN", "run": '"$run"'}'
+      chalkos-k8s-hooks <<<"$request" | tee /dev/stderr | jq --exit-status --arg pattern "$1" \
+        '.run | .result == "RESULT_RETRY" and (.message | test($pattern))'
+    '';
+  };
+  # Succeeds if the jq expression $1 is true for the node's status, as the agent answers its hooks.
+  statusHas = pkgs.writeShellApplication {
+    name = "status-has";
+    runtimeInputs = [
+      pkgs.curl
+      pkgs.jq
+    ];
+    text = ''
+      curl --silent --show-error --fail --unix-socket ${run}/agent.sock http://agent/status |
+        tee /dev/stderr | jq --exit-status "$1"
+    '';
+  };
   facts = tested.config.environment.etc."chalkos/flavor-facts.json".source;
   kubelet = tested.config.chalkos.k8s.package;
   materials = pkgs.runCommand "chalkos-k8s-node-check-materials" { } ''
@@ -106,6 +142,7 @@ pkgs.testers.runNixOSTest {
     environment.systemPackages = [
       pkgs.kubectl
       pkgs.containerd
+      pkgs.cri-tools
     ];
     environment.etc."chalkos/flavor-facts.json".source = facts;
     virtualisation.containerd = {
@@ -145,20 +182,132 @@ pkgs.testers.runNixOSTest {
         RestartSec = 5;
       };
     };
+    # The agent as in agent.nix, with the check's materials instead of those chalkd grants. The test
+    # starts it once the node is prepared.
+    systemd.services.k8s-agent = {
+      description = "chalkos-k8s agent";
+      environment.CREDENTIALS_DIRECTORY = "${materials}";
+      serviceConfig = {
+        Type = "notify";
+        ExecStart = "${lib.getExe chalkos-k8s} agent";
+        Restart = "on-failure";
+        RestartSec = 5;
+      };
+    };
   };
   testScript = ''
+    prepare = "CREDENTIALS_DIRECTORY=${materials} ${lib.getExe chalkos-k8s} prepare >&2"
+    kubectl = "kubectl --kubeconfig ${run}/kubelet/kubeconfig"
+    # A busy machine without KVM can need longer for an answer than crictl's default of 2 seconds.
+    crictl = "crictl --timeout 60s --runtime-endpoint unix:///run/containerd/containerd.sock"
+    bootstrap_retries = "${lib.getExe bootstrapRetries}"
+    status_has = "${lib.getExe statusHas}"
+    components = ["etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler"]
+
+
+    def ready_sandbox(component: str) -> str:
+        return machine.succeed(
+            f"{crictl} pods --quiet --state ready --name '^{component}-r1$'"
+        ).strip()
+
+
+    def manifest(component: str) -> tuple[str, str]:
+        """Returns when the component's manifest was written, and the hash of its content."""
+        path = f"${run}/manifests/{component}.json"
+        written = machine.succeed(f"stat --format %y {path}").strip()
+        return written, machine.succeed(f"sha256sum <{path}").strip()
+
+
     machine.wait_for_unit("containerd.service")
     ${lib.concatMapStrings (a: ''
       machine.succeed("ctr -n k8s.io images import ${a}")
     '') archives}
-    # Mark the control plane as bootstrapped, as k8s-agent's bootstrap does, so that prepare writes
-    # the static pods.
-    machine.succeed("touch /var/lib/k8s/bootstrapped")
-    machine.succeed("CREDENTIALS_DIRECTORY=${materials} ${lib.getExe chalkos-k8s} prepare >&2")
-    machine.succeed("test -f ${run}/manifests/kube-apiserver.json")
+    machine.succeed(prepare)
+    machine.succeed("systemctl start k8s-agent.service")
+
+    # The marker and the pinned addresses are on VAR, so a full /run only stops the static pods.
+    machine.fail("dd if=/dev/zero of=/run/filler bs=4096")
+    no_space = "^render the static pods: .*no space left on device$"
+    machine.wait_until_succeeds(f"{bootstrap_retries} '{no_space}'", timeout=60)
+    machine.succeed("test -f /var/lib/k8s/bootstrapped")
+    machine.succeed(f"{bootstrap_retries} '{no_space}'")
+    machine.fail("ls ${run}/manifests/*.json")
+
+    machine.succeed("rm /run/filler")
+    # etcd does not answer yet, because the kubelet is not started.
+    machine.succeed(f"{bootstrap_retries} '^the bootstrapped node.s etcd: '")
+    for component in components:
+        machine.succeed(f"test -f ${run}/manifests/{component}.json")
     machine.succeed("systemctl start kubelet.service")
+    # On a busy machine, the API server needs minutes until it has created its roles and answers.
+    machine.wait_until_succeeds(f"{kubectl} get node r1 >&2", timeout=600)
+    # The loop applies chalkos's add-ons. A restart of the agent starts the loop too, so only an
+    # agent that did not restart shows that the bootstrap started it.
+    machine.wait_until_succeeds(f"{status_has} .addonsApplied", timeout=600)
+    restarts = machine.succeed("systemctl show --property NRestarts --value k8s-agent.service")
+    assert restarts.strip() == "0", f"the agent restarted {restarts.strip()} times"
+    # Without a CNI the Node never becomes Ready, so the hook gets no further than this answer.
+    not_ready = "^etcd cluster [0-9a-f]+; its Node is not Ready yet: False$"
+    machine.wait_until_succeeds(f"{bootstrap_retries} '{not_ready}'", timeout=600)
+
+    # The add-ons' pods never run, because their images are not in the VM.
+    ready = "{.items[*].status.containerStatuses[0].ready}"
     machine.wait_until_succeeds(
-        "kubectl --kubeconfig ${run}/kubelet/kubeconfig get node r1 >&2", timeout=300
+        f"test \"$({kubectl} -n kube-system get pods --field-selector spec.nodeName=r1"
+        f" -l tier=control-plane -o jsonpath='{ready}')\" = 'true true true true'",
+        timeout=600,
     )
+    machine.wait_until_succeeds(f"{status_has} .controlPlaneCurrent", timeout=600)
+    before = {component: ready_sandbox(component) for component in components}
+    print(f"the static pods' sandboxes before the scheduler's manifest is removed: {before}")
+    assert all(before.values()), "a static pod has no ready sandbox"
+    manifests_before = {component: manifest(component) for component in components}
+
+    # The agent also looks for missing static pods on its own, first at a random time in the six
+    # minutes after its start. It does not write them while a preparation holds this lock.
+    machine.succeed(
+        "systemd-run --unit=pki-lock flock ${run}/.pki.lock ${pkgs.coreutils}/bin/sleep infinity"
+    )
+    machine.wait_until_fails("flock --nonblock ${run}/.pki.lock true", timeout=60)
+    machine.succeed("rm ${run}/manifests/kube-scheduler.json")
+    not_rendered = '.controlPlane == "its static pods are not rendered from its files yet"'
+    machine.wait_until_succeeds(
+        f"{status_has} '(.controlPlaneCurrent | not) and {not_rendered}'", timeout=120
+    )
+    # The agent starts only after the scheduler has stopped. Otherwise the kubelet could miss that
+    # the manifest was gone, and keep the sandbox. The assignment keeps crictl's exit status, so a
+    # crictl that fails does not look like a scheduler that stopped.
+    scheduler = f"sandbox=$({crictl} pods --quiet --state ready --name '^kube-scheduler-r1$')"
+    machine.wait_until_succeeds(f"{scheduler} && test -z \"$sandbox\"", timeout=600)
+
+    machine.succeed("systemctl stop k8s-agent.service pki-lock.service")
+    machine.succeed("systemctl start k8s-agent.service")
+    # The scheduler's new sandbox shows that the kubelet has read the manifests again.
+    machine.wait_until_succeeds(
+        f"{scheduler} && test -n \"$sandbox\""
+        f" && test \"$sandbox\" != '{before['kube-scheduler']}'",
+        timeout=600,
+    )
+    for component in components:
+        written, content = manifest(component)
+        written_before, content_before = manifests_before[component]
+        assert written != written_before, f"the manifest of {component} was not written again"
+        assert content == content_before, f"the manifest of {component} has other content"
+    # There is no event for a restart that does not happen, so this waits a fixed time. The kubelet
+    # gives a static pod 30 seconds to stop, so a restart of another one shows by then.
+    machine.sleep(60)
+    after = {component: ready_sandbox(component) for component in components}
+    print(f"the static pods' sandboxes after all manifests were written again: {after}")
+    for component in ["etcd", "kube-apiserver", "kube-controller-manager"]:
+        assert after[component] == before[component], (
+            f"{component} got a new pod sandbox, although its manifest has the same content"
+        )
+    machine.wait_until_succeeds(f"{status_has} .controlPlaneCurrent", timeout=600)
+
+    # A boot finds the marker and no static pods, and prepare writes them.
+    machine.succeed("systemctl stop k8s-agent.service kubelet.service")
+    machine.succeed("rm -r ${run}/manifests")
+    machine.succeed(prepare)
+    machine.succeed("test -f ${run}/manifests/kube-apiserver.json")
   '';
 }
