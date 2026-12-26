@@ -6,6 +6,8 @@
   chalkos,
   chalkos-k8s,
   image,
+  withoutKubeProxyImage,
+  nextMinorImage,
   routerImage,
   kubernetesImages,
 }:
@@ -26,12 +28,15 @@ let
       vars.CHALKLAB_NET_SECRETS = "${../test/fixtures/secrets/net.json}";
       secrets = ../test/fixtures/secrets/lab.json;
       fixtures = ../test/fixtures/lab;
+      # TestKubernetesWithoutKubeProxy runs the commands of the networking page with it.
+      tools = [ pkgs.kubectl ];
     };
 in
 {
   # A control plane and a worker: bring-up from nothing, pods on both nodes, the status, a changed
-  # Addon document, renewals, a rotation, and the removal of the worker with the revocation of its
-  # name.
+  # Addon document, renewals, one delivery of a changed Addon document with the materials of a
+  # stopped rotation, rotations, a config that takes the worker out of its cluster for a while, and
+  # the removal of the worker with the revocation of its name.
   cluster = e2e "cluster" "^TestKubernetesCluster$" { };
   # A control plane and a worker: bring-up, then a reboot of the worker and of the control plane.
   reboot = e2e "reboot" "^TestKubernetesReboot$" { };
@@ -44,4 +49,15 @@ in
   ha = e2e "ha" "^TestKubernetesHA$" { } // {
     nightlyOnly = true;
   };
+  # A control plane and a worker: the switch of a running cluster to images without kube-proxy, with
+  # the commands of docs/how-it-works/networking.md, and a rollback. It needs four reboots, so only
+  # the label e2e:kube-proxy runs it on a pull request.
+  kube-proxy =
+    e2e "kube-proxy" "^TestKubernetesWithoutKubeProxy$" {
+      CHALKOS_K8S_WITHOUT_KUBE_PROXY_IMAGE_DIR = withoutKubeProxyImage;
+      CHALKOS_K8S_NEXT_MINOR_IMAGE_DIR = nextMinorImage;
+    }
+    // {
+      nightlyOnly = true;
+    };
 }

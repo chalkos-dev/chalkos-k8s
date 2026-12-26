@@ -64,9 +64,10 @@ func TestRegistryHookConnections(t *testing.T) {
 			}
 			go srv.Serve(l)
 			t.Cleanup(func() { srv.Close() })
+			o := servingOptions(t, socket)
 			for i := 1; i <= 4; i++ {
 				fail.Store(i == 4)
-				resp := runOpts(t, Options{RegistrySocket: socket}, tc.name, tc.args)
+				resp := runOpts(t, o, tc.name, tc.args)
 				want := tc.requests
 				if fail.Load() {
 					want = 1

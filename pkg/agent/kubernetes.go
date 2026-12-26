@@ -69,8 +69,8 @@ type side struct {
 	api   *apiConn
 }
 
-// Hooks are the functions through which the Kubernetes side reaches the cluster, the node and
-// STATE. New replaces each nil one with chalkd's own. Tests set their own.
+// Hooks are the functions through which the Kubernetes side reaches the cluster, the node and the
+// unit's credentials. New replaces each nil one with the agent's own. Tests set their own.
 type Hooks struct {
 	// Addons returns the node's Addon documents, which the control plane applies after chalkos's
 	// add-ons. The kind is withheld, so the unit gets the documents through its credentials.
@@ -175,8 +175,7 @@ type Options struct {
 	// ClusterFile is where the cluster from the config is written. Empty means k8s.ClusterFile.
 	// Tests replace it.
 	ClusterFile string
-	// NoVIP leaves the VIP election to the separate process chalkos-k8s vip, which has the
-	// capability to add the VIPs.
+	// NoVIP leaves the VIP election to the separate process chalkos-k8s vip.
 	NoVIP bool
 }
 
@@ -399,9 +398,9 @@ func (k *side) restart(ctx context.Context) {
 	k.startLoops()
 }
 
-// reloadControlPlane restarts a running control plane's loop, which then reads the current
-// materials and config from STATE and applies the control plane's objects again. If no loop runs,
-// it starts one on a bootstrapped control plane.
+// reloadControlPlane restarts a running control plane's loop, which then reads the materials and
+// the cluster again and applies the control plane's objects again. If no loop runs, it starts one
+// on a bootstrapped control plane.
 func (k *side) reloadControlPlane() {
 	k.mu.Lock()
 	started, reload := k.started, k.reload

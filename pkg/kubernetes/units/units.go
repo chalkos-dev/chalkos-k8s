@@ -112,16 +112,21 @@ func ControlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark stri
 }
 
 // clientFile is the file below containerd's config_path with the node's certificate chain and key.
-// Only root can read it. containerd presents them to the cluster registry's endpoints. It verifies
-// the endpoints' node certificates with the cluster CAs of the node's trust, which chalkd keeps
+// Only root can read it. containerd presents them to the cluster registry's endpoints and to the
+// host of each Registry with clientCertificate: cluster. It verifies the node certificates of the
+// cluster registry's endpoints with the cluster CAs of the node's trust, which chalkd keeps
 // current. containerd reads both files again for every pull.
 const clientFile = "k8s-registry-client.pem"
 
 // registryFiles returns the files below containerd's config_path dir for each registry in the node's
-// Mirror, Registry and ClusterRegistry documents below runDir. The keys are paths relative to dir. The
-// cluster registry's endpoints come first, starting with the one that this node serves. If client is
-// set, containerd presents clientFile in dir to them. A Registry with a ca also gets the file of its
-// PEM bundle. The ca verifies the Registry's host as a server and as a Mirror endpoint.
+// Mirror, Registry and ClusterRegistry documents below runDir. The keys are paths relative to dir.
+// The cluster registry's endpoints come first, starting with the one that this node serves. A
+// Registry with a ca also gets the file of its PEM bundle. The ca verifies the Registry's host as a
+// server and as a Mirror endpoint, and clientCertificate: cluster makes containerd present
+// clientFile to the host in both places.
+//
+// client says whether dir gets clientFile. Without it no hosts.toml names the file, because
+// containerd refuses every pull through a hosts.toml whose client file is missing.
 func registryFiles(runDir, dir string, client bool) (map[string]string, error) {
 	docs, err := slot.ReadRuntime(runDir)
 	if err != nil {
@@ -135,6 +140,29 @@ func registryFiles(runDir, dir string, client bool) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	clusterCA := filepath.Join(nodetrust.Dir, nodetrust.ClusterCAFile)
+	// tlsFiles returns the CA file that verifies the Registry's host and the file with the
+	// certificate that containerd presents to it. Each is empty for none.
+	//
+	// A Registry with insecure gets neither, because with one of them containerd would try HTTPS
+	// first at an http:// address. An https:// Mirror endpoint of such a Registry goes without them
+	// too, although chalkd uses both there.
+	tlsFiles := func(login config.RegistryCredentials) (caFile, certificateFile string) {
+		if login.Insecure {
+			return "", ""
+		}
+		switch login.CA {
+		case "":
+		case config.CAFromCluster:
+			caFile = clusterCA
+		default:
+			caFile = filepath.Join(dir, registryDir(login.Host), "ca.crt")
+		}
+		if client && login.ClientCertificate {
+			certificateFile = filepath.Join(dir, clientFile)
+		}
+		return caFile, certificateFile
+	}
 	// The keys are in RegistryHost's form, so that a registry has one list under any of its names.
 	first := map[string][]config.HostEndpoint{}
 	add := func(registry string, endpoints ...config.HostEndpoint) {
@@ -142,7 +170,7 @@ func registryFiles(runDir, dir string, client bool) (map[string]string, error) {
 		first[reg] = append(first[reg], endpoints...)
 	}
 	if ok {
-		e := config.HostEndpoint{OverridePath: true, CA: filepath.Join(nodetrust.Dir, nodetrust.ClusterCAFile)}
+		e := config.HostEndpoint{OverridePath: true, CA: clusterCA}
 		if client {
 			e.Client = filepath.Join(dir, clientFile)
 		}
@@ -153,26 +181,24 @@ func registryFiles(runDir, dir string, client bool) (map[string]string, error) {
 			}
 		}
 	}
-	// HostsTOML writes a Mirror's endpoints without a ca. Listing them here, in the Mirror's order,
-	// gives each the ca of the Registry for its own host, which chalkd also verifies it with.
+	// HostsTOML writes a Mirror's endpoints without a ca and a client certificate. Listing them
+	// here, in the Mirror's order, gives each those of the Registry for its own host, as chalkd does.
 	for _, m := range r.Mirrors {
 		for _, endpoint := range m.Endpoints {
 			u, _ := url.Parse(endpoint) // Already checked by RegistriesOf.
 			_, override := config.EndpointRoot(u.Path)
 			e := config.HostEndpoint{URL: endpoint, OverridePath: override}
-			if login, ok := r.Login(u.Host); ok && !login.Insecure && login.CA != "" {
-				e.CA = filepath.Join(nodetrust.Dir, nodetrust.ClusterCAFile)
-				if login.CA != config.CAFromCluster {
-					e.CA = filepath.Join(dir, registryDir(login.Host), "ca.crt")
-				}
+			if login, ok := r.Login(u.Host); ok {
+				e.CA, e.Client = tlsFiles(login)
 			}
 			add(m.Registry, e)
 		}
 	}
 	for _, login := range r.Logins {
 		// containerd does not verify a localhost registry unless its file names the server. The entry
-		// makes HostsTOML name it for a registry with a ca but without a Mirror.
-		if !login.Insecure && login.CA != "" {
+		// makes HostsTOML name it for a registry with a ca or a client certificate but without a
+		// Mirror.
+		if caFile, certificateFile := tlsFiles(login); caFile != "" || certificateFile != "" {
 			add(login.Host)
 		}
 	}
@@ -181,21 +207,28 @@ func registryFiles(runDir, dir string, client bool) (map[string]string, error) {
 		files[filepath.Join(host, "hosts.toml")] = hosts
 	}
 	for _, login := range r.Logins {
-		if login.Insecure || login.CA == "" {
+		caFile, certificateFile := tlsFiles(login)
+		if caFile == "" && certificateFile == "" {
 			continue
 		}
 		host := registryDir(login.Host)
 		if host == "_default" {
-			return nil, fmt.Errorf("registry %q cannot have a host-specific CA", host)
-		}
-		ca := filepath.Join(nodetrust.Dir, nodetrust.ClusterCAFile)
-		if login.CA != config.CAFromCluster {
-			ca = "ca.crt"
-			files[filepath.Join(host, ca)] = login.CA
+			return nil, fmt.Errorf("registry %q cannot have a host-specific CA or client certificate", host)
 		}
 		// Root settings apply to the server. Each Mirror endpoint has its own.
+		var rootSettings string
+		if caFile != "" {
+			if login.CA != config.CAFromCluster {
+				caFile = "ca.crt" // relative to the hosts.toml
+				files[filepath.Join(host, caFile)] = login.CA
+			}
+			rootSettings += fmt.Sprintf("ca = %q\n", caFile)
+		}
+		if certificateFile != "" {
+			rootSettings += fmt.Sprintf("client = %q\n", certificateFile)
+		}
 		path := filepath.Join(host, "hosts.toml")
-		files[path] = fmt.Sprintf("ca = %q\n", ca) + files[path]
+		files[path] = rootSettings + files[path]
 	}
 	return files, nil
 }
@@ -230,11 +263,13 @@ func nodeCredential(credentials string) ([]byte, error) {
 
 // RegistryMirrors writes containerd's hosts.toml files from the node's documents below runDir to
 // dir. It also writes the node's credential from credentials, which containerd presents to the
-// cluster registry.
+// cluster registry and to the host of each Registry with clientCertificate: cluster.
 //
-// The files are written to a new directory next to dir, which then replaces dir in one rename.
-// containerd therefore always finds a complete config from a single run. If a document cannot be
-// read, dir does not change.
+// The files are written to a new directory next to dir, which then replaces dir in one rename. Each
+// file that containerd opens is therefore complete. A pull opens several, a hosts.toml and then the
+// files it names, so one that runs during the exchange can read files of both runs. It fails if the
+// new run no longer has a file that the old hosts.toml names, and the next attempt reads the new
+// files only. If a document cannot be read, dir does not change.
 func RegistryMirrors(runDir, dir, credentials string) error {
 	parent := filepath.Dir(dir)
 	if err := os.MkdirAll(parent, 0o755); err != nil {

@@ -1,5 +1,5 @@
-# An Addon document whose object TestKubernetesCluster changes on the running cluster, to see that
-# the delivery reaches the agent through a reload.
+# An Addon document whose object TestKubernetesCluster and TestKubernetesContainers change on the
+# running cluster, to see that the agent applies a changed document.
 apiVersion: k8s.chalkos.dev/v1alpha1
 kind: Addon
 metadata: {name: e2e}

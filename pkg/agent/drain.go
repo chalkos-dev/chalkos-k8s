@@ -38,6 +38,10 @@ type drainArgs struct {
 
 // drain cordons a Node, marks the cordon as an upgrade's, and evicts the Node's pods. It uses the
 // API server of this control plane, which must be an etcd member.
+//
+// A drain that fails to evict the pods leaves the Node cordoned. Its error does not say so, because
+// what follows depends on the caller: a rolling reboot uncordons the Node after a failed drain,
+// chalkctl node remove does not.
 func (k *side) drain(ctx context.Context, a drainArgs) (drained, error) {
 	if err := checkNodeName(a.Node); err != nil {
 		return drained{}, err
@@ -56,9 +60,9 @@ func (k *side) drain(ctx context.Context, a drainArgs) (drained, error) {
 	d, err := k.evictPods(ctx, cs, name, a.DeleteEmptyDir)
 	if err != nil {
 		if de, ok := errors.AsType[*drainError](err); ok {
-			return drained{}, refuse(de.reason, "drain %s: %v; it stays cordoned", name, de.err)
+			return drained{}, refuse(de.reason, "drain %s: %v", name, de.err)
 		}
-		return drained{}, fmt.Errorf("drain %s: %w; it stays cordoned", name, err)
+		return drained{}, fmt.Errorf("drain %s: %w", name, err)
 	}
 	d.marked = marked
 	return d, nil

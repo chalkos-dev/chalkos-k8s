@@ -163,7 +163,7 @@ on one control plane, keeps the endpoint when control planes join.
 ## Keep the control planes' addresses
 
 Give every control plane a static address in a `Network` document of its own file, and the same
-address as its `address` in the cluster files. A control plane's addresses are pinned on STATE
+address as its `address` in the cluster files. A control plane's addresses are pinned on VAR
 when it becomes an etcd member, and every later boot waits for exactly those addresses before it
 starts etcd. Changing a control plane's address means taking it out of etcd and reinstalling it.
 A `Network` document that matches the control plane's port by its MAC address keeps the address on

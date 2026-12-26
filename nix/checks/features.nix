@@ -1,7 +1,7 @@
 # The check features. It evaluates three images and compares what the features add with the expected
-# result: one with all storage and GPU features on, one with them off and without flannel and
-# kube-proxy, and one for the container platform. There, features that need kernel modules must be
-# off, and the flavor facts must record the platform.
+# result: one with all storage and GPU features on, one with them off and without flannel,
+# kube-proxy and the cluster registry, and one for the container platform. There, features that need
+# kernel modules must be off, and the flavor facts must record the platform.
 #
 # Each image's whole system is evaluated, so the container image's assertion runs too: it may only
 # set sysctls of the network namespace. Nothing is built. The image with the features has to allow
@@ -50,6 +50,7 @@ let
               cni.provider = "none";
               kubeProxy.enable = false;
               kubevirt.enable = false;
+              registry.enable = false;
             };
           }
         ];
@@ -86,6 +87,12 @@ let
         && config.chalkos.k8s.containerd.runtimes ? nvidia;
       kubernetesGroup = lib.elem "kubernetes" config.chalkos.kernel.moduleGroups;
       container = config.chalkos.flavorFacts.container or false;
+      clusterRegistry = config.chalkos.kinds ? ClusterRegistry;
+      # Whether containerd can present the node's certificate to a registry. A Registry with
+      # clientCertificate: cluster asks for that on images without the cluster registry too.
+      registryClientCertificate = lib.elem "node" (
+        config.chalkos.secrets.grantTo."k8s-registry-mirrors.service" or [ ]
+      );
     };
   want = {
     k8s-features-on = {
@@ -98,6 +105,8 @@ let
       nvidia = true;
       kubernetesGroup = true;
       container = false;
+      clusterRegistry = true;
+      registryClientCertificate = true;
     };
     k8s-features-off = {
       ceph = false;
@@ -109,6 +118,8 @@ let
       nvidia = false;
       kubernetesGroup = true;
       container = false;
+      clusterRegistry = false;
+      registryClientCertificate = true;
     };
     k8s-features-container = {
       ceph = false;
@@ -120,6 +131,8 @@ let
       nvidia = false;
       kubernetesGroup = true;
       container = true;
+      clusterRegistry = true;
+      registryClientCertificate = true;
     };
   };
   got = lib.mapAttrs (name: _: summary nixos.${name}.config) want;

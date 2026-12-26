@@ -48,7 +48,8 @@ in
         })
       ];
       # If the restart failed, the node already has its materials when the rotation resumes. The gate
-      # then finds the add-ons that did not restart, and the node's turn runs again.
+      # then finds the add-ons that did not restart, or their pods from before the restart, and the
+      # node's turn runs again.
       gate = hooks.components-current.on on.target {
         args = {
           files = cel "true";

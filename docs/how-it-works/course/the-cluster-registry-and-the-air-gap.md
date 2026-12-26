@@ -324,10 +324,11 @@ About 20 minutes. Read `registryFiles` and `RegistryMirrors` in `pkg/kubernetes/
        `client` line. containerd then presents no certificate, and the registry answers 401 with
        `reading the registry needs a certificate of the cluster CA, a node's or a client
        file's, or of a reader CA`. containerd goes on to the next place.
-    3. containerd reads the files at every pull. Written in place, a pull could read the files
-       of two configs, or a directory that is half empty. With the exchange it reads the old set
-       or the new one. When a document cannot be read, nothing is exchanged and the old files
-       stay.
+    3. containerd reads the files at every pull. Written in place, a pull could read a file that
+       is half written, or a directory that is half empty. With the exchange every file it opens
+       is complete. A pull that runs during the exchange can still read a `hosts.toml` of the old
+       set and then the certificates of the new one, and the next attempt reads the new set only.
+       When a document cannot be read, nothing is exchanged and the old files stay.
     4. Reads, the deletion of a manifest by its digest, and a collection. It refuses uploads
        with 405. No certificate is asked for: the socket's mode is 0660, so the registry's user
        and group connect. The hooks of the three operations run with the group `k8s-registry`.

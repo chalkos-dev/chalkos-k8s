@@ -40,7 +40,8 @@
 //     imports.
 //   - registry-mirrors writes containerd's hosts.toml for each registry in the Mirror, Registry and
 //     ClusterRegistry documents. It also writes the node's certificate and key, which containerd
-//     presents to the cluster registry.
+//     presents to the cluster registry and to the host of each Registry with
+//     clientCertificate: cluster.
 //   - registry-credentials writes the files of the kubelet's credential provider from the Registry
 //     documents and their passwords.
 //   - credential-provider is that provider, run by the kubelet. It reads a

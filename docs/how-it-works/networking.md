@@ -461,6 +461,11 @@ containerd searches `/opt/cni/bin` first and then the plugins the image ships fr
 `chalkos.k8s.cni.plugins`, so a DaemonSet's plugin wins over the image's plugin of the same name.
 The rest of `/etc` stays read-only.
 
+Because the CNI configuration survives a reboot, the kubelet can report the Node as Ready before the
+DaemonSet's pod runs again. An image that names the DaemonSets in `chalkos.k8s.cni.daemonSets`, such
+as `[ "kube-system/cilium" ]`, makes an upgrade or a reboot wait until their pods on the node are
+Ready before it goes on to the next node.
+
 ## The firewall accepts VXLAN only for the node's own addresses
 
 VXLAN carries pod packets unauthenticated, so the firewall accepts it only when it is sent to one of
@@ -503,9 +508,88 @@ the kubelet registered them. The agent applies CoreDNS at the primary family's a
 `Cluster` document's `dnsIPs`. The kubelet configuration of every node names the cluster's DNS
 address and domain, so pods resolve through CoreDNS.
 
-A cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement, uses an
-image built with `chalkos.k8s.kubeProxy.enable = false`. The agent then applies no kube-proxy, but
-it does not delete one that already runs.
+## A cluster can run without kube-proxy
+
+A cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement, uses
+images built with `chalkos.k8s.kubeProxy.enable = false`. flannel routes no Services, and it reaches
+the API server through one, so these images also set `chalkos.k8s.cni.provider = "none"`. The pods
+of the cluster's own CNI must reach the API server at the cluster's endpoint, because no Service
+works before the CNI runs.
+
+Every image of the cluster needs the same setting, the workers' images too, because all nodes hold
+the same `Cluster` document. An image with kube-proxy requires `images.proxy` in it, and an image
+without kube-proxy refuses the field. chalkctl does not send a node a config that its image refuses,
+and names the field:
+
+```text
+chalkctl: the config of cp1: Cluster "default": - at '/spec/images': missing property 'proxy'
+chalkctl: the config of cp1: Cluster "default": - at '/spec/images': additional properties 'proxy' not allowed
+```
+
+### Switch a running cluster
+
+These steps are for a cluster whose images already set `chalkos.k8s.cni.provider = "none"` and whose
+own CNI is running. A cluster with flannel must change its CNI first, which this page does not
+describe: without kube-proxy's rules, flannel no longer reaches the API server.
+
+Switch in a run of its own, not together with an upgrade to a new Kubernetes minor. When the new
+image's kubelet is newer than the running API server, `chalkctl upgrade` first gives the control
+planes the new config on the image they run, as
+[The plan hook holds the API server to the skew policy](upgrades.md#the-plan-hook-holds-the-api-server-to-the-skew-policy)
+describes. That image still requires `images.proxy`, so the run stops at the first control plane,
+before any node changes. Finish the Kubernetes upgrade with `images.proxy` in place, then switch.
+`chalkctl config apply` cannot switch a cluster either: it leaves the nodes on their images, which
+still require the field.
+
+The control planes do not delete a kube-proxy that already runs. The CNI's documentation says when
+to turn on its own routing of Services. The `kubectl` commands below use a
+[kubeconfig of this cluster](../k8s/kubeconfig.md#write-an-admin-kubeconfig), so that they cannot
+delete the kube-proxy of another one. To take kube-proxy out:
+
+1. Build the images with the option off, name them in `chalkos.yaml`, and remove `images.proxy` from
+   the `Cluster` document. Note its value first, because step 4 can need that image.
+2. Upgrade every node. The run gives each node the image and the config together, and kube-proxy
+   keeps running on all of them:
+
+    ```sh
+    chalkctl upgrade --cluster lab --secrets=lab.json
+    ```
+
+3. Once every control plane runs the new image, delete kube-proxy's objects:
+
+    ```sh
+    kubectl --kubeconfig kubeconfig delete -n kube-system daemonset,configmap,serviceaccount kube-proxy
+    kubectl --kubeconfig kubeconfig delete clusterrolebinding chalkos:node-proxier
+    ```
+
+    A control plane on the old image applies them again whenever
+    [its agent applies the add-ons](control-plane.md#the-agent-applies-the-add-ons-and-the-addon-documents),
+    at boot among others. One that rolls back to the old image does so too.
+
+4. Wait until this command finds no pod:
+
+    ```sh
+    kubectl --kubeconfig kubeconfig get pods -n kube-system -l k8s-app=kube-proxy
+    ```
+
+    Then clear kube-proxy's rules from every node. Its nftables tables `ip kube-proxy` and
+    `ip6 kube-proxy` outlive its pods and go on sending the traffic of Services to the pods they
+    last knew. A reboot clears them: reboot the nodes one at a time with
+    [`chalkctl node reboot`](https://chalkos.dev/reference/cli/chalkctl_node_reboot/). kube-proxy's
+    own cleanup clears them without a reboot. Run it on each node, with the image from step 1:
+
+    ```sh
+    kubectl --kubeconfig kubeconfig debug node/w1 -n kube-system --profile=sysadmin \
+      --image=registry.k8s.io/kube-proxy:v1.37.3@sha256:<digest> \
+      -- /usr/local/bin/kube-proxy --cleanup
+    ```
+
+    The command prints the name of the pod it creates and does not wait for the cleanup. Once
+    `chalkctl node diag w1 nft-ruleset` shows neither table, delete that pod:
+
+    ```sh
+    kubectl --kubeconfig kubeconfig delete pod -n kube-system node-debugger-w1-krjz6
+    ```
 
 ## The control-plane ports open only on control planes
 

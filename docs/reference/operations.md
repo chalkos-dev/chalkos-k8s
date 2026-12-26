@@ -32,7 +32,9 @@ declare them.
 | [`registry-gc`](#registry-gc) | Frees the space of blobs no image references | every node | an admin client file or the secrets file |
 
 The three registry operations exist in images built with `chalkos.k8s.registry.enable`, which is
-on by default.
+on by default. A node that serves the cluster registry answers them with `RETRY` while its registry
+is stopped, so none of them passes over it.
+[If something goes wrong](../k8s/cluster-registry.md#if-something-goes-wrong) says what to do then.
 
 ## Flags of every operation
 

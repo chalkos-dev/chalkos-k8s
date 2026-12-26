@@ -76,7 +76,7 @@ The bring-up has three parts:
 
 1. The bootstrap. The first control plane by name, cp1, receives its materials: the cluster's CAs
    with their keys, from which it issues its own certificates. The hook `bootstrap` then records
-   the bootstrap on STATE, starts etcd as the cluster's first member, starts the API server, the
+   the bootstrap on VAR, starts etcd as the cluster's first member, starts the API server, the
    controller-manager and the scheduler, and applies chalkos-k8s's add-ons and the objects of the
    `Addon` documents. It answers `RETRY` until the node's Node is Ready and its control-plane pods
    are current, and then `OK` with the etcd cluster's ID. A hook that answers `RETRY` is asked

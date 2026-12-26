@@ -1,0 +1,48 @@
+# Reboots two workers, one after the other, whose drain fails. The drain has cordoned the node by
+# then. No node reboots, and each run fails with the drain's error:
+#
+# - The run uncordons w-1, so its error does not say that the node stays cordoned.
+# - The uncordon of w-2 fails too. Only then does chalkctl add that the node stays cordoned.
+#
+# The drain's answers are scripted. TestDrainErrorsLeaveOutTheCordon in pkg/agent checks that the
+# agent's error has this text. Expected trail: drain-fails.golden.
+apiVersion: sim.chalkos.dev/v1alpha1
+kind: Scenario
+name: drain-fails
+clusters:
+  - name: lab
+    config: controlplane.yaml
+    nodes:
+      - name: cp-1
+        hookFacts:
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false},
+            versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
+            etcd: {member: true, voter: true, learner: false, leader: true, healthy: true, clusterId: 8f3a1c62d0e94b17}}
+          plan: {stages: []}
+          etcd-health: {etcd: {voters: [{name: cp-1, healthy: true}], learners: [], leader: cp-1, clusterId: 8f3a1c62d0e94b17}}
+          api-servers: {apiServers: [{node: cp-1, ready: true, version: 1.37.3}],
+            nodes: [{name: cp-1, ready: true}, {name: w-1, ready: true}, {name: w-2, ready: true}]}
+      - name: w-1
+        config: worker.yaml
+        hookFacts: &worker
+          facts: {kind: worker, phase: joined, nodeReady: "True", addonsApplied: false, controlPlaneCurrent: false, controlPlanePodsCurrent: false, vip: {holder: false},
+            versions: {apiServer: 1.37.3, controllerManager: "", scheduler: "", kubelet: 1.37.3},
+            etcd: {member: false, voter: false, learner: false, leader: false, healthy: false, clusterId: ""}}
+          plan: {stages: []}
+      - name: w-2
+        config: worker.yaml
+        hookFacts: *worker
+runs:
+  - {name: uncordoned, cluster: lab, kind: reboot, nodes: [w-1]}
+  - {name: cordoned, cluster: lab, kind: reboot, nodes: [w-2], at: run uncordoned failed}
+hooks:
+  - {hook: drain, target: w-1, answers: ["DENIED DRAIN_FAILED drain w-1: evictions refused: default/web-1: the eviction is malformed"]}
+  - {hook: drain, target: w-2, answers: ["DENIED DRAIN_FAILED drain w-2: evictions refused: default/web-1: the eviction is malformed"]}
+  - {hook: uncordon, target: w-2, answers: [FAILED the API server does not answer]}
+expect:
+  - called: {hook: uncordon, target: w-1, args: {node: w-1}, result: OK, times: 1, after: "hook drain for w-1: DENIED"}
+  - called: {hook: uncordon, target: w-2, args: {node: w-2}, result: FAILED, after: "hook drain for w-2: DENIED"}
+  - notRebooted: [w-1, w-2]
+  - run: {name: uncordoned, state: Failed}
+  - run: {name: cordoned, state: Failed}
+golden: drain-fails.golden
