@@ -242,9 +242,11 @@ in
         })
       ];
       # For a retired name, a control plane adds it to the API server's admission policy, which then
-      # refuses it, and deletes its Node. A cutoff needs no change in Kubernetes.
+      # refuses it, and deletes its Node. The node of that name is never asked: a control plane that
+      # was just removed is still in the cluster file, but its API server has stopped. A cutoff needs
+      # no change in Kubernetes.
       revoke.actions = [
-        (hooks.revoke.on (on.anyOf (cel "role.coordinator")) {
+        (hooks.revoke.on (on.anyOf (cel "role.coordinator && node.name != entry.name")) {
           when = cel "entry.retired";
           args = {
             node = cel "entry.name";

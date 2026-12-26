@@ -70,21 +70,23 @@
       pkgs.iproute2
       pkgs.nftables
     ];
-    # TestRemovePhase runs the remove phase of this descriptor.
+    # TestRemovePhase and TestRevokePhase run phases of this descriptor.
     env = old.env // {
       CHALKOS_K8S_ORCHESTRATION = "${pkgs.writeText "orchestration.json" orchestration}";
     };
-    # Without the descriptor TestRemovePhase is skipped, and go test ./... still prints ok. So the
-    # check runs it once more and looks for its result.
+    # Without the descriptor these two are skipped, and go test ./... still prints ok. So the check
+    # runs them once more and looks for their results.
     buildPhase = ''
       runHook preBuild
       go vet ./...
       go test ./...
-      go test -run '^TestRemovePhase$' -v ./pkg/hooks | tee remove-phase.log
-      grep -q -e '^--- PASS: TestRemovePhase ' remove-phase.log || {
-        echo "error: TestRemovePhase did not run" >&2
-        exit 1
-      }
+      go test -run '^Test(Remove|Revoke)Phase$' -v ./pkg/hooks | tee phases.log
+      for name in TestRemovePhase TestRevokePhase; do
+        grep -q -e "^--- PASS: $name " phases.log || {
+          echo "error: $name did not run" >&2
+          exit 1
+        }
+      done
       runHook postBuild
     '';
     installPhase = "touch $out";

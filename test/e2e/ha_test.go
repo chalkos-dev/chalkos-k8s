@@ -283,13 +283,8 @@ func (c *haCluster) removeHolder(t *testing.T) {
 	if err != nil {
 		t.Fatalf("node remove %s: %v\n%s", removed, err, out)
 	}
-	want := []string{"drain on ", "etcd-leave on " + removed + ": OK"}
-	// The first control plane by name deletes a removed node's Node. If it was removed itself, its
-	// Node stays until its machine is taken out of the cluster file.
-	if removed != haNodes[0] {
-		want = append(want, "revoke on "+haNodes[0]+": OK")
-	}
-	for _, line := range want {
+	// The first of the other control planes by name retires the name and deletes the Node.
+	for _, line := range []string{"drain on ", "etcd-leave on " + removed + ": OK", "revoke on " + others[0] + `: OK "` + removed + " added to the admission-policy list; its Node deleted"} {
 		if !strings.Contains(out, line) {
 			t.Errorf("node remove %s did not print %q:\n%s", removed, line, out)
 		}

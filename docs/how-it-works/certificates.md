@@ -349,10 +349,11 @@ own name. A machine that may be compromised therefore leaves under a retired nam
 ### A retired name's kubelet can write nothing
 
 `chalkctl node remove`, and `chalkctl node revoke --retire`, retire a name. The descriptor's
-`revoke` phase then runs the hook `revoke` on the first control plane that answers. Its agent adds
-the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the API server's admission
-policy again and deletes the name's Node. The removal of a worker in the end-to-end tests prints
-this:
+`revoke` phase then runs the hook `revoke` on the first control plane that answers. It never asks
+the node of that name, because a control plane that was just removed has stopped its API server. The
+agent adds the name to the ConfigMap `kube-system/chalkos-revoked-nodes`, applies the API server's
+admission policy again and deletes the name's Node. The removal of a worker in the end-to-end tests
+prints this:
 
 ```text
 $ chalkctl node remove w1
@@ -383,7 +384,7 @@ resource version with the one it last applied the policy from, about every 10 se
 the policy again when they differ or its last apply failed. So the policy follows a ConfigMap
 edited by hand within about 10 seconds.
 
-A hook that fails, because no control plane answers or its API server is down, leaves the
+A hook that fails, because no other control plane answers or its API server is down, leaves the
 revocation pending in the secrets file, and the cluster's next command runs it again first. In the
 meantime chalkd refuses the retired name on every node that has received the new lists, since that
 part needs no control plane.
