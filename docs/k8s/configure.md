@@ -351,20 +351,30 @@ flags chalkos-k8s sets.
 
 Every API server flag chalkos-k8s sets is protected, also when spelt with `_` for `-`, apart from
 `kubelet-preferred-address-types`, `profiling` and `tls-min-version`.
-[Protected flags](../reference/kinds.md#api-server) lists them.
 `enable-admission-plugins` adds its plugins to chalkos-k8s's `NodeRestriction`, and
-`disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`. The
-controller-manager's `cluster-signing-*` flags, which name the CAs that sign certificates, are
-protected too, apart from `cluster-signing-duration`. The node refuses a protected flag and names
-it:
+`disable-admission-plugins` must not name `NodeRestriction` or `ValidatingAdmissionPolicy`.
+
+Of the other components' flags, chalkos-k8s protects those that decide who the component is and
+whom it trusts:
+
+- every etcd flag it sets, apart from `listen-metrics-urls` and `snapshot-count`. They give the
+  member its name, data directory, addresses, initial cluster, certificates and CAs;
+- the controller-manager's kubeconfigs, CAs and service-account key,
+  `use-service-account-credentials`, and the `cluster-signing-*` flags, which name the CAs that
+  sign certificates, apart from `cluster-signing-duration`;
+- the scheduler's kubeconfigs.
+
+[Protected flags](../reference/kinds.md#protected-flags) lists every one. The node refuses a
+protected flag and names it:
 
 ```text
 the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --authentication-config is set by chalkos and cannot be overridden
 ```
 
-The API server refuses to start with some flags next to flags chalkos-k8s sets, so the node refuses
-them too. [Protected flags](../reference/kinds.md#api-server) lists
-them. The refusal names the flag, the flag it conflicts with and what to do instead:
+The node also refuses some flags chalkos-k8s does not set. The API server does not start with some
+of them next to chalkos-k8s's flags, and others undo a protected flag, such as etcd's
+`config-file`, next to which etcd ignores every other flag. The refusal names the flag, the flag it
+conflicts with and the reason:
 
 ```text
 the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-apiserver --admission-control conflicts with --enable-admission-plugins: chalkos sets --enable-admission-plugins, and the API server refuses this flag next to it; give further plugins in enable-admission-plugins, which adds them to chalkos's
@@ -373,6 +383,20 @@ the Kubernetes cluster the documents give: Cluster "default": extraArgs: kube-ap
 The control plane's pods mount the certificates and kubeconfigs that `k8s-prepare.service`
 writes, and etcd's pod its data directory. A flag that names a file of your own, such as an audit
 policy or a webhook's configuration, finds no file to read.
+
+The other flags of etcd, the controller-manager and the scheduler take your value. Set these with
+care, because a wrong value breaks the control plane or the pod network:
+
+| Component | Flag | What to keep |
+| --- | --- | --- |
+| etcd | `listen-metrics-urls` | `http://127.0.0.1:2381` among the URLs, or `http://[::1]:2381` where IPv6 is the primary family. `http://0.0.0.0:2381` and `http://[::]:2381` include them. The kubelet checks etcd there and restarts it when nothing answers. |
+| etcd | `force-new-cluster` | Unset. It removes every other member from etcd at each start. |
+| controller-manager, scheduler | `bind-address`, `secure-port` | An address that includes `127.0.0.1`, such as `0.0.0.0`, and the default port. The kubelet checks both components there and restarts them when nothing answers. |
+| controller-manager, scheduler | `leader-elect` | `true` with more than one control plane, so that one instance works at a time. |
+| controller-manager | `allocate-node-cidrs` | `true` with flannel, which takes each node's pod range from its Node. |
+| controller-manager | `cluster-cidr`, `service-cluster-ip-range`, `node-cidr-mask-size-ipv4`, `node-cidr-mask-size-ipv6` | Unset. `podCIDRs`, `serviceCIDRs` and `nodeCIDRMaskSizes` of the `Cluster` document set the ranges for every component. |
+| controller-manager | `controllers` | `*` in the list, which replaces chalkos-k8s's `*,-bootstrapsigner,-tokencleaner`. Without `*`, only the controllers you name run. |
+| scheduler | `config` | Unset. Next to it the scheduler ignores `kubeconfig` and `profiling`, and no file of yours reaches its pod, so it does not start. |
 
 ## Add flags to a node's kubelet
 

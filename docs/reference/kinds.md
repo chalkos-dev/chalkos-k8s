@@ -89,9 +89,9 @@ spec:
 | `images.pause` | image reference | required | Image of the pod sandbox, which containerd runs for every pod. |
 | `images.flannel` | image reference | required | Image of flannel. An image whose CNI is flannel requires it, and an image with another CNI refuses it. |
 | `extraArgs.kube-apiserver` | map of string | `{}` | Extra flags of the API server; see [Protected flags](#protected-flags). |
-| `extraArgs.kube-controller-manager` | map of string | `{}` | Extra flags of the controller-manager. |
-| `extraArgs.kube-scheduler` | map of string | `{}` | Extra flags of the scheduler. |
-| `extraArgs.etcd` | map of string | `{}` | Extra flags of etcd. |
+| `extraArgs.kube-controller-manager` | map of string | `{}` | Extra flags of the controller-manager; see [Protected flags](#protected-flags). |
+| `extraArgs.kube-scheduler` | map of string | `{}` | Extra flags of the scheduler; see [Protected flags](#protected-flags). |
+| `extraArgs.etcd` | map of string | `{}` | Extra flags of etcd; see [Protected flags](#protected-flags). |
 
 containerd pulls each image as written: a registry, a repository and a tag, a digest or both.
 Written as `repository:tag@sha256:<digest>`, it is pulled by its digest. The tag of a versioned
@@ -262,9 +262,11 @@ A BGPPeer names `address`, `interfaces` or both, and with `address` at most one 
 
 ## Protected flags
 
-`extraArgs` of the `Cluster` and `kubeletExtraArgs` of the `Node` refuse the flags chalkos-k8s
-sets itself, in any spelling: the components take `_` for `-`, so `anonymous_auth` names
-`anonymous-auth` too.
+`extraArgs` of the `Cluster` and `kubeletExtraArgs` of the `Node` refuse the flags below, in any
+spelling: the Kubernetes components take `_` for `-`, so `anonymous_auth` names `anonymous-auth`
+too. Every other flag takes the document's value, also one chalkos-k8s sets.
+[Add flags to the control plane's components](../k8s/configure.md#add-flags-to-the-control-planes-components)
+names the open flags to set with care.
 
 ### API server
 
@@ -305,9 +307,41 @@ The API server refuses to start with some flags next to those chalkos-k8s sets, 
 
 ### Controller-manager
 
-`extraArgs.kube-controller-manager` refuses every `cluster-signing-*` flag except
-`cluster-signing-duration`: chalkos-k8s names the signers, and the lifetime of the certificates
-they issue stays tunable.
+`extraArgs.kube-controller-manager` refuses the flags for its credentials, the CAs it trusts and
+gives to pods, and the keys it signs with:
+
+- `kubeconfig`, `authentication-kubeconfig`, `authorization-kubeconfig`,
+  `use-service-account-credentials`
+- `client-ca-file`, `requestheader-client-ca-file`, `root-ca-file`
+- `service-account-private-key-file`
+- every `cluster-signing-*` flag except `cluster-signing-duration`: chalkos-k8s names the signers,
+  and the lifetime of the certificates they issue stays tunable
+
+It also refuses `master`, which chalkos-k8s does not set and which would replace the API server's
+address in `kubeconfig`.
+
+### Scheduler
+
+`extraArgs.kube-scheduler` refuses `kubeconfig`, `authentication-kubeconfig` and
+`authorization-kubeconfig`, and `master` for the same reason as the controller-manager's.
+
+### etcd
+
+`extraArgs.etcd` refuses every flag chalkos-k8s sets on etcd except `listen-metrics-urls` and
+`snapshot-count`:
+
+- `name`, `data-dir`, `initial-cluster`, `initial-cluster-state`
+- `advertise-client-urls`, `initial-advertise-peer-urls`, `listen-client-urls`, `listen-peer-urls`
+- `cert-file`, `key-file`, `client-cert-auth`, `trusted-ca-file`
+- `peer-cert-file`, `peer-key-file`, `peer-client-cert-auth`, `peer-trusted-ca-file`
+
+It also refuses three flags chalkos-k8s does not set, because they undo those above:
+
+| Flag | Conflicts with | Effect |
+| --- | --- | --- |
+| `config-file` | `client-cert-auth` and every other flag | etcd ignores all its flags next to a configuration file |
+| `listen-client-http-urls` | `listen-client-urls` | etcd asks for no client certificate at an `http` URL |
+| `wal-dir` | `data-dir` | etcd's log is lost with its container |
 
 ### Kubelet
 
