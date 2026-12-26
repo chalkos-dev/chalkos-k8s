@@ -39,8 +39,9 @@ unless given. It verifies client certificates against the cluster CAs of the nod
 --trust, /run/chalkos/node unless given, refuses those its revocation list and retired names
 refuse, and keeps the images in DIR, /var/lib/k8s-registry unless given. With --reader-cas it
 also serves reads to certificates of the CAs in the PEM file FILE, which may be empty, and to
-which the node's lists do not apply. With --socket it also
-serves reads without a certificate on the Unix socket SOCKET, which its group may connect to.
+which the node's lists do not apply. With --socket it also serves reads, deletions of manifests by
+digest and garbage collection without a certificate on the Unix socket SOCKET, which its group may
+connect to.
 catalog prints the repositories of the registry whose socket is SOCKET.`
 
 func main() {

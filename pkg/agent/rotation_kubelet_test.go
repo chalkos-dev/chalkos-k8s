@@ -20,7 +20,7 @@ func TestRenewKubeletServing(t *testing.T) {
 	for _, name := range []string{"kubelet-server-2026-10-08.pem", "kubelet-client-current.pem"} {
 		write(t, filepath.Join(p.KubeletPKI, name), "pem")
 	}
-	if err := os.Symlink("kubelet-server-2026-10-08.pem", p.KubeletServing()); err != nil {
+	if err := os.Symlink("kubelet-server-2026-10-08.pem", filepath.Join(p.KubeletPKI, "kubelet-server-current.pem")); err != nil {
 		t.Fatal(err)
 	}
 	if err := agentOf(s).RenewKubeletServing(t.Context()); err != nil {

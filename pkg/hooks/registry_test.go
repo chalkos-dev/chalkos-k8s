@@ -3,12 +3,14 @@ package hooks
 import (
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
+	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 
@@ -18,8 +20,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/registry/registrytest"
 )
 
-// serveRegistry serves a cluster registry with one image, pushed with an admin's client
-// certificate. It returns the socket and the image's digest.
+// serveRegistry serves a cluster registry with two images, pushed with an admin's client
+// certificate: one as ref, and another by its digest alone, which makes a repository without tags.
+// It returns the socket and the digest of ref's image.
 func serveRegistry(t *testing.T, ref string) (socket, digest string) {
 	t.Helper()
 	now := time.Now()
@@ -32,22 +35,44 @@ func serveRegistry(t *testing.T, ref string) (socket, digest string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	img, err := random.Image(1024, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
 	tag, err := name.NewTag(r.Host + "/" + ref)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.Write(tag, img, remote.WithTransport(r.Transport(t, &admin))); err != nil {
-		t.Fatal(err)
+	tagged, digest := randomImage(t)
+	untagged, untaggedDigest := randomImage(t)
+	untaggedRef := tag.Registry.Repo("docker.io/library/untagged").Digest(untaggedDigest)
+	for pushRef, img := range map[name.Reference]v1.Image{tag: tagged, untaggedRef: untagged} {
+		if err := remote.Write(pushRef, img, remote.WithTransport(r.Transport(t, &admin))); err != nil {
+			t.Fatal(err)
+		}
 	}
-	d, err := img.Digest()
+	return registrySocket(t, r.Local()), digest
+}
+
+// randomImage returns an image with random content and its digest.
+func randomImage(t *testing.T) (img v1.Image, digest string) {
+	t.Helper()
+	img, err := random.Image(1024, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return registrySocket(t, r.Local()), d.String()
+	hash, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img, hash.String()
+}
+
+// servingOptions returns the options of the hooks on a node that serves the cluster registry at
+// socket.
+func servingOptions(t *testing.T, socket string) Options {
+	t.Helper()
+	envFile := filepath.Join(t.TempDir(), "registry.env")
+	if err := os.WriteFile(envFile, []byte("PORT=5000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return Options{RegistrySocket: socket, RegistryEnv: envFile}
 }
 
 func registrySocket(t *testing.T, handler http.Handler) string {
@@ -63,11 +88,12 @@ func registrySocket(t *testing.T, handler http.Handler) string {
 	return socket
 }
 
-// TestRegistryHooks proves that registry-catalog lists the tags with their digests, that
-// registry-delete removes an image by its tag, and that registry-gc then frees its blobs.
+// TestRegistryHooks proves that registry-catalog lists the tags with their digests and passes over
+// a repository without tags, that registry-delete removes an image by its tag, and that registry-gc
+// then frees its blobs.
 func TestRegistryHooks(t *testing.T) {
 	socket, digest := serveRegistry(t, "docker.io/library/busybox:1.37")
-	o := Options{Socket: filepath.Join(t.TempDir(), "agent.sock"), RegistrySocket: socket}
+	o := servingOptions(t, socket)
 	r := runOpts(t, o, "registry-catalog", nil)
 	images, _ := r.GetFacts().AsMap()["images"].([]any)
 	want := map[string]any{"repository": "docker.io/library/busybox", "tag": "1.37", "digest": digest}
@@ -94,13 +120,28 @@ func TestRegistryHooks(t *testing.T) {
 	}
 }
 
+// registryHookArgs has arguments for each registry hook, by the hook's name.
+var registryHookArgs = map[string]map[string]any{"registry-catalog": nil, "registry-delete": {"image": "a/b:1"}, "registry-gc": nil}
+
 // TestRegistryHooksNotServing proves that the registry hooks answer OK and change nothing on a node
-// without a cluster registry.
+// that serves no cluster registry.
 func TestRegistryHooksNotServing(t *testing.T) {
-	o := Options{Socket: filepath.Join(t.TempDir(), "agent.sock"), RegistrySocket: filepath.Join(t.TempDir(), "none.sock")}
-	for name, args := range map[string]map[string]any{"registry-catalog": nil, "registry-delete": {"image": "a/b:1"}, "registry-gc": nil} {
-		if r := runOpts(t, o, name, args); !ok(r) || r.GetMessage() != notServing {
-			t.Errorf("%s: %v", name, r)
+	dir := t.TempDir()
+	o := Options{RegistrySocket: filepath.Join(dir, "none.sock"), RegistryEnv: filepath.Join(dir, "none.env")}
+	for hookName, args := range registryHookArgs {
+		if r := runOpts(t, o, hookName, args); !ok(r) || r.GetMessage() != notServing {
+			t.Errorf("%s: %v", hookName, r)
+		}
+	}
+}
+
+// TestRegistryHooksStopped proves that the registry hooks answer RETRY on a node that serves the
+// cluster registry while the registry is stopped. systemd removes the socket then.
+func TestRegistryHooksStopped(t *testing.T) {
+	o := servingOptions(t, filepath.Join(t.TempDir(), "none.sock"))
+	for hookName, args := range registryHookArgs {
+		if r := runOpts(t, o, hookName, args); r.GetRetryAfter() == nil || !strings.HasPrefix(r.GetMessage(), "the registry does not answer: ") {
+			t.Errorf("%s: %v", hookName, r)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"slices"
 	"syscall"
 	"time"
 
@@ -187,8 +188,14 @@ func (h *Hooks) vipResume(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 	return hook.OK(res, "takes part in the VIP election again")
 }
 
-// nodeReady checks that the node's Node is Ready.
-func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Result[hook.None] {
+// NodeReadyArgs are the arguments of node-ready. DaemonSets are the ones, as namespace/name, whose
+// pod on the node must be Ready too.
+type NodeReadyArgs struct {
+	DaemonSets []string `json:"daemonSets,omitempty"`
+}
+
+// nodeReady checks that the node's Node and its pods of the given DaemonSets are Ready.
+func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, a NodeReadyArgs) hook.Result[hook.None] {
 	var s agent.StatusAnswer
 	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
 		return hook.Retry[hook.None](agentRetry, "the agent does not answer: %v", err)
@@ -196,12 +203,19 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 	if s.NodeReady != "True" {
 		return hook.Retry[hook.None](agentRetry, "its Node is not Ready: %s", cmp.Or(s.NodeReady, "unknown"))
 	}
+	for _, ds := range a.DaemonSets {
+		if !slices.Contains(s.ReadyDaemonSets, ds) {
+			return hook.Retry[hook.None](agentRetry, "its pod of the DaemonSet %s is not Ready", ds)
+		}
+	}
 	return hook.OK(hook.None{}, "its Node is Ready")
 }
 
 // ComponentsArgs are the arguments of components-current. Files also asks whether a control plane's
 // static pods run on the node's current files. Addons also asks whether every workload of the
-// cluster's add-ons was restarted with the current Kubernetes CAs.
+// cluster's add-ons was restarted with the current Kubernetes CAs, and whether none of their pods
+// from before the restart runs. It does not ask for the pods of workloads that replace them only
+// when they are deleted.
 type ComponentsArgs struct {
 	Files  bool `json:"files,omitempty"`
 	Addons bool `json:"addons,omitempty"`
@@ -235,7 +249,7 @@ func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, args Compone
 		return hook.Retry[hook.None](agentRetry, "list the add-ons that still have to restart: %v", err)
 	}
 	if len(left) > 0 {
-		return hook.Retry[hook.None](agentRetry, "%s did not restart with the current Kubernetes CAs: %s", strs.Count(len(left), "add-on workload"), listed(left))
+		return hook.Retry[hook.None](agentRetry, "the add-ons' restart with the current Kubernetes CAs is not over: %s", listed(left))
 	}
 	return hook.OK(hook.None{}, "its components are current, and the add-ons restarted with the current CAs")
 }

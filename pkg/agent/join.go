@@ -82,8 +82,8 @@ func (k *side) setJoinWaiting(err error) {
 }
 
 // joinStatus returns the state of a control plane that is not bootstrapped. joining says whether
-// the join's marker is on STATE. Once the join has started, the state shows its step or last error,
-// even while the cluster cannot be reached or after chalkd restarted.
+// the node has the join's marker. Once the join has started, the state shows its step or last
+// error, even while the cluster cannot be reached or after the agent restarted.
 func (k *side) joinStatus(c k8s.Cluster, joining bool) string {
 	k.mu.Lock()
 	step, waiting := k.joinStep, k.joinWaiting

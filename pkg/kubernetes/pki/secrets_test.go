@@ -133,7 +133,7 @@ func TestShareValidateRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	admin, err := IssueAdmin(k.CA, "admin", time.Hour, now)
+	admin, err := pki.IssueLeaf(k.CA, pki.Leaf{CommonName: "admin", Organization: []string{ClusterAdminGroup}, Client: true}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,16 +185,9 @@ func TestShareStringRedacted(t *testing.T) {
 
 func TestKubeconfig(t *testing.T) {
 	k := secrets(t)
-	admin, err := IssueAdmin(k.CA, "admin", 8760*time.Hour, now)
+	admin, err := pki.IssueLeaf(k.CA, pki.Leaf{CommonName: "admin", Organization: []string{ClusterAdminGroup}, Client: true}, now)
 	if err != nil {
 		t.Fatal(err)
-	}
-	cert, _, err := admin.Parse()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Join(cert.Subject.Organization, ",") != "chalkos:cluster-admins" || cert.NotAfter.Sub(now) != 8760*time.Hour {
-		t.Errorf("admin certificate: %v until %v", cert.Subject, cert.NotAfter)
 	}
 	data, err := Kubeconfig{Name: "lab", Server: "https://127.0.0.1:16443", ServerName: "10.0.0.10", CA: []byte(k.CA.Certificate), Client: admin}.Encode()
 	if err != nil {
@@ -262,9 +255,6 @@ func TestKubeconfig(t *testing.T) {
 		if _, err := kc.Encode(); err == nil {
 			t.Errorf("encoded a kubeconfig with a token file and a %s", name)
 		}
-	}
-	if _, err := IssueAdmin(k.CA, "admin", 0, now); err == nil {
-		t.Error("issued an admin certificate without validity")
 	}
 }
 

@@ -30,7 +30,7 @@
 // $CREDENTIALS_DIRECTORY:
 //   - prepare picks the node's addresses and writes the kubelet's files. On a control plane it also
 //     writes the certificates and static pods. With --vxlan-rule it then fills the firewall's VXLAN
-//     table.
+//     table. On a node in no cluster it prepares nothing and succeeds.
 //   - vxlan-rule fills that table from FILE, which prepare writes. Without FILE it empties
 //     the table.
 //   - controlplane creates etcd's directory on a control plane. With --firewall-mark it also loads
@@ -40,7 +40,8 @@
 //     imports.
 //   - registry-mirrors writes containerd's hosts.toml for each registry in the Mirror, Registry and
 //     ClusterRegistry documents. It also writes the node's certificate and key, which containerd
-//     presents to the cluster registry.
+//     presents to the cluster registry and to the host of each Registry with
+//     clientCertificate: cluster.
 //   - registry-credentials writes the files of the kubelet's credential provider from the Registry
 //     documents and their passwords.
 //   - credential-provider is that provider, run by the kubelet. It reads a

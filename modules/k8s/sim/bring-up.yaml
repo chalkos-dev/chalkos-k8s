@@ -23,7 +23,7 @@ clusters:
         hookFacts:
           facts:
             kind: controlplane
-            phase: joined
+            phase: bootstrapped
             nodeReady: "True"
             addonsApplied: true
             controlPlanePodsCurrent: true

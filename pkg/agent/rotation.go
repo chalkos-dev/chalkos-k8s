@@ -9,7 +9,8 @@ import (
 )
 
 // Restarted is the result of RestartAddons: the workloads it restarted, as namespace/kind/name, and
-// those it did not wait for, because they update their pods only when these are deleted.
+// those it did not wait for, because they update their pods only when these are deleted. Workloads
+// whose restart an earlier call began are among the restarted ones.
 type Restarted struct {
 	Restarted []string `json:"restarted"`
 	NotWaited []string `json:"notWaited"`
@@ -18,28 +19,39 @@ type Restarted struct {
 // RestartAddons restarts the workloads of the cluster's add-ons and waits for their rollouts. A pod
 // reads its service account's CAs and tokens at start, so it first waits until kube-root-ca.crt in
 // the add-ons' namespaces has the control plane's CAs. The add-ons are those that any control plane
-// applied, including Addon documents. The node must be a control plane that is an etcd member.
+// applied, including Addon documents. It fails while a pod from before an interrupted restart runs
+// that no add-on replaces any more. The node must be a control plane that is an etcd member.
 func (a *Agent) RestartAddons(ctx context.Context) (Restarted, error) {
 	k := a.k
 	client, cp, err := k.apiClient(k.etcdMember)
 	if err != nil {
 		return Restarted{}, err
 	}
-	rollout := addonRollout{apps: client.AppsV1(), configMaps: client.CoreV1(), interval: k.timing.Poll, now: time.Now}
+	rollout := addonRollout{apps: client.AppsV1(), core: client.CoreV1(), interval: k.timing.Poll, now: time.Now}
 	restarted, notWaited, err := rollout.restart(ctx, cp.share.CABundle())
 	return Restarted{Restarted: orEmpty(restarted), NotWaited: orEmpty(notWaited)}, err
 }
 
 // AddonsToRestart lists the workloads of the cluster's add-ons, as namespace/kind/name, that
-// RestartAddons has not restarted with the control plane's current Kubernetes CAs. It does not check
-// their rollouts.
+// RestartAddons has not restarted with the control plane's current Kubernetes CAs. It also lists
+// the pods that a restart still has to replace, as namespace/Pod/name.
 func (a *Agent) AddonsToRestart(ctx context.Context) ([]string, error) {
 	client, cp, err := a.k.apiClient(a.k.etcdMember)
 	if err != nil {
 		return nil, err
 	}
 	names, err := notRestarted(ctx, client.AppsV1(), cp.share.CABundle())
-	return orEmpty(names), err
+	if err != nil {
+		return nil, err
+	}
+	pods, err := podsToReplace(ctx, client.CoreV1())
+	if err != nil {
+		return nil, err
+	}
+	for _, p := range pods {
+		names = append(names, p.Namespace+"/Pod/"+p.Name)
+	}
+	return orEmpty(names), nil
 }
 
 // TokenSecrets lists the cluster's Secrets of type kubernetes.io/service-account-token, as

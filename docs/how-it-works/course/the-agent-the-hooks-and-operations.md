@@ -45,7 +45,8 @@ The control plane's loop reads the credentials each time it starts. It waits for
 and applies the add-ons and the objects of the `Addon` documents, again every 10 seconds until
 the apply succeeds. Beside the apply it approves kubelet serving certificates. When the loop
 fails, the agent starts it again after 5 seconds, then after twice as long each time, up to a
-minute. A reload of the unit starts it again at once, in the same process.
+minute. A reload of the unit loads the credentials again and starts the loop again at once, in the
+same process.
 
 A hook is a thin client. The agent answers JSON over HTTP on the Unix socket
 `/run/k8s/agent.sock`, which only root can open. A hook turns the arguments of its call into one
@@ -298,7 +299,7 @@ Each layer is tested with the layer below it replaced:
 | The hook program | chalkd | `hooktest.Conform` of chalkos, which runs the test binary as the program |
 | The agent, in `pkg/agent` | the cluster and the clock | the functions of the struct `Hooks`, the files of `pkg/agent/agenttest`, and virtual time |
 | The agent's etcd calls | nothing | etcd members that `pkg/kubernetes/etcd/etcdtest` starts inside the test |
-| The VIPs and the node's addresses | the host's network | `pkg/netnstest`, which runs the test again as root of a new network namespace |
+| The VIPs, the node's addresses and the drop of forwarded VXLAN | the host's network | `pkg/netnstest`, which runs the test again as root of a new network namespace |
 | The descriptor | the nodes and the hooks | the scenarios of `modules/k8s/sim` |
 | The image | nothing | the VM checks of `nix/checks` and the tests of `test/e2e`, with the cluster files of `test/fixtures` |
 
@@ -335,11 +336,13 @@ Answer each question before you open it.
 
 ??? question "A delivery changes only an Addon document of a bootstrapped control plane. Another changes the Cluster document. Which processes start anew in each case?"
 
-    None in the first case. The effect `k8s-addons` reloads `k8s-agent.service`, the unit's
-    `ExecReload` sends SIGHUP, and the agent starts the control plane's loop again in the same
-    process. Its socket keeps answering, and `k8s-vip` is not touched. In the second case the
-    output `k8s-cluster` changes, and the effect `k8s-agent` restarts `k8s-agent.service` and
-    `k8s-vip.service`, because both read the cluster only when they start.
+    None in the first case. The effect `k8s-addons` reloads `k8s-agent.service`. systemd first
+    loads the unit's credentials again, because the unit sets `RefreshOnReload=credentials`. Then
+    the unit's `ExecReload` sends SIGHUP, and the agent starts the control plane's loop again in
+    the same process, which reads the new documents. Its socket keeps answering, and `k8s-vip` is
+    not touched. In the second case the output `k8s-cluster` changes, and the effect `k8s-agent`
+    restarts `k8s-agent.service` and `k8s-vip.service`, because both read the cluster only when
+    they start.
 
 ??? question "A control plane is a learner in the middle of its join when an operator delivers its materials again. What happens, and what if the agent has crashed instead?"
 

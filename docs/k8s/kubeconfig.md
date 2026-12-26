@@ -30,7 +30,7 @@ private key and is written with mode 0600. chalkctl leaves an existing file as i
 | --- | --- | --- |
 | `--kubeconfig` | `kubeconfig` | The file to write; `-` writes to standard output. |
 | `--validity` | `8h` | How long the certificate is valid. |
-| `--user` | `admin` | The user name in the certificate, which the API server's audit log records. |
+| `--user` | `admin` | The user name in the certificate, by which the API server and its RBAC know the holder. |
 | `--cluster` | the only cluster of the flavor | The cluster of the cluster files. |
 
 The kubeconfig names the cluster files' cluster as its cluster and `<user>@<cluster>` as its

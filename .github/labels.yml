@@ -33,6 +33,9 @@
 - name: e2e:ha
   color: "5319e7"
   description: Runs the end-to-end check ha, which e2e leaves to the nightly run
+- name: e2e:kube-proxy
+  color: "5319e7"
+  description: Runs the end-to-end check kube-proxy, which e2e leaves to the nightly run
 # The container test. The label e2e runs it too.
 - name: e2e:container
   color: "5319e7"

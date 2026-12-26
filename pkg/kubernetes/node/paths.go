@@ -98,13 +98,8 @@ func (p Paths) KubeletCA() string { return filepath.Join(p.KubeletDir(), "ca.crt
 func (p Paths) KubeletConfig() string { return filepath.Join(p.KubeletDir(), "config.json") }
 
 // KubeletClient is the link in the kubelet's certificate store to its newest client certificate.
-// KubeletServing is the same for its serving certificate.
 func (p Paths) KubeletClient() string {
 	return filepath.Join(p.KubeletPKI, "kubelet-client-current.pem")
-}
-
-func (p Paths) KubeletServing() string {
-	return filepath.Join(p.KubeletPKI, "kubelet-server-current.pem")
 }
 
 // OldPKI is the directory with the certificates from before the last replacement. They stay until

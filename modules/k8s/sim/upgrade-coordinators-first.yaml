@@ -1,5 +1,6 @@
 # Upgrades a cluster of three control planes and a worker. The control planes go first, one at a
-# time, each after another control plane has confirmed that etcd keeps its quorum. cp-1, the etcd
+# time, each after another control plane has confirmed that etcd keeps its quorum. An earlier run
+# left cp-2 cordoned, so it goes first and takes pods again before cp-1 is drained. cp-1, the etcd
 # leader, hands the leadership away before its reboot. Every node is drained before its reboot and
 # uncordoned after it.
 #
@@ -23,7 +24,7 @@ clusters:
             nodes: [{name: cp-1, ready: true}, {name: cp-2, ready: true}, {name: cp-3, ready: true}, {name: w-1, ready: true}]}
       - name: cp-2
         hookFacts:
-          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false},
+          facts: {kind: controlplane, phase: bootstrapped, nodeReady: "True", upgradeCordoned: true, addonsApplied: true, controlPlaneCurrent: true, controlPlanePodsCurrent: true, vip: {holder: false},
             versions: {apiServer: 1.37.3, controllerManager: 1.37.3, scheduler: 1.37.3, kubelet: 1.37.3},
             etcd: {member: true, voter: true, learner: false, leader: false, healthy: true, clusterId: 8f3a1c62d0e94b17}}
           plan: {stages: []}
@@ -49,7 +50,8 @@ images:
 runs:
   - {name: upgrade, cluster: lab, kind: upgrade, image: k8s-next}
 expect:
-  - waves: {run: upgrade, is: [[cp-1], [cp-2], [cp-3], [w-1]]}
+  - waves: {run: upgrade, is: [[cp-2], [cp-1], [cp-3], [w-1]]}
+  - called: {hook: uncordon, target: cp-2, args: {node: cp-2}, before: reboot cp-1}
   - called: {hook: etcd-quorum, target: cp-1, result: OK, before: reboot cp-1}
   - called: {hook: etcd-move-leader, target: cp-1, args: {away: cp-1}, before: reboot cp-1}
   - notCalled: {hook: etcd-move-leader, target: cp-2}
@@ -59,5 +61,5 @@ expect:
   - notCalled: {hook: etcd-restart-release, target: w-1}
   - called: {hook: drain, target: w-1, args: {node: w-1}, before: reboot w-1}
   - called: {hook: uncordon, target: w-1, args: {node: w-1}, after: reboot w-1}
-  - order: [reboot cp-1, reboot cp-2, reboot cp-3, reboot w-1]
+  - order: [reboot cp-2, reboot cp-1, reboot cp-3, reboot w-1]
   - run: {name: upgrade, state: Succeeded}

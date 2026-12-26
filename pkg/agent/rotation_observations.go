@@ -77,21 +77,28 @@ func tokenSecrets(ctx context.Context, client coreclient.SecretsGetter, before *
 // podsStartedBefore lists the pods that started before t and have not ended, sorted by namespace
 // and name.
 func podsStartedBefore(ctx context.Context, client coreclient.PodsGetter, t time.Time) ([]corev1.Pod, error) {
+	return runningPods(ctx, client, metav1.NamespaceAll, metav1.ListOptions{}, func(p corev1.Pod) bool {
+		return p.Status.StartTime != nil && p.Status.StartTime.Time.Before(t)
+	})
+}
+
+// runningPods lists the namespace's pods that opts selects, that have not ended and that keep
+// accepts, sorted by namespace and name.
+func runningPods(ctx context.Context, client coreclient.PodsGetter, namespace string, opts metav1.ListOptions, keep func(corev1.Pod) bool) ([]corev1.Pod, error) {
 	var pods []corev1.Pod
-	opts := metav1.ListOptions{Limit: 250}
+	opts.Limit = 250
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		list, err := client.Pods(metav1.NamespaceAll).List(ctx, opts)
+		list, err := client.Pods(namespace).List(ctx, opts)
 		if err != nil {
 			return nil, err
 		}
 		for _, p := range list.Items {
-			if p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed || p.Status.StartTime == nil || !p.Status.StartTime.Time.Before(t) {
-				continue
+			if p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed && keep(p) {
+				pods = append(pods, p)
 			}
-			pods = append(pods, p)
 		}
 		if list.Continue == "" {
 			break

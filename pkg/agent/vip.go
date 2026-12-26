@@ -113,7 +113,7 @@ func (k *side) runVIP(ctx context.Context) error {
 // different issuing one.
 var errEtcdTrustChanged = errors.New("the node's materials changed the etcd CAs")
 
-// watchEtcdTrust calls restart with errEtcdTrustChanged once the materials in STATE have other etcd
+// watchEtcdTrust calls restart with errEtcdTrustChanged once the unit's credentials have other etcd
 // CAs than started, whether trusted or issuing. It checks every interval until ctx ends. Unreadable
 // materials are ignored, and the election goes on.
 func watchEtcdTrust(ctx context.Context, s knode.State, started kpki.Secrets, interval time.Duration, restart context.CancelCauseFunc) {

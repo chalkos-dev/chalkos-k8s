@@ -36,7 +36,8 @@ The static pods of etcd, the API server, the controller-manager and the schedule
 - `k8s-prepare` renders them at boot on a control plane that is an etcd member, from its cluster,
   its addresses and its certificates.
 - The agent renders them when the node becomes an etcd member, by bootstrap or by join, and again
-  when it renews the control plane's certificates.
+  when it renews the control plane's certificates. When it starts, and about once an hour, it also
+  renders them if one is missing.
 
 Their certificates, keys and kubeconfigs are in `/run/k8s/pki`, on the tmpfs of `/run`, which the
 pods mount as `/etc/kubernetes/pki`. [Kubernetes certificates](certificates.md) explains how the
@@ -75,15 +76,21 @@ leading dashes. A name holds letters, digits, `_`, `.` and `-`, and starts with 
 digit. A kubelet flag's name and value hold no whitespace, quotes, control characters or
 backslashes.
 
-chalkos-k8s refuses the flags it protects, in either spelling, since the components read `_` as
-`-`:
+chalkos-k8s refuses the flags it protects, in either spelling, since the Kubernetes components read
+`_` as `-`:
 
 - every API server flag it sets, apart from `kubelet-preferred-address-types`, `profiling` and
   `tls-min-version`, which tune the API server without changing who may do what;
 - the API server flags it leaves out on purpose, such as `anonymous-auth`, and those the API server
   refuses next to its own, such as the `oidc-*` flags next to `--authentication-config`;
 - a `disable-admission-plugins` that names `NodeRestriction` or `ValidatingAdmissionPolicy`;
-- the controller-manager's `cluster-signing-*` flags but `cluster-signing-duration`;
+- every etcd flag it sets, apart from `listen-metrics-urls` and `snapshot-count`, since the agent
+  relies on the member's name, data directory and addresses, and etcd's ports are open to every
+  source;
+- the kubeconfigs of the controller-manager and the scheduler, and the controller-manager's CAs,
+  service-account key, `use-service-account-credentials` and `cluster-signing-*` flags but
+  `cluster-signing-duration`;
+- flags it does not set that would undo these, such as etcd's `config-file`;
 - the kubelet flags that set where it finds its configuration, credentials, certificates and static
   pods, and the node's name, addresses, provider ID, labels and taints.
 
@@ -156,10 +163,12 @@ sequenceDiagram
     hook-->>chalkctl: OK once Node Ready and pods current
 ```
 
-The agent pins its addresses and marks the node bootstrapped before it starts anything. A failure
-after that point is retried by the next boot, and never initialises a second cluster. It then
+The agent pins its addresses and marks the node bootstrapped before it starts anything. It then
 renders the static pods with an etcd of one member, waits for the API server, and applies the
-add-ons and the objects of the node's `Addon` documents.
+add-ons and the objects of the node's `Addon` documents. A failure after the mark never initialises
+a second cluster. While the static pods cannot be rendered, the hook answers `RETRY` with the
+reason. Its next call after that renders them and starts the control plane, and so does a restart of
+the agent or a reboot.
 
 The agent refuses to bootstrap a node that may already belong to a cluster, so the node joins it
 instead. It refuses when:
@@ -240,7 +249,8 @@ reinstall.
 
 `chalkctl node remove` runs the descriptor's `remove` phase, which drains the node through another
 control plane and has a control plane leave etcd before chalkctl retires its name, as
-[Kubernetes certificates](certificates.md#a-retired-names-kubelet-can-write-nothing) describes.
+[Kubernetes certificates](certificates.md#a-retired-names-kubelet-can-write-nothing) describes. A
+node whose Node never registered has nothing to drain, and the phase goes on without it.
 
 ## Workers join with the certificate from their materials
 

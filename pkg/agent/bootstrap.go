@@ -18,7 +18,7 @@ var ErrBootstrappedAlready = errors.New("the node is bootstrapped already")
 // Bootstrap initialises the cluster's etcd on the node, which must be a control plane, and starts
 // its control plane. It then waits until chalkos's add-ons and the Addon documents are applied and
 // returns how many objects that was. If the node is already an etcd member, the error wraps
-// ErrBootstrappedAlready.
+// ErrBootstrappedAlready. Before that, it finishes a bootstrap that failed after its marker.
 func (a *Agent) Bootstrap(ctx context.Context) (applied int, err error) {
 	k := a.k
 	c, err := k.cluster()
@@ -43,7 +43,8 @@ func (a *Agent) Bootstrap(ctx context.Context) (applied int, err error) {
 }
 
 // bootstrap commits the node to initialising etcd. It writes the marker first. If a later step
-// fails, the next boot retries it and never initialises a second cluster.
+// fails, the next bootstrap, start of the agent or boot retries it and never initialises a second
+// cluster.
 func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, error) {
 	m, leftovers, err := k.state.ReadMembership()
 	if err != nil {
@@ -51,6 +52,9 @@ func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, err
 	}
 	switch {
 	case m == knode.MembershipBootstrapped:
+		if err := k.resumeBootstrap(); err != nil {
+			return nil, err
+		}
 		return nil, ErrBootstrappedAlready
 	case m == knode.MembershipLeft:
 		return nil, fmt.Errorf("the node left etcd; reinstall it to join the cluster again")
@@ -117,4 +121,19 @@ func (k *side) bootstrap(ctx context.Context, c k8s.Cluster) (chan struct{}, err
 	}
 	log.Print("bootstrapped: the control plane starts")
 	return k.start(), nil
+}
+
+// resumeBootstrap finishes a bootstrap that failed after it wrote its marker. It renders the static
+// pods if one is missing or outdated, and starts the loops unless they run. If it cannot get the
+// membership lock, it does nothing: a leave holds the lock while it stops the control plane.
+func (k *side) resumeBootstrap() error {
+	if !k.membership.TryLock() {
+		return nil
+	}
+	defer k.membership.Unlock()
+	if err := k.state.RefreshStaticPods(); err != nil {
+		return fmt.Errorf("render the static pods: %w", err)
+	}
+	k.startLoops()
+	return nil
 }

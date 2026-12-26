@@ -56,11 +56,14 @@ type kubernetesCluster struct {
 // each test stays within its time limit.
 func TestKubernetesCluster(t *testing.T) {
 	c := startCluster(t)
+	restoreAddon(t)
 	for _, phase := range []struct {
 		name string
 		run  func(*testing.T)
-	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"registry", c.registry},
-		{"renewals", c.renewals}, {"rotations", c.rotations}, {"remove", c.remove}, {"revoke", c.revoke}} {
+	}{{"bring-up", c.bringUp}, {"pods", c.pods}, {"status", c.status}, {"addon", c.addon},
+		{"registry", c.registry}, {"refused-flag", c.refuseFlag}, {"renewals", c.renewals},
+		{"stopped-rotation", c.stoppedRotation}, {"rotations", c.rotations}, {"leave", c.leave},
+		{"remove", c.remove}, {"revoke", c.revoke}, {"remove-unregistered", c.removeUnregistered}} {
 		if !t.Run(phase.name, phase.run) {
 			return
 		}
@@ -294,12 +297,13 @@ func nodesReady(ctx context.Context, cs kubernetes.Interface, names ...string) e
 }
 
 // status checks the Kubernetes section of chalkctl status on both nodes, which comes from the
-// status hook. It also checks that the operation etcd-members lists cp1 as etcd's only voter and
-// its leader.
+// status hook. On w1 it also expects the expiry of the kubelet serving CA, the reason why a worker
+// holds that CA's certificate. The operation etcd-members lists cp1 as etcd's only voter and its
+// leader.
 func (c *kubernetesCluster) status(t *testing.T) {
 	for name, want := range map[string][]string{
 		"cp1": {"kubernetes: control plane, bootstrapped", "node ready: True", "etcd: voter, leader, cluster "},
-		"w1":  {"kubernetes: worker, joined", "node ready: True"},
+		"w1":  {"kubernetes: worker, joined", "node ready: True", "material kubeletServingCA  expires "},
 	} {
 		labtest.WaitFor(t, 3*time.Minute, "the Kubernetes status of "+name, func() error {
 			out, err := labtest.ChalkctlAt(t, nil, c.file, "status", name)
@@ -322,6 +326,88 @@ func (c *kubernetesCluster) status(t *testing.T) {
 	// member.
 	if err != nil || !strings.Contains(out, "etcd-members on cp1") || !strings.Contains(out, "members: 1") || strings.Count(out, "cp1") < 2 {
 		t.Errorf("etcd-members: %v\n%s", err, out)
+	}
+}
+
+// addon delivers a changed Addon document to the running cluster. The bring-up applied the object
+// of cluster/addon.yaml. The delivery only reloads the agent, so the agent of cp1 has to read the
+// changed document in the running process and apply its object.
+func (c *kubernetesCluster) addon(t *testing.T) {
+	labtest.WaitFor(t, time.Minute, "the Addon document's object after the bring-up", func() error { return c.addonApplied(t, "first") })
+	starts := c.agentStarts(t)
+	changeAddon(t, "first", "second")
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "config", "apply", "--cluster", clusterName)
+	if err != nil {
+		t.Fatalf("config apply of the changed Addon document: %v\n%s", err, out)
+	}
+	labtest.WaitFor(t, 2*time.Minute, "the changed Addon document's object", func() error { return c.addonApplied(t, "second") })
+	// A restarted agent reads the changed document in any case. The object would then say nothing
+	// about the reload.
+	if got := c.agentStarts(t); got != starts {
+		t.Errorf("cp1 had started the agent %d times before the changed Addon document and %d times after it, want no restart", starts, got)
+	}
+}
+
+// agentStarts returns how often systemd has started k8s-agent.service on cp1 since the boot. The
+// journal has every restart. The output of config apply lacks those that chalkd makes for changed
+// materials and those after a crash.
+func (c *kubernetesCluster) agentStarts(t *testing.T) int {
+	t.Helper()
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "logs", "cp1", "--unit", "k8s-agent.service")
+	if err != nil {
+		t.Fatalf("logs of k8s-agent.service on cp1: %v\n%s", err, out)
+	}
+	starts := strings.Count(out, "systemd[1]: Started ")
+	if starts == 0 {
+		t.Fatalf("the journal of cp1 has no start of k8s-agent.service:\n%s", out)
+	}
+	return starts
+}
+
+// addonApplied checks that the ConfigMap in the cluster is the one that cluster/addon.yaml held in
+// the delivery.
+func (c *kubernetesCluster) addonApplied(t *testing.T, delivery string) error {
+	configMap, err := c.cs.CoreV1().ConfigMaps("default").Get(t.Context(), "addon", metav1.GetOptions{})
+	if err != nil {
+		return err
+	}
+	if got := configMap.Data["delivery"]; got != delivery {
+		return fmt.Errorf("the ConfigMap addon is from the %s delivery, want the %s", got, delivery)
+	}
+	return nil
+}
+
+// restoreAddon puts cluster/addon.yaml back once t has ended. The tests of this package share the
+// copy of the fixtures, and a repeated run expects the document of the first delivery.
+func restoreAddon(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(fixtures, "cluster", "addon.yaml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.WriteFile(path, original, 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
+// changeAddon changes the object in cluster/addon.yaml from that of one delivery to that of the
+// next.
+func changeAddon(t *testing.T, from, to string) {
+	t.Helper()
+	path := filepath.Join(fixtures, "cluster", "addon.yaml")
+	document, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(document), "delivery: "+from, "delivery: "+to, 1)
+	if changed == string(document) {
+		t.Fatalf("%s has no delivery: %s to change", path, from)
+	}
+	if err := os.WriteFile(path, []byte(changed), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 

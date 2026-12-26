@@ -75,6 +75,14 @@ func TestRolloutHooks(t *testing.T) {
 		t.Errorf("components-current: %v", r)
 	}
 
+	network := serveAgent(t, map[string]any{"GET /status": map[string]any{"nodeReady": "True", "readyDaemonSets": []string{"kube-system/cilium"}}})
+	if r := runWith(t, network, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium"}}); !ok(r) {
+		t.Errorf("node-ready with the network's pod Ready: %v", r)
+	}
+	if r := runWith(t, network, "node-ready", map[string]any{"daemonSets": []any{"kube-system/cilium", "kube-system/cilium-envoy"}}); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || r.GetMessage() != "its pod of the DaemonSet kube-system/cilium-envoy is not Ready" {
+		t.Errorf("node-ready without the network's pod: %v", r)
+	}
+
 	// The node's own etcd member and API server do not answer, so each hook reports only that one,
 	// as unhealthy. A drain the agent refuses is DENIED.
 	down := serveAgent(t, map[string]any{

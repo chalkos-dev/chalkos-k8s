@@ -155,8 +155,9 @@ scripts the answers of `etcd-quorum`: `RETRY` twice, as while another member is 
 The gate and the hand-off of the leadership ran on cp-2, another control plane. The reservation,
 the drain and both release actions ran on cp-1 itself, which any control plane may do while it
 runs. cp-1 does not hold the VIP, so `vip-release` and `vip-resume` did not run. A second scenario,
-`upgrade-coordinators-first.yaml`, upgrades the whole cluster and expects the waves cp-1, cp-2,
-cp-3, w-1 and no etcd step for the worker. The homework runs it.
+`upgrade-coordinators-first.yaml`, upgrades the whole cluster. It expects the waves cp-2, cp-1,
+cp-3, w-1, because an earlier run left cp-2 cordoned, and no etcd step for the worker. The homework
+runs it.
 
 ### What a failed run leaves
 
