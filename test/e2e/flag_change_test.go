@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -57,6 +58,12 @@ func (c *kubernetesCluster) changeFlag(t *testing.T) {
 			}
 			if slices.Contains(pod.Spec.Containers[0].Command, "--v=3") != step.flag {
 				return fmt.Errorf("the scheduler runs with %v", pod.Spec.Containers[0].Command)
+			}
+			// The status below reads the pods from a cache, which can still hold the previous scheduler.
+			if !slices.ContainsFunc(pod.Status.Conditions, func(condition corev1.PodCondition) bool {
+				return condition.Type == corev1.PodReady && condition.Status == corev1.ConditionTrue
+			}) {
+				return fmt.Errorf("the scheduler with %s is not Ready", step.name)
 			}
 			// The new scheduler shows that the node is prepared again. From then on the control
 			// plane is only current once every static pod runs on the node's certificates. If the

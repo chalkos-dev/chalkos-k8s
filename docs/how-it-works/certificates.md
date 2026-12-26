@@ -180,10 +180,11 @@ scheduler's for a flag of the scheduler. Only the kubelet's client certificate, 
 mounts, is issued each time.
 
 If one file no longer fits, `k8s-prepare` issues the whole set again, and all four static pods
-restart. That happens after a change of the cluster endpoint's name or addresses, of a VIP or of
-the node's addresses, and in the accept, the switch and the finish of a rotation of `cas`,
-`serviceAccountKey` or `encryptionKey`. A rotation of the cluster CA or the node issuer leaves the
-set alone, because no file in it comes from them. The journal of `k8s-prepare.service` names the
+restart. That happens after a change of the cluster endpoint, the VIPs or the node's addresses that
+changes a name or an address in the certificates, and in the accept, the switch and the finish of a
+rotation of `cas`, `serviceAccountKey` or `encryptionKey`. A new VIP that is also one of the
+endpoint's addresses changes nothing there. A rotation of the cluster CA or the node issuer leaves
+the set alone, because no file in it comes from them. The journal of `k8s-prepare.service` names the
 first file that did not fit:
 
 ```text

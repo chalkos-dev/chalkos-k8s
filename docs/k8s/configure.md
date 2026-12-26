@@ -524,10 +524,10 @@ server's image goes control planes first, each on trial until it serves with the
 | `Addon` documents | none; `k8s-agent.service` reloads and the control planes apply the objects again |
 
 On a control plane the kubelet then restarts only the static pods that the change affects. A
-component's flag or image restarts that component. A change of the cluster endpoint's name or
-addresses, of a VIP or of the node's addresses needs new certificates, so it restarts etcd, the API
-server, the controller-manager and the scheduler. If `k8s-prepare.service` failed, its next run that
-succeeds restarts all four too, whatever changed.
+component's flag or image restarts that component. A change of the cluster endpoint, the VIPs or the
+node's addresses that changes a name or an address in the certificates needs new ones, so it
+restarts etcd, the API server, the controller-manager and the scheduler. If `k8s-prepare.service`
+failed, its next run that succeeds restarts all four too, whatever changed.
 [Kubernetes certificates](../how-it-works/certificates.md#a-control-plane-issues-its-certificates-at-every-boot)
 explains why.
 
