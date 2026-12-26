@@ -44,14 +44,15 @@ The following checks boot VMs separately. For example, run
 | `.#vmChecks.node` | `vm:node` | Control plane startup and kubelet registration |
 | `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
 | `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
-| `.#e2e.cluster` | `e2e:cluster` | Cluster setup, rotation and worker removal |
+| `.#e2e.cluster` | `e2e:cluster` | Cluster setup, changed Addon documents, rotation and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering |
 | `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |
 
 The `vm` label selects all three dedicated VM checks. The `e2e` label selects all
 end-to-end checks except those marked `nightlyOnly` (currently HA). It also runs the
-separate Docker container test. Use `e2e:container` for just that test. Label selections
+separate Docker container test, which brings up a cluster of container nodes, runs a pod and
+delivers a changed Addon document. Use `e2e:container` for just that test. Label selections
 combine, so adding `e2e:ha` alongside `e2e` includes HA.
 
 ## Commit
