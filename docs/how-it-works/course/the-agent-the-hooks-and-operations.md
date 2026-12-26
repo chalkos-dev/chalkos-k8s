@@ -298,7 +298,7 @@ Each layer is tested with the layer below it replaced:
 | The hook program | chalkd | `hooktest.Conform` of chalkos, which runs the test binary as the program |
 | The agent, in `pkg/agent` | the cluster and the clock | the functions of the struct `Hooks`, the files of `pkg/agent/agenttest`, and virtual time |
 | The agent's etcd calls | nothing | etcd members that `pkg/kubernetes/etcd/etcdtest` starts inside the test |
-| The VIPs and the node's addresses | the host's network | `pkg/netnstest`, which runs the test again as root of a new network namespace |
+| The VIPs, the node's addresses and the drop of forwarded VXLAN | the host's network | `pkg/netnstest`, which runs the test again as root of a new network namespace |
 | The descriptor | the nodes and the hooks | the scenarios of `modules/k8s/sim` |
 | The image | nothing | the VM checks of `nix/checks` and the tests of `test/e2e`, with the cluster files of `test/fixtures` |
 

@@ -8,8 +8,8 @@ and its [Contribute](https://chalkos.dev/contribute/) pages describe in more det
 
 Use x86-64 Linux with Nix and flakes enabled. The Go tests create user and network
 namespaces, so the host must allow unprivileged user namespaces. The development shell
-provides Go and `ip`. The VM and end-to-end checks also need a builder with access to
-`/dev/kvm`.
+provides Go, `ip` and `nft`. The VM and end-to-end checks also need a builder with access
+to `/dev/kvm`.
 
 ```sh
 git clone https://github.com/chalkos-dev/chalkos-k8s
@@ -44,7 +44,7 @@ The following checks boot VMs separately. For example, run
 | `.#vmChecks.node` | `vm:node` | Control plane startup and kubelet registration |
 | `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
 | `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
-| `.#e2e.cluster` | `e2e:cluster` | Cluster setup, changed Addon documents, rotation and worker removal |
+| `.#e2e.cluster` | `e2e:cluster` | Cluster setup, changed Addon documents, rotation, a worker out of its cluster, and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering, and a healthy boot without a cluster |
 | `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |

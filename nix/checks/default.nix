@@ -63,8 +63,11 @@
 
   go-test = chalkos-k8s.overrideAttrs (old: {
     pname = "chalkos-k8s-go-test";
-    # The tests of the node address picker use ip in a network namespace.
-    nativeBuildInputs = old.nativeBuildInputs ++ [ pkgs.iproute2 ];
+    # Some tests use ip and nft in a network namespace (pkg/netnstest).
+    nativeBuildInputs = old.nativeBuildInputs ++ [
+      pkgs.iproute2
+      pkgs.nftables
+    ];
     buildPhase = ''
       runHook preBuild
       go vet ./...
