@@ -74,6 +74,7 @@ const (
 )
 
 // Status is the node's Kubernetes side as the agent sees it. State describes the phase in words.
+// ReadyDaemonSets are the DaemonSets, as namespace/name, whose pod on the node is Ready.
 // PodsNotRunning are the pods bound to the node that do not run.
 type Status struct {
 	Kind                    string             `json:"kind,omitempty"`
@@ -92,6 +93,7 @@ type Status struct {
 	NodeReadyReason         string             `json:"nodeReadyReason,omitempty"`
 	NodeReadyMessage        string             `json:"nodeReadyMessage,omitempty"`
 	UpgradeCordoned         bool               `json:"upgradeCordoned,omitempty"`
+	ReadyDaemonSets         []string           `json:"readyDaemonSets,omitempty"`
 	PodsError               string             `json:"podsError,omitempty"`
 	PodsNotRunning          []*NodePod         `json:"podsNotRunning,omitempty"`
 	PodsNotRunningTotal     int                `json:"podsNotRunningTotal"`
@@ -175,6 +177,7 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 	} else {
 		list, total := podsNotRunning(pods)
 		st.PodsNotRunning, st.PodsNotRunningTotal = list, total
+		st.ReadyDaemonSets = readyDaemonSets(pods)
 	}
 	if share != nil {
 		if cs, err := k.hooks.APIClient(c, *share); err != nil {

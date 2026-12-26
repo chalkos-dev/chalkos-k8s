@@ -237,6 +237,29 @@ func TestStatusReportsPodsNotRunning(t *testing.T) {
 	}
 }
 
+// TestStatusReportsReadyDaemonSets checks that a DaemonSet is listed only if its pod on the node is
+// Ready and stays.
+func TestStatusReportsReadyDaemonSets(t *testing.T) {
+	s := kubernetesNode(t, k8s.KindWorker, true)
+	s.k.hooks.Pods = func(context.Context, string) ([]corev1.Pod, error) {
+		pod := func(kind, name string, ready corev1.ConditionStatus) corev1.Pod {
+			return corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", OwnerReferences: []metav1.OwnerReference{{Kind: kind, Name: name, Controller: new(true)}}},
+				Status:     corev1.PodStatus{Phase: corev1.PodRunning, Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}}},
+			}
+		}
+		leaving := pod("DaemonSet", "leaving", corev1.ConditionTrue)
+		leaving.DeletionTimestamp = new(metav1.Now())
+		return []corev1.Pod{
+			pod("DaemonSet", "cilium", corev1.ConditionTrue), pod("DaemonSet", "starting", corev1.ConditionFalse),
+			pod("ReplicaSet", "web", corev1.ConditionTrue), leaving,
+		}, nil
+	}
+	if st := s.Status(t); !slices.Equal(st.ReadyDaemonSets, []string{"kube-system/cilium"}) {
+		t.Errorf("ready DaemonSets %q", st.ReadyDaemonSets)
+	}
+}
+
 // TestStatusListsTwentyPodsNotRunning checks that the status lists the first 20 pods that do not
 // run, but counts all of them.
 func TestStatusListsTwentyPodsNotRunning(t *testing.T) {
