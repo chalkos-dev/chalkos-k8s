@@ -211,6 +211,8 @@
         inherit (self) outPath;
         vmPackages = self.legacyPackages.${system};
         schemas = self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosSchemas;
+        orchestration =
+          self.nixosConfigurations.${imageName newest "kvm"}.config.system.build.chalkosOrchestrationSource;
       }
       // import ./nix/checks/features.nix {
         inherit pkgs chalkos;
