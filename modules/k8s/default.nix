@@ -60,7 +60,7 @@ in
     kubeProxy.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Whether the control planes apply kube-proxy. Turn it off for a cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement; the `Cluster` document then has no `images.proxy`.";
+      description = "Whether the control planes apply kube-proxy. Turn it off for a cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement; flannel does not. Every image of the cluster, the workers' too, needs the same setting: an image with kube-proxy requires `images.proxy` in the `Cluster` document, and one without it refuses the field. The control planes do not delete a kube-proxy that already runs.";
     };
     cni.provider = lib.mkOption {
       type = lib.types.enum [
