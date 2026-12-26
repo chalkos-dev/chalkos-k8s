@@ -2,6 +2,7 @@ package hooks
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"slices"
@@ -17,6 +18,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
 // orchestrationVariable is the environment variable with the path of the orchestration descriptor
@@ -145,8 +147,19 @@ func TestRemovePhase(t *testing.T) {
 				}
 				var calls []string
 				for _, event := range cluster.History() {
-					if event.Kind == simnode.KindHook {
-						calls = append(calls, event.Hook+" on "+event.Node)
+					if event.Kind != simnode.KindHook {
+						continue
+					}
+					calls = append(calls, event.Hook+" on "+event.Node)
+					if event.Hook != "drain" {
+						continue
+					}
+					var args rollout.DrainArgs
+					if err := json.Unmarshal([]byte(event.Args), &args); err != nil {
+						t.Fatal(err)
+					}
+					if want := (rollout.DrainArgs{Node: test.target, DeleteEmptyDir: true}); args != want {
+						t.Errorf("the remove phase of %s drains with %+v, want %+v", test.target, args, want)
 					}
 				}
 				if !slices.Equal(calls, test.calls) {
