@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -97,4 +98,30 @@ func TestHealthOfAControlPlane(t *testing.T) {
 	}
 	s2.k.o.Kubelet = "http://127.0.0.1:1/healthz"
 	checkHealth(t, s2, false, "")
+}
+
+// TestHealthWithoutACluster checks that the agent leaves the decision to the boot's other checks on
+// a node whose config gives no cluster. Such a node may hold materials: the image gives a worker's
+// to every node that is not a control plane.
+func TestHealthWithoutACluster(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		kind  string
+		share bool
+	}{
+		{"worker without materials", k8s.KindWorker, false},
+		{"worker with materials", k8s.KindWorker, true},
+		{"control plane without materials", k8s.KindControlPlane, false},
+		{"control plane with materials", k8s.KindControlPlane, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := kubernetesNode(t, tc.kind, tc.share)
+			if err := os.Remove(s.k.state.Cluster); err != nil {
+				t.Fatal(err)
+			}
+			// No kubelet answers on a node without a cluster.
+			s.k.o.Kubelet = "http://127.0.0.1:1/healthz"
+			checkHealth(t, s, false, "")
+		})
+	}
 }

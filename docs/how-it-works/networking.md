@@ -491,6 +491,10 @@ The render of the output `k8s-cluster` refuses a node whose fixed addresses lie 
 ranges. A node that picks its addresses at boot checks the picked ones against the ranges again,
 and refuses to prepare when one lies outside.
 
+A node in no cluster accepts no VXLAN and drops all VXLAN that it forwards, whoever sent it. The
+log of `k8s-prepare` then says `the cluster's ranges are unknown`, which is no fault on such a
+node.
+
 ## kube-proxy and CoreDNS give pods services and names
 
 The agent applies kube-proxy as a DaemonSet in nftables mode, the mode the node's firewall and

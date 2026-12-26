@@ -46,7 +46,7 @@ The following checks boot VMs separately. For example, run
 | `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
 | `.#e2e.cluster` | `e2e:cluster` | Cluster setup, rotation and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
-| `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering |
+| `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering, and a healthy boot without a cluster |
 | `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation and reboots |
 
 The `vm` label selects all three dedicated VM checks. The `e2e` label selects all

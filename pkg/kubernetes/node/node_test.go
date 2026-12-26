@@ -197,6 +197,54 @@ func TestPrepareWithoutShare(t *testing.T) {
 
 // --8<-- [end:without-share]
 
+// TestPrepareWithoutACluster checks that the preparation succeeds on a node whose config gives no
+// cluster, whether or not the node holds materials, and removes the kubelet's files of an earlier
+// cluster. The boot's health check requires k8s-prepare.service to be active on every node.
+func TestPrepareWithoutACluster(t *testing.T) {
+	k := secrets(t)
+	for _, tc := range []struct {
+		name      string
+		kind      string
+		materials *k8ssecrets.KubernetesSecrets
+	}{
+		{"worker without materials", kubernetes.KindWorker, nil},
+		{"worker with materials", kubernetes.KindWorker, k},
+		{"control plane with materials", kubernetes.KindControlPlane, k},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testNode(t, tc.kind, "n1", tc.materials)
+			if err := s.Prepare(now, picked, nil); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{s.Cluster, s.NodeFile} {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write(t, s.PrepareError(), "the reason of an earlier failure\n")
+			firewall := &recordingFirewall{}
+			if err := s.Prepare(now, picked, firewall.allow); err != nil {
+				t.Fatal(err)
+			}
+			for _, path := range []string{s.KubeletDir(), s.NodeIP(), s.VXLAN(), s.PrepareError()} {
+				if exists(path) {
+					t.Errorf("%s outlived the node's cluster", path)
+				}
+			}
+			if !slices.Equal(firewall.calls, []string{"no address"}) {
+				t.Errorf("firewall calls %q", firewall.calls)
+			}
+			if !exists(s.PreparedMarker()) {
+				t.Error("a node without a cluster is not marked prepared")
+			}
+			// The static pods of the earlier cluster run until the reboot and mount the certificates.
+			if tc.kind == kubernetes.KindControlPlane && (!exists(s.PKI) || !exists(s.Manifests())) {
+				t.Error("the preparation removed the control plane's files")
+			}
+		})
+	}
+}
+
 func TestPrepareWorker(t *testing.T) {
 	k := secrets(t)
 	s := testNode(t, kubernetes.KindWorker, "w1", k)

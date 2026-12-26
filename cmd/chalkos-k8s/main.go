@@ -30,7 +30,7 @@
 // $CREDENTIALS_DIRECTORY:
 //   - prepare picks the node's addresses and writes the kubelet's files. On a control plane it also
 //     writes the certificates and static pods. With --vxlan-rule it then fills the firewall's VXLAN
-//     table.
+//     table. On a node in no cluster it prepares nothing and succeeds.
 //   - vxlan-rule fills that table from FILE, which prepare writes. Without FILE it empties
 //     the table.
 //   - controlplane creates etcd's directory on a control plane. With --firewall-mark it also loads

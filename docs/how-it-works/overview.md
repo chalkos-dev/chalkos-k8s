@@ -129,7 +129,8 @@ and workers boot the same image:
   kubelet client certificate issued for its name.
 
 A node whose config holds neither a `Node` nor a `Cluster` document is in no cluster.
-`k8s-prepare` and the kubelet do not start, and its status says
+`k8s-prepare` has nothing to prepare there, and the kubelet does not start. The node's boot is
+healthy all the same, and its status says
 `kubernetes: no cluster: the node's config gives none for this image`. A config that holds one of
 the two documents without the other is refused:
 
