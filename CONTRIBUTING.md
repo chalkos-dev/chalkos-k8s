@@ -43,7 +43,7 @@ The following checks boot VMs separately. For example, run
 | --- | --- | --- |
 | `.#vmChecks.node` | `vm:node` | Control plane startup and kubelet registration |
 | `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
-| `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions |
+| `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions, the registry hooks |
 | `.#e2e.cluster` | `e2e:cluster` | Cluster setup, rotation and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering |
