@@ -57,6 +57,8 @@ var (
 	// addonsApplied matches the facts of a control plane whose agent has applied the add-ons since it
 	// started.
 	addonsApplied = regexp.MustCompile(`"addonsApplied": ?true`)
+	// debugPodName matches the name of the pod that kubectl debug prints.
+	debugPodName = regexp.MustCompile(`\bnode-debugger-w1-[a-z0-9]+\b`)
 )
 
 // kubeProxySwitch is the lab of TestKubernetesWithoutKubeProxy.
@@ -230,16 +232,25 @@ func (s *kubeProxySwitch) rebootClears(t *testing.T) {
 	if applied := s.objects(t); applied != "" {
 		t.Errorf("cp1's agent applied kube-proxy again:\n%s", applied)
 	}
-	if left := kubeProxyTables(s.nftTables(t, "cp1")); len(left) != 0 {
+	tables := s.nftTables(t, "cp1")
+	if left := kubeProxyTables(tables); len(left) != 0 {
 		t.Errorf("after its reboot cp1 has the tables %q", left)
+	}
+	// Without this, an empty ruleset would pass too.
+	if _, ok := tables["inet nixos-fw"]; !ok {
+		t.Error("after its reboot cp1 lacks its firewall, the table inet nixos-fw")
 	}
 }
 
 // cleanupClears clears w1's rules without a reboot, with the page's kubectl debug, and deletes the
 // pod that the command leaves behind.
 func (s *kubeProxySwitch) cleanupClears(t *testing.T) {
-	s.kubectl(t, "debug", "node/w1", "-n", "kube-system", "--profile=sysadmin", "--image="+s.proxyImage,
+	created := s.kubectl(t, "debug", "node/w1", "-n", "kube-system", "--profile=sysadmin", "--image="+s.proxyImage,
 		"--", "/usr/local/bin/kube-proxy", "--cleanup")
+	debugPod := debugPodName.FindString(created)
+	if debugPod == "" {
+		t.Fatalf("kubectl debug did not print the name of its pod:\n%s", created)
+	}
 	var tables map[string]string
 	// kubectl debug does not wait for the pod.
 	labtest.WaitFor(t, 3*time.Minute, "the cleanup of w1", func() error {
@@ -252,10 +263,7 @@ func (s *kubeProxySwitch) cleanupClears(t *testing.T) {
 	if _, ok := tables["inet nixos-fw"]; !ok {
 		t.Error("the cleanup removed w1's firewall, the table inet nixos-fw")
 	}
-	out := s.kubectl(t, "delete", "pod", "-n", "kube-system", "-l", "app.kubernetes.io/managed-by=kubectl-debug")
-	if !strings.Contains(out, `pod "node-debugger-w1-`) {
-		t.Errorf("the page's command did not delete the pod of kubectl debug:\n%s", out)
-	}
+	s.kubectl(t, "delete", "pod", "-n", "kube-system", debugPod)
 }
 
 // rollbackApplies rolls cp1 back to the image with kube-proxy, whose agent applies it again.

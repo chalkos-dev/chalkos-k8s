@@ -533,10 +533,12 @@ before any node changes. Finish the Kubernetes upgrade with `images.proxy` in pl
 still require the field.
 
 The control planes do not delete a kube-proxy that already runs. The CNI's documentation says when
-to turn on its own routing of Services. To take kube-proxy out:
+to turn on its own routing of Services. The `kubectl` commands below use a
+[kubeconfig of this cluster](../k8s/kubeconfig.md#write-an-admin-kubeconfig), so that they cannot
+delete the kube-proxy of another one. To take kube-proxy out:
 
 1. Build the images with the option off, name them in `chalkos.yaml`, and remove `images.proxy` from
-   the `Cluster` document.
+   the `Cluster` document. Note its value first, because step 4 can need that image.
 2. Upgrade every node. The run gives each node the image and the config together, and kube-proxy
    keeps running on all of them:
 
@@ -547,33 +549,37 @@ to turn on its own routing of Services. To take kube-proxy out:
 3. Once every control plane runs the new image, delete kube-proxy's objects:
 
     ```sh
-    kubectl delete -n kube-system daemonset,configmap,serviceaccount kube-proxy
-    kubectl delete clusterrolebinding chalkos:node-proxier
+    kubectl --kubeconfig kubeconfig delete -n kube-system daemonset,configmap,serviceaccount kube-proxy
+    kubectl --kubeconfig kubeconfig delete clusterrolebinding chalkos:node-proxier
     ```
 
     A control plane on the old image applies them again whenever
     [its agent applies the add-ons](control-plane.md#the-agent-applies-the-add-ons-and-the-addon-documents),
     at boot among others. One that rolls back to the old image does so too.
 
-4. Once `kubectl get pods -n kube-system -l k8s-app=kube-proxy` finds no pod, clear kube-proxy's
-   rules from every node. Its nftables tables `ip kube-proxy` and `ip6 kube-proxy` outlive its pods
-   and go on sending the traffic of Services to the pods they last knew. A reboot clears them:
-   reboot the nodes one at a time with
-   [`chalkctl node reboot`](https://chalkos.dev/reference/cli/chalkctl_node_reboot/). kube-proxy's
-   own cleanup clears them without a reboot. Run it on each node, with the image that `images.proxy`
-   named:
+4. Wait until this command finds no pod:
 
     ```sh
-    kubectl debug node/w1 -n kube-system --profile=sysadmin \
+    kubectl --kubeconfig kubeconfig get pods -n kube-system -l k8s-app=kube-proxy
+    ```
+
+    Then clear kube-proxy's rules from every node. Its nftables tables `ip kube-proxy` and
+    `ip6 kube-proxy` outlive its pods and go on sending the traffic of Services to the pods they
+    last knew. A reboot clears them: reboot the nodes one at a time with
+    [`chalkctl node reboot`](https://chalkos.dev/reference/cli/chalkctl_node_reboot/). kube-proxy's
+    own cleanup clears them without a reboot. Run it on each node, with the image from step 1:
+
+    ```sh
+    kubectl --kubeconfig kubeconfig debug node/w1 -n kube-system --profile=sysadmin \
       --image=registry.k8s.io/kube-proxy:v1.37.3@sha256:<digest> \
       -- /usr/local/bin/kube-proxy --cleanup
     ```
 
-    `chalkctl node diag w1 nft-ruleset` then shows neither table. Delete the pods that
-    `kubectl debug` leaves behind:
+    The command prints the name of the pod it creates and does not wait for the cleanup. Once
+    `chalkctl node diag w1 nft-ruleset` shows neither table, delete that pod:
 
     ```sh
-    kubectl delete pod -n kube-system -l app.kubernetes.io/managed-by=kubectl-debug
+    kubectl --kubeconfig kubeconfig delete pod -n kube-system node-debugger-w1-krjz6
     ```
 
 ## The control-plane ports open only on control planes
