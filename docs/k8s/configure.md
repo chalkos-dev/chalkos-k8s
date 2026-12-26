@@ -392,7 +392,7 @@ care, because a wrong value breaks the control plane or the pod network:
 | Component | Flag | What to keep |
 | --- | --- | --- |
 | etcd | `listen-metrics-urls` | `http://127.0.0.1:2381` among the URLs, or `http://[::1]:2381` where IPv6 is the primary family. `http://0.0.0.0:2381` and `http://[::]:2381` include them. The kubelet checks etcd there and restarts it when nothing answers. |
-| etcd | `force-new-cluster` | Unset. It removes every other member from etcd at each start. |
+| etcd | `force-new-cluster` | Unset. It removes every other member from etcd at each start. All control planes share the `Cluster` document, so in a healthy cluster each of them would become a cluster of its own. The flag is only for the last control plane left, and has to be removed before others join again. |
 | controller-manager, scheduler | `bind-address`, `secure-port` | An address that includes `127.0.0.1`, such as `0.0.0.0`, and the default port. The kubelet checks both components there and restarts them when nothing answers. |
 | controller-manager, scheduler | `leader-elect` | `true` with more than one control plane, so that one instance works at a time. |
 | controller-manager | `allocate-node-cidrs` | `true` with flannel, which takes each node's pod range from its Node. |
