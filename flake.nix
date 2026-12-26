@@ -189,6 +189,11 @@
               }
               touch $out
             '';
+        # Compares the group of the admin kubeconfigs with the group that the add-ons bind.
+        cluster-admin-group = import ./nix/checks/cluster-admin-group.nix {
+          inherit pkgs;
+          inherit (self.nixosConfigurations.${imageName newest "kvm"}) config;
+        };
         # Evaluates the arm64 release images, which need an arm64 builder to be built.
         arm64-eval = import ./nix/checks/arm64-eval.nix {
           inherit pkgs;

@@ -297,12 +297,13 @@ func nodesReady(ctx context.Context, cs kubernetes.Interface, names ...string) e
 }
 
 // status checks the Kubernetes section of chalkctl status on both nodes, which comes from the
-// status hook. It also checks that the operation etcd-members lists cp1 as etcd's only voter and
-// its leader.
+// status hook. On w1 it also expects the expiry of the kubelet serving CA, the reason why a worker
+// holds that CA's certificate. The operation etcd-members lists cp1 as etcd's only voter and its
+// leader.
 func (c *kubernetesCluster) status(t *testing.T) {
 	for name, want := range map[string][]string{
 		"cp1": {"kubernetes: control plane, bootstrapped", "node ready: True", "etcd: voter, leader, cluster "},
-		"w1":  {"kubernetes: worker, joined", "node ready: True"},
+		"w1":  {"kubernetes: worker, joined", "node ready: True", "material kubeletServingCA  expires "},
 	} {
 		labtest.WaitFor(t, 3*time.Minute, "the Kubernetes status of "+name, func() error {
 			out, err := labtest.ChalkctlAt(t, nil, c.file, "status", name)

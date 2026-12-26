@@ -198,19 +198,6 @@ func TestControlPlaneCertificates(t *testing.T) {
 	if !slices.Equal(chalkdCert.Subject.Organization, []string{MastersGroup}) {
 		t.Errorf("chalkd: groups %v, want %s", chalkdCert.Subject.Organization, MastersGroup)
 	}
-
-	admin, err := IssueAdmin(k.CA, "admin", time.Hour, now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	adminCert, _, err := admin.Parse()
-	if err != nil {
-		t.Fatal(err)
-	}
-	clientOf(t, "admin", adminCert, k.CA)
-	if !slices.Equal(adminCert.Subject.Organization, []string{ClusterAdminGroup}) {
-		t.Errorf("admin: groups %v, want %s", adminCert.Subject.Organization, ClusterAdminGroup)
-	}
 }
 
 // clientOf checks that cert is a client certificate issued by ca.

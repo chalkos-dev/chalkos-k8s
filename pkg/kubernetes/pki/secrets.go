@@ -1,8 +1,7 @@
 // The comments // --8<-- mark the section the docs include.
 
 // Package pki issues the certificates of a chalkos Kubernetes cluster from the materials on its
-// nodes: the control plane's certificates and kubeconfigs, the kubelets' client certificates, and
-// admin kubeconfigs.
+// nodes: the control plane's certificates and kubeconfigs, and the kubelets' client certificates.
 package pki
 
 import (
@@ -24,7 +23,9 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 )
 
-// Groups and name prefixes that have a meaning in Kubernetes.
+// Groups and name prefixes that have a meaning in Kubernetes. ClusterAdminGroup is the group that
+// the add-ons bind to cluster-admin. The operation kubeconfig issues its certificates for the same
+// group, see modules/k8s/operations.nix.
 const (
 	NodesGroup        = "system:nodes"
 	NodeUserPrefix    = "system:node:"
