@@ -319,8 +319,9 @@ runs one minor ahead of the API servers not yet rolled until the rollout finishe
   of them.
 - A cluster of one or two control planes loses etcd's quorum, and with it the API server, while a
   control plane reboots.
-- The boot's health check decides on chalkd, etcd, the API server and the kubelet. An image that
-  breaks only workloads is blessed, and the run continues.
+- The boot's health check decides on chalkd, etcd, the API server and the kubelet, and on whether
+  the units `k8s-prepare`, `k8s-agent` and `k8s-vip` are active. An image that breaks only
+  workloads is blessed, and the run continues.
 
 ## Related pages
 

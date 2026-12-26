@@ -51,15 +51,18 @@ func ParseMark(s string) (string, error) {
 	return fmt.Sprintf("0x%08x", n), nil
 }
 
+// deleteControlPlaneTable is the ruleset that deletes the table. It declares the table first, so
+// that nft accepts it whether or not the table exists.
+const deleteControlPlaneTable = "table inet " + ControlPlaneTable + "\n" +
+	"delete table inet " + ControlPlaneTable + "\n"
+
 // controlPlaneRuleset returns the table that marks TCP to the ports 6443, 2379 and 2380 with mark.
 // It is replaced in one transaction. Its input chain runs before the firewall's and clears the mark
 // first, so that only this rule can set it. Its clear chain runs after the firewall's and removes
 // the mark again.
 func controlPlaneRuleset(mark string) string {
 	clear := fmt.Sprintf("meta mark & %[1]s == %[1]s meta mark set meta mark ^ %[1]s", mark)
-	return fmt.Sprintf(`table inet %[1]s
-delete table inet %[1]s
-table inet %[1]s {
+	return deleteControlPlaneTable + fmt.Sprintf(`table inet %[1]s {
   chain input {
     type filter hook input priority filter - 1; policy accept;
     %[2]s
@@ -100,15 +103,11 @@ func ControlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark stri
 	if mark == "" {
 		return nil
 	}
+	ruleset := deleteControlPlaneTable
 	if isControlPlane {
-		_, err := r.Exec(ctx, tool.Cmd{Name: "nft", Args: []string{"-f", "-"}, Stdin: []byte(controlPlaneRuleset(mark))})
-		return err
+		ruleset = controlPlaneRuleset(mark)
 	}
-	// If there is no table, there is nothing to delete.
-	if _, err := r.Exec(ctx, tool.Cmd{Name: "nft", Args: []string{"list", "table", "inet", ControlPlaneTable}, Quiet: true}); err != nil {
-		return nil
-	}
-	_, err = tool.Run(ctx, r, "nft", "delete", "table", "inet", ControlPlaneTable)
+	_, err = r.Exec(ctx, tool.Cmd{Name: "nft", Args: []string{"-f", "-"}, Stdin: []byte(ruleset)})
 	return err
 }
 

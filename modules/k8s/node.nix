@@ -6,10 +6,10 @@
 # has nothing to prepare and succeeds: there is no kubeconfig, and the kubelet does not start.
 {
   chalkos-k8s,
-  chalkosLib,
   config,
   lib,
   pkgs,
+  rootSandbox,
   ...
 }:
 let
@@ -81,7 +81,17 @@ in
     before = [ "kubelet.service" ];
     # No condition on the node's cluster: a unit with an unmet condition stays inactive, and the
     # health check of the boot requires this one to be active (healthUnits below).
-    serviceConfig = chalkosLib.sandbox.noExec // {
+    #
+    # The unit reads the node's addresses over netlink, which needs no capability; firewall.nix adds
+    # the one for the VXLAN table. The kubelet's client certificate goes to /var/lib/kubelet/pki,
+    # which may not exist yet, and everything else to the state and runtime directories. The - lets
+    # the unit start and write prepare.error even if /var/lib/kubelet is missing.
+    serviceConfig = rootSandbox // {
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_NETLINK"
+      ];
+      ReadWritePaths = [ "-/var/lib/kubelet" ];
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = "${lib.getExe chalkos-k8s} prepare";

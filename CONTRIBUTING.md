@@ -26,8 +26,13 @@ nix flake check --print-build-logs
 ```
 
 The flake checks include Go tests and vet, the newest minor's KVM image tests, schema
-fixtures, feature and template evaluation, strict docs, lint and the CI matrix. To test
-workflow selection alone, run `nix build --no-link .#checks.x86_64-linux.ci-matrix`.
+fixtures, feature and template evaluation, the units' sandboxes, strict docs, lint and the CI
+matrix. To test workflow selection alone, run
+`nix build --no-link .#checks.x86_64-linux.ci-matrix`.
+
+A systemd unit in `modules/` needs a `CapabilityBoundingSet`, as `chalkosLib.sandbox.hardened`
+sets one, or an entry with its reason in `nix/checks/hardening.nix`. That check does not show that
+the unit works in its sandbox, so run the end-to-end check that starts it as well.
 
 `nix flake check` only evaluates the arm64 images. On an arm64 builder, this builds those of the
 newest minor and verifies their disks, tests and OCI layouts. No test boots them:

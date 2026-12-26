@@ -203,6 +203,7 @@
       }
       // import ./nix/checks/features.nix {
         inherit pkgs chalkos;
+        inherit (self) outPath;
         k8s = self.nixosModules.k8s;
       };
 

@@ -21,6 +21,16 @@ let
     group = "k8s.chalkos.dev";
     version = "v1alpha1";
   };
+  # The sandbox that k8s-prepare, k8s-controlplane, k8s-agent and k8s-vip start from. They run as
+  # root, and each adds only the capabilities, socket families and paths it needs.
+  #
+  # ProtectSystem=strict alone would make /run read-only. But ProtectControlGroups and
+  # ProtectKernelTunables, which hardened also sets, make systemd treat /run as a mount of its own,
+  # and it then stays writable. ReadOnlyPaths closes it. A unit's RuntimeDirectory, StateDirectory
+  # and ReadWritePaths stay writable.
+  rootSandbox = chalkosLib.sandbox.hardened // {
+    ReadOnlyPaths = [ "/run" ];
+  };
   refusalTests = import ./refusal-tests.nix { inherit lib pkgs; };
   # Built with the image's own nixpkgs, so that an image gets binaries for its architecture.
   chalkos-k8s = pkgs.callPackage ../../nix/packages/chalkos-k8s.nix { };
@@ -73,7 +83,7 @@ in
   };
 
   config = {
-    _module.args = { inherit k8sTypes chalkos-k8s; };
+    _module.args = { inherit k8sTypes chalkos-k8s rootSandbox; };
 
     # --8<-- [start:flavor]
     chalkos.flavor = "k8s";

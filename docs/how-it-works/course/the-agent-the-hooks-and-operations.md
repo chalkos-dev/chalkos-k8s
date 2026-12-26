@@ -141,7 +141,7 @@ k8s-vip { data-part="vip" data-lit="outputs credentials f-election etcd f-vip ho
     The binary is the agent's: `chalkos-k8s agent` starts with `NoVIP` set, and `chalkos-k8s vip`
     runs only the election, which adds the VIPs to an interface while the node holds them. It
     answers one request, `POST /vip/release`, on `/run/k8s/vip.sock`. On a worker, and in a
-    cluster without VIPs, it only waits.
+    cluster without VIPs, it only waits. `k8s-vip.service` is a health unit of the image too.
     [Addresses, the VIP and pod traffic](addresses-the-vip-and-pod-traffic.md) covers the
     election.
 

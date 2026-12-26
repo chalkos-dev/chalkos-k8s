@@ -17,6 +17,7 @@
   chalkos-k8s,
   chalkosLib,
   pkgs,
+  rootSandbox,
   ...
 }:
 let
@@ -31,9 +32,17 @@ let
     "encryptionKey"
     "kubeletClient"
   ];
-  # A unit that runs one of chalkos-k8s's loops, in the same sandbox as k8s-prepare.service because
-  # it writes the same files.
-  service = description: args: {
+  # Both units connect to etcd and the API server, read the node's addresses and routes over netlink
+  # and answer the hooks on a Unix socket.
+  addressFamilies = [
+    "AF_UNIX"
+    "AF_INET"
+    "AF_INET6"
+    "AF_NETLINK"
+  ];
+  # A unit that runs one of chalkos-k8s's loops. Its sandbox lets it write only to /run/k8s, where
+  # the socket is; settings are the unit's own, which widen that.
+  service = description: args: settings: {
     inherit description;
     wantedBy = [ "multi-user.target" ];
     after = [
@@ -42,28 +51,53 @@ let
       "network-online.target"
     ];
     wants = [ "network-online.target" ];
-    serviceConfig = chalkosLib.sandbox.noExec // {
-      Type = "notify";
-      ExecStart = "${pkgs.lib.getExe chalkos-k8s} ${args}";
-      Restart = "on-failure";
-      RestartSec = 5;
-    };
+    serviceConfig =
+      rootSandbox
+      // {
+        RestrictAddressFamilies = addressFamilies;
+        ReadWritePaths = [ run ];
+        Type = "notify";
+        ExecStart = "${pkgs.lib.getExe chalkos-k8s} ${args}";
+        Restart = "on-failure";
+        RestartSec = 5;
+      }
+      // settings;
   };
 in
 {
+  # The agent needs no capability: root owns every file it changes, and systemd lets root restart
+  # the kubelet.
   systemd.services.k8s-agent =
-    pkgs.lib.recursiveUpdate (service "chalkos-k8s agent: control plane, add-ons and join" "agent")
-      {
-        # The Addon documents are withheld in the image. Only the agent gets them, as credentials.
-        chalkos.kinds = [ "Addon" ];
-        serviceConfig = {
-          # Only with this setting does a reload load the unit's credentials again. systemd does so
-          # before ExecReload=, so the agent finds the new Addon documents when the signal arrives.
-          RefreshOnReload = "credentials";
-          ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
-        };
-      };
-  systemd.services.k8s-vip = service "chalkos-k8s vip: the control plane's VIP election" "vip";
+    service "chalkos-k8s agent: control plane, add-ons and join" "agent" {
+      # The markers of the node's etcd membership.
+      StateDirectory = "k8s";
+      # The agent deletes etcd's data when the node leaves etcd, and the kubelet's serving
+      # certificate when the kubelet is to request a new one. The - allows a directory to be
+      # missing, as etcd's is on a worker. The agent can then write there only after a restart,
+      # which the effect k8s-agent below does when the node gets a cluster or another type.
+      ReadWritePaths = [
+        run
+        "-/var/lib/etcd"
+        "-/var/lib/kubelet"
+      ];
+      # Only with this setting does a reload load the unit's credentials again. systemd does so
+      # before ExecReload=, so the agent finds the new Addon documents when the signal arrives.
+      RefreshOnReload = "credentials";
+      ExecReload = "${pkgs.coreutils}/bin/kill -HUP $MAINPID";
+    }
+    // {
+      # The Addon documents are withheld in the image. Only the agent gets them, as credentials.
+      chalkos.kinds = [ "Addon" ];
+    };
+  # Adding the VIPs to an interface needs CAP_NET_ADMIN. Announcing them to the neighbours needs
+  # CAP_NET_RAW, for a packet socket that sends ARP and a raw socket that sends ICMPv6.
+  systemd.services.k8s-vip = service "chalkos-k8s vip: the control plane's VIP election" "vip" {
+    CapabilityBoundingSet = [
+      "CAP_NET_ADMIN"
+      "CAP_NET_RAW"
+    ];
+    RestrictAddressFamilies = addressFamilies ++ [ "AF_PACKET" ];
+  };
 
   chalkos.secrets.grantTo = {
     "k8s-agent.service" = materials;
@@ -85,7 +119,13 @@ in
     reload = [ "k8s-agent.service" ];
   };
 
-  chalkos.upgrade.healthUnits = [ "k8s-agent.service" ];
+  # Both units restart 5 seconds after a failure and so never count as failed. The health check only
+  # notices that one cannot start if it is listed here. k8s-vip is active on every node, also on a
+  # worker and without a VIP or a cluster.
+  chalkos.upgrade.healthUnits = [
+    "k8s-agent.service"
+    "k8s-vip.service"
+  ];
 
   # Workers renew their node certificates through the chalkd of a control plane, at the API
   # Endpoint.
