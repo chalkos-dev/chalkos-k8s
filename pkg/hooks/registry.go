@@ -62,10 +62,12 @@ var manifestTypes = strings.Join([]string{
 	"application/vnd.docker.distribution.manifest.v2+json",
 }, ", ")
 
-// registryClient returns a private client, or nil on a node that serves no registry.
+// registryClient returns a private client, or nil on a node that serves no registry. The registry
+// unit's environment file decides that and not the socket, because systemd removes the socket
+// whenever the registry stops. While it is stopped, the client's requests fail.
 // The caller closes idle connections when the hook finishes.
 func (h *Hooks) registryClient() (*http.Client, error) {
-	if _, err := os.Stat(h.o.RegistrySocket); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(h.o.RegistryEnv); errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	} else if err != nil {
 		return nil, err

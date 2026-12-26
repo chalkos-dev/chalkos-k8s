@@ -44,9 +44,18 @@ func TestCatalogPages(t *testing.T) {
 	}
 }
 
+// TestCatalogNotFound proves that a 404 on the catalog itself is an error, unlike one on a
+// repository's tags. Otherwise a broken registry would look like an empty one.
+func TestCatalogNotFound(t *testing.T) {
+	client := catalogClient(t, http.NotFound)
+	if images, err := catalogImages(t.Context(), client); err == nil || !strings.Contains(err.Error(), "404 Not Found") {
+		t.Fatalf("images %v, error %v", images, err)
+	}
+}
+
 func catalogClient(t *testing.T, handler http.HandlerFunc) *http.Client {
 	t.Helper()
-	client, err := New(Options{RegistrySocket: registrySocket(t, handler)}).registryClient()
+	client, err := New(servingOptions(t, registrySocket(t, handler))).registryClient()
 	if err != nil || client == nil {
 		t.Fatalf("registry client: %v", err)
 	}
@@ -65,7 +74,7 @@ func TestCatalogLoopDenied(t *testing.T) {
 		w.Header().Set("Link", fmt.Sprintf(`</v2/_catalog?last=%s&n=1000>; rel="next"`, next))
 		fmt.Fprint(w, `{"repositories":["repo"]}`)
 	}))
-	r := runOpts(t, Options{RegistrySocket: socket}, "registry-catalog", nil)
+	r := runOpts(t, servingOptions(t, socket), "registry-catalog", nil)
 	if !denied(r, ReasonCatalogLimit) || !strings.Contains(r.GetMessage(), "repeated") || calls.Load() != 3 || r.GetFacts() != nil {
 		t.Fatalf("response %v after %d requests", r, calls.Load())
 	}

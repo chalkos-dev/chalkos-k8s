@@ -217,6 +217,13 @@
       // import ./nix/checks/features.nix {
         inherit pkgs chalkos;
         k8s = self.nixosModules.k8s;
+      }
+      // {
+        # Checks that the registry hooks can see whether the node serves the cluster registry.
+        registry-hooks = import ./nix/checks/registry-hooks.nix {
+          inherit pkgs;
+          inherit (self.nixosConfigurations.${imageName newest "kvm"}) config;
+        };
       };
 
       # Builds the newest minor's arm64 images and verifies them, on an arm64 builder.
@@ -273,6 +280,7 @@
         };
         vmChecks.registry = import ./nix/checks/registry {
           inherit pkgs lib chalkos-k8s;
+          nixos = self.nixosConfigurations.${imageName newest "kvm"};
           images = kubernetesImages;
         };
         e2e = import ./nix/e2e.nix {

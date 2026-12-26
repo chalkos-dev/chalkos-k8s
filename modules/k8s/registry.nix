@@ -38,6 +38,9 @@ let
   chalkos-k8s-hooks = pkgs.callPackage ../../nix/packages/chalkos-k8s-hooks.nix { };
   inherit (config.chalkos) hooks;
   # A hook that runs chalkos-k8s-hooks in the registry's group, which gives it access to the socket.
+  # registry.env in the output's directory tells the hook whether the node serves the registry. The
+  # sandbox hides /run/chalkos, so the directory is bound back in. It may be missing, as in
+  # maintenance mode.
   registryHook =
     role:
     chalkosLib.hook {
@@ -45,6 +48,7 @@ let
       inherit role;
       sandbox = hardened // {
         SupplementaryGroups = [ "k8s-registry" ];
+        BindReadOnlyPaths = [ "-${dir}" ];
       };
     };
   # The hooks run on every node. A node that serves no registry says so.
