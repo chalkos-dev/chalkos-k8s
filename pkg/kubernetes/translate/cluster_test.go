@@ -135,6 +135,9 @@ func TestClusterRejects(t *testing.T) {
 		"protected kubelet flag": {minimal + kubetest.ClusterDoc("k", "{}") +
 			kubetest.NodeDoc("w", `{type: worker, kubeletExtraArgs: {anonymous-auth: "true"}}`),
 			`Node "w": kubeletExtraArgs: --anonymous-auth is set by chalkos and cannot be overridden`},
+		// Every node reads the Cluster document, so a worker refuses the flag too.
+		"protected etcd flag": {minimal + kubetest.ClusterDoc("k", `{extraArgs: {etcd: {client-cert-auth: "false"}}}`) + worker,
+			`Cluster "k": extraArgs: etcd --client-cert-auth is set by chalkos and cannot be overridden`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, err := config.NewSet(parseDocs(t, tc.yaml), allSchemas(t))

@@ -75,15 +75,21 @@ leading dashes. A name holds letters, digits, `_`, `.` and `-`, and starts with 
 digit. A kubelet flag's name and value hold no whitespace, quotes, control characters or
 backslashes.
 
-chalkos-k8s refuses the flags it protects, in either spelling, since the components read `_` as
-`-`:
+chalkos-k8s refuses the flags it protects, in either spelling, since the Kubernetes components read
+`_` as `-`:
 
 - every API server flag it sets, apart from `kubelet-preferred-address-types`, `profiling` and
   `tls-min-version`, which tune the API server without changing who may do what;
 - the API server flags it leaves out on purpose, such as `anonymous-auth`, and those the API server
   refuses next to its own, such as the `oidc-*` flags next to `--authentication-config`;
 - a `disable-admission-plugins` that names `NodeRestriction` or `ValidatingAdmissionPolicy`;
-- the controller-manager's `cluster-signing-*` flags but `cluster-signing-duration`;
+- every etcd flag it sets, apart from `listen-metrics-urls` and `snapshot-count`, since the agent
+  relies on the member's name, data directory and addresses, and etcd's ports are open to every
+  source;
+- the kubeconfigs of the controller-manager and the scheduler, and the controller-manager's CAs,
+  service-account key, `use-service-account-credentials` and `cluster-signing-*` flags but
+  `cluster-signing-duration`;
+- flags it does not set that would undo these, such as etcd's `config-file`;
 - the kubelet flags that set where it finds its configuration, credentials, certificates and static
   pods, and the node's name, addresses, provider ID, labels and taints.
 

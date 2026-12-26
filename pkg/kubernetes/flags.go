@@ -45,8 +45,8 @@ func protectedAPIServerFlag(name string) bool {
 	return slices.Contains(APIServerFlags, name)
 }
 
-// flagConflict is a flag set by chalkos that keeps the API server from starting next to another
-// flag, and the reason why chalkos sets it.
+// flagConflict is why chalkos refuses a flag that it does not set itself: the flag set by chalkos
+// that the other one undoes, or next to which the component does not start with it, and the reason.
 type flagConflict struct{ flag, reason string }
 
 var (
@@ -55,6 +55,8 @@ var (
 		"authenticator; grant narrower access with RBAC"}
 	authorizationConflict = flagConflict{"authorization-mode", "chalkos sets --authorization-mode=Node,RBAC, " +
 		"and the API server refuses this flag next to it; grant access with RBAC"}
+	masterConflict = flagConflict{"kubeconfig", "chalkos sets --kubeconfig, which names the node's own API " +
+		"server, and this flag replaces that address"}
 )
 
 // conflictingAPIServerFlags are the flags, by name, with which the API server refuses to start next
@@ -73,6 +75,48 @@ var conflictingAPIServerFlags = map[string]flagConflict{
 		"tokens with --service-account-signing-key-file and verifies them with --service-account-key-file, " +
 		"and the API server refuses this flag next to them"},
 }
+
+// conflictingEtcdFlags are the flags, by name, that chalkos does not set on etcd and that would undo
+// flags it sets.
+var conflictingEtcdFlags = map[string]flagConflict{
+	"config-file": {"client-cert-auth", "etcd ignores every other flag next to a configuration file, also those " +
+		"with which chalkos sets its members and asks for client certificates"},
+	"listen-client-http-urls": {"listen-client-urls", "chalkos sets --listen-client-urls, where etcd asks for " +
+		"client certificates, and at an http URL of this flag it does not"},
+	"wal-dir": {"data-dir", "chalkos sets --data-dir, the one directory of etcd's pod that outlives it, and " +
+		"etcd's log belongs there"},
+}
+
+// protectedEtcdFlags are the flags chalkos sets on etcd, except listen-metrics-urls and
+// snapshot-count, which only tune it. They cover the member's name, data directory, addresses and
+// initial cluster, on which the agent's membership calls rely, and whose certificates etcd accepts.
+var protectedEtcdFlags = []string{
+	"advertise-client-urls", "cert-file", "client-cert-auth", "data-dir", "initial-advertise-peer-urls",
+	"initial-cluster", "initial-cluster-state", "key-file", "listen-client-urls", "listen-peer-urls", "name",
+	"peer-cert-file", "peer-client-cert-auth", "peer-key-file", "peer-trusted-ca-file", "trusted-ca-file",
+}
+
+// protectedControllerManagerFlags are the controller-manager's flags for its credentials, the CAs it
+// trusts, the CA it gives to pods and the key it signs service-account tokens with.
+// protectedControllerManagerFlag adds the signers.
+var protectedControllerManagerFlags = []string{
+	"authentication-kubeconfig", "authorization-kubeconfig", "client-ca-file", "kubeconfig",
+	"requestheader-client-ca-file", "root-ca-file", "service-account-private-key-file",
+	"use-service-account-credentials",
+}
+
+// protectedControllerManagerFlag reports whether extra flags must not set the controller-manager's
+// flag name. Chalkos sets the signers. Only the lifetime of the certificates they issue can be
+// changed.
+func protectedControllerManagerFlag(name string) bool {
+	return slices.Contains(protectedControllerManagerFlags, name) ||
+		strings.HasPrefix(name, "cluster-signing-") && name != "cluster-signing-duration"
+}
+
+// protectedSchedulerFlags are the scheduler's flags for its credentials. The scheduler ignores
+// kubeconfig next to config, but config stays open: no file of the operator's reaches the pod, so it
+// can only keep the scheduler from starting.
+var protectedSchedulerFlags = []string{"authentication-kubeconfig", "authorization-kubeconfig", "kubeconfig"}
 
 // protectedKubeletFlags are the kubelet's flags that chalkos sets. Extra flags come last on the
 // kubelet's command line, so they would override these. They cover the paths of its configuration,
@@ -116,13 +160,17 @@ func (c Cluster) validateExtraArgs() error {
 //     ExecStart then splits the value at whitespace and drops quotes.
 func ValidateFlags(component string, flags map[string]string) error {
 	protected := map[string]func(string) bool{
-		"kube-apiserver": protectedAPIServerFlag,
-		"kubelet":        func(name string) bool { return slices.Contains(protectedKubeletFlags, name) },
-		// Chalkos sets the signers. Only the lifetime of the certificates they issue can be
-		// changed.
-		"kube-controller-manager": func(name string) bool {
-			return strings.HasPrefix(name, "cluster-signing-") && name != "cluster-signing-duration"
-		},
+		"etcd":                    func(name string) bool { return slices.Contains(protectedEtcdFlags, name) },
+		"kube-apiserver":          protectedAPIServerFlag,
+		"kube-controller-manager": protectedControllerManagerFlag,
+		"kube-scheduler":          func(name string) bool { return slices.Contains(protectedSchedulerFlags, name) },
+		"kubelet":                 func(name string) bool { return slices.Contains(protectedKubeletFlags, name) },
+	}
+	conflicting := map[string]map[string]flagConflict{
+		"etcd":                    conflictingEtcdFlags,
+		"kube-apiserver":          conflictingAPIServerFlags,
+		"kube-controller-manager": {"master": masterConflict},
+		"kube-scheduler":          {"master": masterConflict},
 	}
 	for _, name := range slices.Sorted(maps.Keys(flags)) {
 		if !flagNamePattern.MatchString(name) {
@@ -138,14 +186,14 @@ func ValidateFlags(component string, flags map[string]string) error {
 			}
 			return err
 		}
+		if conflict, ok := conflicting[component][FlagName(name)]; ok {
+			return fmt.Errorf("--%s conflicts with --%s: %s", name, conflict.flag, conflict.reason)
+		}
 		if component != "kube-apiserver" {
 			if component == "kubelet" && !KubeletArgument(name+flags[name]) {
 				return fmt.Errorf("--%s=%q: the kubelet's flags cannot hold whitespace, quotes, control characters or backslashes", name, flags[name])
 			}
 			continue
-		}
-		if conflict, ok := conflictingAPIServerFlags[FlagName(name)]; ok {
-			return fmt.Errorf("--%s conflicts with --%s: %s", name, conflict.flag, conflict.reason)
 		}
 		if FlagName(name) == "disable-admission-plugins" {
 			for _, p := range plugins(flags[name]) {
