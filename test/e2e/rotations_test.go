@@ -140,14 +140,14 @@ func (c *kubernetesCluster) rotateServiceAccountKey(t *testing.T) {
 // CA, and for the server pod, which read the old CA when it started. Once the kubeconfig is written
 // again and the pod is deleted, --resume finishes the rotation. The new kubeconfig then reaches the
 // API server.
+//
+// On the way to the finish, an add-on that cannot roll out holds the accept, as
+// rotatePastBrokenAddon describes.
 func (c *kubernetesCluster) rotateCAs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "kubeconfig")
 	c.cs = c.adminClient(t, path)
 	target := clusterName + "/cas"
-	out, err := labtest.ChalkctlAt(t, nil, c.file, "rotate", target)
-	if err != nil {
-		t.Fatalf("rotate %s: %v\n%s", target, err, out)
-	}
+	out := c.rotatePastBrokenAddon(t, target)
 	for _, line := range []string{"restart-addons on cp1: OK", "renew-kubelet-serving on w1: OK", "the finish waits for", "  outputs: ", path,
 		"podsTrustCA (pods-trust-ca on cp1): DENIED", "default/server", "--resume finishes the rotation"} {
 		if !strings.Contains(out, line) {

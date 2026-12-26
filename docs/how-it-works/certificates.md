@@ -275,11 +275,15 @@ The workers get their materials after them.
   since their pods read the CAs at start. Only the leading controller-manager publishes
   `kube-root-ca.crt`, and by the last turn every control plane runs on the phase's CAs, whichever
   one leads. That control plane's `components-current` also waits until every add-on workload was
-  restarted with the CAs of the phase. If the restart fails, the control plane's turn runs again.
+  restarted with the CAs of the phase and none of their pods from before the restart runs. It does
+  not wait for the pods of workloads that replace them only when they are deleted, such as a
+  DaemonSet with the update strategy `OnDelete`. `restart-addons` names these workloads. If the
+  restart fails, the control plane's turn runs again.
   Once every node applied the refresh, every kubelet, the workers' included, removes its serving
   certificate and requests a new one, which the new kubelet serving CA signs.
 - `serviceAccountKey` replaces the key that signs service-account tokens. Once every control plane
-  applied the refresh, the add-ons' workloads restart, so their pods get tokens of the new key.
+  applied the refresh, the add-ons' workloads restart, so their pods get tokens of the new key. The
+  refresh ends once none of their pods from before the restart runs, with the same exception.
 - `encryptionKey` replaces the key that encrypts Secrets in etcd. Once every control plane applied
   the refresh, the encrypted objects are rewritten under the new key.
 

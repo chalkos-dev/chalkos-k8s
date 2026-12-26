@@ -15,7 +15,7 @@ runs:
   - {name: rotate, cluster: lab, kind: rotate, target: cas}
 hooks:
   - {hook: restart-addons, on: cp-2, answers: [FAILED the agent does not answer, OK restarted 4 workloads]}
-  - {hook: components-current, on: cp-2, answers: ["RETRY 10s 1 add-on workload did not restart with the current Kubernetes CAs: kube-system/Deployment/coredns", OK]}
+  - {hook: components-current, on: cp-2, answers: ["RETRY 10s the add-ons' restart with the current Kubernetes CAs is not over: kube-system/Deployment/coredns", OK]}
 golden: rotate-cas-restart-fails.golden
 expect:
   - trail: {run: rotate, has: ["  cp-2: gate components-current on cp-2: RETRY", "  cp-2: hooks[0] restart-addons on cp-2: OK", "lab/cas: every node applied the accept phase", "rotation lab/cas is finished"]}
