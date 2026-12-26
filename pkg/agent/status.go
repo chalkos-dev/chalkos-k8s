@@ -91,6 +91,7 @@ type Status struct {
 	NodeReady               string             `json:"nodeReady,omitempty"`
 	NodeReadyReason         string             `json:"nodeReadyReason,omitempty"`
 	NodeReadyMessage        string             `json:"nodeReadyMessage,omitempty"`
+	UpgradeCordoned         bool               `json:"upgradeCordoned,omitempty"`
 	PodsError               string             `json:"podsError,omitempty"`
 	PodsNotRunning          []*NodePod         `json:"podsNotRunning,omitempty"`
 	PodsNotRunningTotal     int                `json:"podsNotRunningTotal"`
@@ -168,6 +169,7 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 		return st, nil
 	}
 	st.NodeReady, st.NodeReadyReason, st.NodeReadyMessage = nodeReady(node)
+	_, st.UpgradeCordoned = node.Annotations[upgradeCordon]
 	if pods, err := k.hooks.Pods(ctx, node.Name); err != nil {
 		st.PodsError = err.Error()
 	} else {

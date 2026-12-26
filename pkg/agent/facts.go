@@ -21,6 +21,8 @@ type Facts struct {
 	// NodeReady is the status of the Node's Ready condition (True, False or Unknown), or the reason
 	// it could not be read. It is empty before the node joined.
 	NodeReady string `json:"nodeReady"`
+	// UpgradeCordoned is set while a run holds the node: a run cordoned it and has not uncordoned it.
+	UpgradeCordoned bool `json:"upgradeCordoned,omitempty"`
 	// Versions are the Kubernetes releases the node runs.
 	Versions Versions `json:"versions"`
 	// AddonsApplied is set on a bootstrapped control plane once its loop applied the add-ons.
@@ -83,7 +85,7 @@ func (a *Agent) Facts(ctx context.Context) (Facts, error) {
 	if err != nil {
 		return Facts{}, err
 	}
-	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, AddonsApplied: st.AddonsApplied,
+	f := Facts{Kind: st.Kind, Phase: st.Phase, NodeReady: st.NodeReady, UpgradeCordoned: st.UpgradeCordoned, AddonsApplied: st.AddonsApplied,
 		Versions:                Versions{APIServer: st.APIServerVersion, Kubelet: st.KubeletVersion},
 		VIP:                     VIPFact{Holder: st.VIP != "" && st.VIP != "standby"},
 		ControlPlaneCurrent:     st.ControlPlaneCurrent,
