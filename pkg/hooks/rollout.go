@@ -179,6 +179,9 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, a NodeReadyArgs) hoo
 	if s.NodeReady != "True" {
 		return hook.Retry[hook.None](agentRetry, "its Node is not Ready: %s", cmp.Or(s.NodeReady, "unknown"))
 	}
+	if len(a.DaemonSets) > 0 && s.PodsError != "" {
+		return hook.Retry[hook.None](agentRetry, "its pods are unknown: %s", s.PodsError)
+	}
 	for _, ds := range a.DaemonSets {
 		if !slices.Contains(s.ReadyDaemonSets, ds) {
 			return hook.Retry[hook.None](agentRetry, "its pod of the DaemonSet %s is not Ready", ds)
