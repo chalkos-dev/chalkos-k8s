@@ -128,12 +128,14 @@ the config already and continues with the first that does not.
 ### Walk the control planes by hand
 
 `--until deliver` delivers the config on trial to the first node that does not run it yet and
-leaves the trial open. `chalkctl config confirm` confirms it once its static pods run the new
-images, and the same `--until deliver` command then goes on with the next node:
+leaves the trial open. Repeat `chalkctl status cp1` until it shows both `control-plane pods current`
+and `control plane: current`: cp1's static pods then run the new images, flags and files. Only then
+confirm the trial with `chalkctl config confirm`. The same `--until deliver` command goes on with
+the next node:
 
 ```sh
 chalkctl config apply --cluster lab --secrets=lab.json --until deliver
-kubectl get pods -n kube-system -o wide
+chalkctl status cp1
 chalkctl k8s etcd-restart-lock --cluster lab --secrets=lab.json
 chalkctl config confirm cp1 --secrets=lab.json
 chalkctl k8s etcd-restart-unlock --cluster lab --secrets=lab.json --holder cp1 --lease 694d7b2c1e0a5f13

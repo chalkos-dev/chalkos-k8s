@@ -564,10 +564,10 @@ service account issuer and every service's DNS name follow the domain.
 ## Check that it worked
 
 `chalkctl status` shows each node's Kubernetes section. On a control plane, `control plane: current`
-means its API server and etcd run with the certificates the node holds and the API server answers
-ready. `control-plane pods current` means its API server, controller-manager, scheduler and etcd
-run the images the `Cluster` document names and are Ready. These are the lines of a control plane of
-chalkos-k8s's end-to-end test:
+means its static pods run with the flags and files the node holds now and are Ready, and its API
+server and etcd serve the current certificates. `control-plane pods current` means its API server,
+controller-manager, scheduler and etcd run the images the `Cluster` document names and are Ready.
+These are the lines of a control plane of chalkos-k8s's end-to-end test:
 
 ```text
 kubernetes: control plane, bootstrapped
@@ -586,9 +586,9 @@ kubectl --kubeconfig kubeconfig describe node w1
 kubectl --kubeconfig kubeconfig get rolebinding -n apps
 ```
 
-After a change of `extraArgs` alone, the status can show `control plane: current` and
-`control-plane pods current` before the kubelet has restarted the component, because neither
-compares flags. The component's pod shows the flags it runs with, here the scheduler's on `cp1`:
+After a change of `extraArgs`, the line `control plane` says for example
+`kube-scheduler runs with flags the node replaced` until the kubelet has restarted the component.
+The component's pod shows the flags it runs with, here the scheduler's on `cp1`:
 
 ```sh
 kubectl --kubeconfig kubeconfig -n kube-system get pod kube-scheduler-cp1 \

@@ -24,9 +24,9 @@ The first line names the node's type and its state. `node ready` is its Node's R
 it still be the condition from before a restart, because a container has its host's boot ID.
 `versions` gives the release of the API server its config names and of its image's kubelet, and
 whether its static pods run the config's images and are Ready. `control plane: current` says that
-the API server and etcd serve the certificates the node holds now and the API server answers ready.
-`etcd` names the node's part in etcd and the etcd cluster's ID. A control plane of a cluster with a
-VIP adds `vip: holder` or `vip: standby`.
+the static pods run with the flags and files the node holds now and are Ready, and that the API
+server and etcd serve the current certificates. `etcd` names the node's part in etcd and the etcd
+cluster's ID. A control plane of a cluster with a VIP adds `vip: holder` or `vip: standby`.
 [Bringing up a control plane](course/bringing-up-a-control-plane.md), a chapter of the course,
 steps through a bring-up and plays the trail of a simulated one.
 
