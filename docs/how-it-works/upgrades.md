@@ -145,8 +145,9 @@ Each node passes the descriptor's phases around its reboot, as `chalkctl node re
    control plane that leads, when another voter exists, and `drain` cordons the node and evicts
    its pods. Last, `vip-release` makes the VIP's holder hand it to another control plane.
 2. The node activates its new image and reboots into it.
-3. `ready`: the gate `node-ready` waits on the node until its Node is Ready, and chalkctl waits
-   until the node's boot is found healthy, its health hook `node-health` included.
+3. `ready`: the gate `node-ready` waits on the node until its Node is Ready. The status from before
+   the reboot, which the API can still show, does not count. chalkctl also waits until the node's
+   boot is found healthy, its health hook `node-health` included.
 4. `afterReboot`: the action `uncordon` makes the node schedulable again on a control plane, and
    on a control plane `etcd-restart-release` releases etcd's restart reservation once the node's
    member is a healthy voter again. On the VIP's holder itself, `vip-resume` ends the stand-down

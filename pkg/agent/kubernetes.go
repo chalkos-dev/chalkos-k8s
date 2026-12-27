@@ -175,6 +175,11 @@ type Options struct {
 	// ClusterFile is where the cluster from the config is written. Empty means k8s.ClusterFile.
 	// Tests replace it.
 	ClusterFile string
+	// BootIDFile has the ID of the running boot. Empty means bootIDFile. Tests replace it.
+	BootIDFile string
+	// TasksDir is where containerd keeps its running containers. Empty means tasksDir. Tests replace
+	// it.
+	TasksDir string
 	// NoVIP leaves the VIP election to the separate process chalkos-k8s vip.
 	NoVIP bool
 	// VIPSocket is the socket of chalkos-k8s vip. With NoVIP, the agent asks it to release the VIPs
@@ -199,6 +204,8 @@ func newSide(o Options) *side {
 	o.Kubelet = cmp.Or(o.Kubelet, "http://127.0.0.1:10248/healthz")
 	o.ImageFile = cmp.Or(o.ImageFile, k8s.ImageFile)
 	o.ClusterFile = cmp.Or(o.ClusterFile, k8s.ClusterFile)
+	o.BootIDFile = cmp.Or(o.BootIDFile, bootIDFile)
+	o.TasksDir = cmp.Or(o.TasksDir, tasksDir)
 	o.VIPSocket = cmp.Or(o.VIPSocket, VIPSocket)
 	k := &side{state: knode.State{Paths: o.Paths}, hooks: o.Hooks, timing: o.Timing.withDefaults(), o: o}
 	k.o.Paths, k.o.Hooks, k.o.Timing = knode.Paths{}, Hooks{}, Timing{}

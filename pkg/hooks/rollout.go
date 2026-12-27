@@ -189,12 +189,13 @@ func (h *Hooks) vipResume(ctx context.Context, _ hook.Call, _ hook.None) hook.Re
 }
 
 // NodeReadyArgs are the arguments of node-ready. DaemonSets are the ones, as namespace/name, whose
-// pod on the node must be Ready too.
+// pod on the node must be Ready and running in this boot too.
 type NodeReadyArgs struct {
 	DaemonSets []string `json:"daemonSets,omitempty"`
 }
 
-// nodeReady checks that the node's Node and its pods of the given DaemonSets are Ready.
+// nodeReady checks that the node's Node and its pods of the given DaemonSets are Ready. The agent
+// does not count a status from before the node's boot.
 func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, a NodeReadyArgs) hook.Result[hook.None] {
 	var s agent.StatusAnswer
 	if err := askWithin(ctx, statusTimeout, h.o.Socket, http.MethodGet, "/status", nil, &s); err != nil {
@@ -208,7 +209,7 @@ func (h *Hooks) nodeReady(ctx context.Context, _ hook.Call, a NodeReadyArgs) hoo
 	}
 	for _, ds := range a.DaemonSets {
 		if !slices.Contains(s.ReadyDaemonSets, ds) {
-			return hook.Retry[hook.None](agentRetry, "its pod of the DaemonSet %s is not Ready", ds)
+			return hook.Retry[hook.None](agentRetry, "the node has no Ready pod of the DaemonSet %s that started since its boot", ds)
 		}
 	}
 	return hook.OK(hook.None{}, "its Node is Ready")
