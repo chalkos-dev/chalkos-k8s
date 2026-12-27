@@ -81,6 +81,8 @@ var conflictingAPIServerFlags = map[string]flagConflict{
 var conflictingEtcdFlags = map[string]flagConflict{
 	"config-file": {"client-cert-auth", "etcd ignores every other flag next to a configuration file, also those " +
 		"with which chalkos sets its members and asks for client certificates"},
+	"force-new-cluster": {"initial-cluster", "etcd removes every other member at each start with this flag, also " +
+		"those that joined later; chalkctl k8s etcd-recover starts etcd with it once"},
 	"listen-client-http-urls": {"listen-client-urls", "chalkos sets --listen-client-urls, where etcd asks for " +
 		"client certificates, and at an http URL of this flag it does not"},
 	"wal-dir": {"data-dir", "chalkos sets --data-dir, the one directory of etcd's pod that outlives it, and " +

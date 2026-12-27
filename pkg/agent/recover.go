@@ -208,11 +208,6 @@ func (k *side) planRecovery(ctx context.Context, cp controlPlaneNode, lost []str
 	case forced:
 		return recoveryPlan{}, fmt.Errorf("etcd still runs with --%s after an interrupted recovery; the agent starts it without the flag", knode.ForceNewClusterFlag)
 	}
-	for name := range cp.cluster.ExtraArgs["etcd"] {
-		if k8s.FlagName(name) == knode.ForceNewClusterFlag {
-			return recoveryPlan{}, refuse(ReasonRefused, "remove %s from etcd's extraArgs first; with it, every restart of etcd removes the members that joined later", name)
-		}
-	}
 	p := recoveryPlan{node: cp}
 	members, err := k.peerMembers(ctx, cp, &p.clusterID)
 	if err != nil {

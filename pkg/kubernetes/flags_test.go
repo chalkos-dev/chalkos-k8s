@@ -25,10 +25,10 @@ func TestValidateFlagsOfControlPlaneComponents(t *testing.T) {
 			},
 			conflicting: map[string]string{
 				"config-file": "client-cert-auth", "listen-client-http-urls": "listen-client-urls", "wal-dir": "data-dir",
-				"wal_dir": "data-dir",
+				"wal_dir": "data-dir", "force-new-cluster": "initial-cluster", "force_new_cluster": "initial-cluster",
 			},
 			open: []string{
-				"auto-compaction-retention", "election-timeout", "force-new-cluster", "heartbeat-interval",
+				"auto-compaction-retention", "election-timeout", "heartbeat-interval",
 				"listen-metrics-urls", "quota-backend-bytes", "snapshot-count",
 			},
 		},

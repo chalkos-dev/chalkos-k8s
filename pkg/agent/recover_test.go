@@ -518,14 +518,6 @@ func TestEtcdRecoverRefuses(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, both, "", "not prepared yet"},
-		"force-new-cluster in extraArgs": {func(t *testing.T, s *testNode, _ *fakeEtcd) {
-			c, err := k8s.ReadCluster(s.k.state.Cluster)
-			if err != nil {
-				t.Fatal(err)
-			}
-			c.ExtraArgs = map[string]map[string]string{"etcd": {"force_new_cluster": "false"}}
-			write(t, s.k.state.Cluster, kubetest.JSON(t, c))
-		}, both, ReasonRefused, "remove force_new_cluster from etcd's extraArgs first"},
 		"etcd is silent": {func(t *testing.T, s *testNode, f *fakeEtcd) { f.Stop() }, both, "", "this node's etcd does not answer"},
 		"no pinned address": {func(t *testing.T, s *testNode, _ *fakeEtcd) {
 			s.k.o.LocalEtcdPeer = ""

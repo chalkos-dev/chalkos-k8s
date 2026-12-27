@@ -206,8 +206,8 @@ chalkctl k8s etcd-recover --node cp1 --lost cp2,cp3 --secrets=lab.json
 Read [Recover from the last control plane](ha-control-plane.md#recover-from-the-last-control-plane)
 first. It says what the recovery loses and why a machine that is only unreachable must not be named
 as lost. [`etcd-recover`](../reference/operations.md#etcd-recover) lists the reasons for a refusal.
-Do not set `force-new-cluster` in etcd's `extraArgs` instead: it would remove the control planes
-that join later each time etcd restarts, and `etcd-recover` refuses while it is set.
+A node refuses `force-new-cluster` in etcd's `extraArgs`, because it would remove the control planes
+that join later each time etcd restarts.
 
 A delivery to the node during the recovery waits with `the node is recovering etcd: <step>`. Apply
 it again once the recovery has ended.

@@ -226,7 +226,6 @@ again, unless the message says that the control plane is stopped. The reasons:
 | Reason | Cause | What to do |
 | --- | --- | --- |
 | `LEFT_ETCD`, `NOT_ETCD_MEMBER` | The node left etcd, never joined it, was removed from it, or lost its etcd data. | Recover etcd on another control plane. |
-| `REFUSED` | `extraArgs.etcd` of the `Cluster` document sets `force-new-cluster`. With it, every restart of etcd would remove the members that joined later. | Remove the flag from the node's config first. |
 | `LEARNER` | The node's member is a learner, which may lack data. | Recover etcd on another control plane. |
 | `OWN_MEMBER` | etcd already runs with this node as its only member. | Nothing to recover. After a recovery that was interrupted or failed, this says that it took effect. |
 | `QUORUM` | etcd still answers a request that needs a quorum, or the node's member knows a leader. | Remove a lost member with [`etcd-remove-member`](#etcd-remove-member). |
