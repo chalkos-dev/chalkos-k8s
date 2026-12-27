@@ -133,14 +133,17 @@ images, and the same `--until deliver` command then goes on with the next node:
 ```sh
 chalkctl config apply --cluster lab --secrets=lab.json --until deliver
 kubectl get pods -n kube-system -o wide
+chalkctl k8s etcd-restart-lock --cluster lab --secrets=lab.json
 chalkctl config confirm cp1 --secrets=lab.json
-chalkctl k8s etcd-restart-unlock --cluster lab --secrets=lab.json --holder cp1
+chalkctl k8s etcd-restart-unlock --cluster lab --secrets=lab.json --holder cp1 --lease 694d7b2c1e0a5f13
 chalkctl config apply --cluster lab --secrets=lab.json --until deliver
 ```
 
 `config confirm` does not release [etcd's restart reservation](#keep-etcds-quorum), which the
-delivery took on a cluster of three or more control planes. So `etcd-restart-unlock` does. Until
-then, the next delivery is refused.
+delivery took on a cluster of three or more control planes. So `etcd-restart-unlock` does, with the
+lease that `etcd-restart-lock` showed. Until then, the next delivery is refused. If cp1 reserved
+again meanwhile or is renewing its certificates, the unlock is refused, because its etcd member may
+still restart.
 
 Do not use `--no-confirm` instead of `--until deliver` here. That run waits for etcd's health while
 its own reservation counts as unhealthy, and the trial expires.

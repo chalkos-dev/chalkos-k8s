@@ -1529,7 +1529,7 @@ func TestStaticPods(t *testing.T) {
 		t.Errorf("%d static pods, want the four components'", len(pods))
 	}
 	write(t, filepath.Join(s.Manifests(), "other.json"), `{"metadata": {"name": "other"}}`)
-	if _, err := s.StaticPods(); err == nil {
-		t.Error("a manifest without a component was accepted")
+	if _, err := s.StaticPods(); err == nil || !strings.Contains(err.Error(), "other.json names no component") {
+		t.Errorf("a manifest without a component: %v", err)
 	}
 }

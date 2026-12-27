@@ -67,3 +67,32 @@ func TestRestartLockOfWorker(t *testing.T) {
 		t.Errorf("RestartUnlock() on a worker: %v", err)
 	}
 }
+
+// While a renewal of the holder's certificates may still restart its member, an unlock that names
+// the reservation's lease is refused. Without a lease it deletes the reservation all the same, for
+// a holder that was lost.
+func TestRestartUnlockDuringRenewal(t *testing.T) {
+	t.Parallel()
+	s, cli, _ := memberNode(t, "cp2", "cp3")
+	a := agentOf(s)
+	ctx := context.Background()
+	if res, err := a.ReserveRestart(ctx, "n1"); err != nil || !res.Reserved {
+		t.Fatalf("reserve the restart of n1's delivery: %+v, %v", res, err)
+	}
+	l, err := a.RestartLock(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renewed, err := renewLeaves(t, s); err != nil || !renewed {
+		t.Fatalf("renewal: renewed %v, %v", renewed, err)
+	}
+	if _, err := a.RestartUnlock(ctx, RestartUnlockArgs{Holder: "n1", Lease: l.LeaseID}); !refused(err, ReasonOtherHolder) || !strings.Contains(err.Error(), "n1 is renewing its certificates") {
+		t.Errorf("RestartUnlock(n1) during its renewal: %v", err)
+	}
+	if got := restartReserved(t, cli); got != "n1" {
+		t.Errorf("restart reserved by %q after the refused unlock, want n1", got)
+	}
+	if u, err := a.RestartUnlock(ctx, RestartUnlockArgs{Holder: "n1"}); err != nil || !u.Deleted {
+		t.Errorf("RestartUnlock(n1) without a lease = %+v, %v", u, err)
+	}
+}

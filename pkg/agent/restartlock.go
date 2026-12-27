@@ -2,9 +2,12 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strconv"
 	"time"
+
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 )
 
 // RestartLock is etcd's restart reservation as chalkctl k8s etcd-restart-lock shows it: its
@@ -62,8 +65,9 @@ type RestartUnlocked struct {
 // RestartUnlock deletes etcd's restart reservation while the holder named holds it, on the lease
 // named unless that is empty, as after a node that holds it was lost, and the mark of the holder's
 // renewal. It refuses when another holder or lease holds it, as when the one the operator looked
-// at expired and another node reserved since, and deletes nothing when no one holds it. The
-// node's own member must be one; the holder need not answer.
+// at expired and another node reserved since, and deletes nothing when no one holds it. With a
+// lease it also refuses while a renewal of the holder's certificates may still restart its member.
+// The node's own member must be one; the holder need not answer.
 func (a *Agent) RestartUnlock(ctx context.Context, args RestartUnlockArgs) (RestartUnlocked, error) {
 	if args.Holder == "" {
 		return RestartUnlocked{}, refuse(ReasonOtherHolder, "name the holder of etcd's restart reservation that etcd-restart-lock shows")
@@ -89,6 +93,8 @@ func (a *Agent) RestartUnlock(ctx context.Context, args RestartUnlockArgs) (Rest
 	defer cancel()
 	deleted, holder, err := cli.Unreserve(ctx, etcdRestartKey, args.Holder, lease, etcdRestartMark)
 	switch {
+	case errors.Is(err, etcd.ErrMarked):
+		return RestartUnlocked{}, refuse(ReasonOtherHolder, "%s is renewing its certificates, which restarts its etcd member; try again in %s at most, or leave out --lease if %s is lost", holder, etcdRestartTTL, holder)
 	case err != nil:
 		return RestartUnlocked{}, err
 	case deleted:

@@ -646,8 +646,8 @@ func TestReservation(t *testing.T) {
 	}
 }
 
-// Unreserve with a lease deletes the reservation only if it is on that lease, and the mark only if
-// it has the given holder.
+// Unreserve with a lease deletes the reservation only if it is on that lease and the holder has no
+// mark on another one. Without a lease it deletes both.
 func TestUnreserveLease(t *testing.T) {
 	ca := etcdtest.NewCA(t)
 	m := etcdtest.StartNew(t, ca, "m1")
@@ -669,11 +669,27 @@ func TestUnreserveLease(t *testing.T) {
 	if holder, err := cli.Reserved(ctx, mark); err != nil || holder != "a" {
 		t.Errorf("mark after a refused Unreserve = %q, %v", holder, err)
 	}
-	if deleted, _, err := cli.Unreserve(ctx, key, "a", second, mark); err != nil || !deleted {
-		t.Errorf("Unreserve(a) on its lease = %v, %v", deleted, err)
+	if deleted, holder, err := cli.Unreserve(ctx, key, "a", second, mark); !errors.Is(err, ErrMarked) || deleted || holder != "a" {
+		t.Errorf("Unreserve(a) with a mark on another lease = %v, %q, %v; want ErrMarked", deleted, holder, err)
+	}
+	if r, err := cli.Reservation(ctx, key); err != nil || r.Holder != "a" || r.Lease != second {
+		t.Errorf("Reservation() after a refused Unreserve = %+v, %v", r, err)
+	}
+	if deleted, _, err := cli.Unreserve(ctx, key, "a", 0, mark); err != nil || !deleted {
+		t.Errorf("Unreserve(a) without a lease = %v, %v", deleted, err)
 	}
 	if holder, err := cli.Reserved(ctx, mark); err != nil || holder != "" {
 		t.Errorf("mark after the Unreserve = %q, %v", holder, err)
+	}
+	_, third, err := cli.ReserveLease(ctx, key, "a", 5*time.Minute, mark)
+	if err != nil || third == 0 {
+		t.Fatalf("ReserveLease(a) again = %d, %v", third, err)
+	}
+	if deleted, _, err := cli.Unreserve(ctx, key, "a", third, mark); err != nil || !deleted {
+		t.Errorf("Unreserve(a) with the mark on the same lease = %v, %v", deleted, err)
+	}
+	if holder, err := cli.Reserved(ctx, mark); err != nil || holder != "" {
+		t.Errorf("mark after the Unreserve on its lease = %q, %v", holder, err)
 	}
 }
 

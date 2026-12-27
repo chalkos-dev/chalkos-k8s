@@ -376,7 +376,9 @@ etcd-restart-unlock etcd-restart-unlock on cp1                   OK  deleted etc
 
 The operation deletes the reservation only while that holder holds it on that lease. If the lease
 expired meanwhile and another control plane reserved a restart, the operation answers DENIED
-OTHER_HOLDER, names the new holder and leaves its reservation.
+OTHER_HOLDER, names the new holder and leaves its reservation. It answers the same if the
+reservation is for a reboot or a delivery and the holder is also renewing its certificates, for five
+minutes at most. If the holder is lost, leave out `--lease` to delete the reservation anyway.
 
 Delete it only when the holder's etcd member is not about to restart. Without the reservation, a
 renewal or a reboot of another control plane may restart a second member while the holder's is

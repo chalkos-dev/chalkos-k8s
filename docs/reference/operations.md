@@ -193,8 +193,9 @@ chalkctl k8s etcd-restart-lock [--lock FILE] [flags]
 
 Shows etcd's restart reservation, which a control plane takes before a planned restart of its
 etcd member: a renewal of its certificates, until the member is a healthy voter and serves the
-renewed certificate, or for five minutes at most, or a rollout's reboot, until the member is a
-healthy voter again, or until its lease expires after 30 minutes.
+renewed certificate, or for five minutes at most, a rollout's reboot, until the member is a
+healthy voter again, or a delivery that may restart etcd, until the run has kept the config. The
+last two end after 30 minutes at the latest, when their lease expires.
 [Upgrades](../how-it-works/upgrades.md#one-etcd-member-restarts-at-a-time) explains it. The answer
 names the holder, when its lease was granted, how long the reservation lasts at most, and the
 lease's ID and length. A holder that takes the reservation again moves it to a new lease, so the time is
@@ -238,7 +239,9 @@ etcd-restart-unlock etcd-restart-unlock on cp1                   OK  deleted etc
 
 When another holder or lease holds the reservation, as when the one you looked at expired and
 another control plane reserved since, the control plane answers DENIED `OTHER_HOLDER`, names the
-holder, and deletes nothing. Without a holder it answers `no one holds etcd's restart reservation`.
+holder, and deletes nothing. With `--lease` it also answers `OTHER_HOLDER` if the reservation is for a
+reboot or a delivery and the holder is also renewing its certificates, for five minutes at most,
+because its etcd member may still restart. Without a holder it answers `no one holds etcd's restart reservation`.
 
 ## registry-list
 
