@@ -38,6 +38,15 @@ const (
 	ReasonMemberSilent = "MEMBER_SILENT"
 	// ReasonRefused: etcd refused the change.
 	ReasonRefused = "REFUSED"
+	// ReasonLearner: the node's own member is a learner, from which etcd cannot be recovered.
+	ReasonLearner = "LEARNER"
+	// ReasonMemberAnswers: another member, or an API server that has a quorum, still answers.
+	ReasonMemberAnswers = "MEMBER_ANSWERS"
+	// ReasonLostMembers: the members given as lost are not exactly etcd's other members.
+	ReasonLostMembers = "LOST_MEMBERS"
+	// ReasonRecoveryFailed: a recovery of etcd did not succeed. The message says whether etcd may
+	// already have removed the lost members. The recovery can be tried again.
+	ReasonRecoveryFailed = "RECOVERY_FAILED"
 	// ReasonOtherHolder: the holder given to an unlock does not hold etcd's restart reservation.
 	ReasonOtherHolder = "OTHER_HOLDER"
 	// ReasonNoNode: the cluster has no Node with that name, or the name is invalid.
@@ -52,7 +61,8 @@ const (
 var Reasons = []string{
 	ReasonNotControlPlane, ReasonNotEtcdMember, ReasonLeftEtcd, ReasonUnknownMember, ReasonOwnMember,
 	ReasonQuorum, ReasonEtcdSplit, ReasonMemberSilent, ReasonRefused, ReasonNoNode, ReasonEmptyDirVolumes,
-	ReasonDrainFailed, ReasonRevokedListFull, ReasonOtherHolder,
+	ReasonDrainFailed, ReasonRevokedListFull, ReasonOtherHolder, ReasonLearner, ReasonMemberAnswers,
+	ReasonLostMembers, ReasonRecoveryFailed,
 }
 
 // Refusal is an error that a retry does not change. The hooks answer it as DENIED with its Reason.

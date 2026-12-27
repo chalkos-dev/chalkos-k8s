@@ -1,6 +1,6 @@
 ---
 title: "Run a highly available control plane"
-description: "Run three control planes behind a VIP, and add, remove or replace one while etcd keeps its quorum"
+description: "Run three control planes behind a VIP, add, remove or replace one while etcd keeps its quorum, and recover etcd from the last one"
 ---
 
 # Run a highly available control plane
@@ -9,7 +9,8 @@ This page is for an operator who runs a cluster with three control planes behind
 IP address that one healthy control plane holds at a time. Three control planes keep the
 Kubernetes API and etcd available while one of them reboots or fails. At the end three control
 planes are healthy etcd voters, and you know how to add, remove and replace one without losing
-etcd's quorum, the majority of voters etcd needs to accept a write.
+etcd's quorum, the majority of voters etcd needs to accept a write. You also know how to recover
+etcd when only one control plane is left.
 
 The page follows a cluster `lab` whose control planes `cp1`, `cp2` and `cp3` sit at 192.168.1.11
 to 192.168.1.13 on one layer-2 segment, behind the VIP 192.168.1.10.
@@ -214,12 +215,15 @@ flowchart TD
     remove --> off["Power off, delete from its pool"]
     change -->|replace a failed machine| member["chalkctl k8s etcd-remove-member"]
     member --> install
+    change -->|all others lost for good| recover["chalkctl k8s etcd-recover"]
+    recover --> install
     change -->|reinstall| keep["chalkctl node remove --keep-name"]
     keep --> installer["Boot the installer"]
     installer --> install
 ```
 
-Each etcd change refuses one that would leave fewer healthy voters than etcd's quorum.
+The removals refuse to leave fewer healthy voters than etcd's quorum. `etcd-recover` is for an etcd
+that has lost its quorum, and refuses while etcd still has one.
 
 ## Add a control plane
 
@@ -308,7 +312,9 @@ chalkctl k8s etcd-remove-member --member cp3 --secrets=lab.json
 
 The control plane that removes it answers `removed the etcd member cp3 (<id>)`. The same quorum
 guard applies. `--ignore-quorum` skips it, and etcd then accepts no writes until enough of the
-remaining members are healthy again.
+remaining members are healthy again. If etcd has already lost its quorum, it cannot remove a member
+at all. [Recover from the last control plane](#recover-from-the-last-control-plane) covers that
+case.
 
 Then install the replacement machine under the same name, with the addresses of the node's
 `Network` document, so the cluster files' address stays right. Change its `SystemDisk` if the
@@ -346,12 +352,87 @@ installer through its BMC or boot menu: an installed node runs no maintenance mo
 `chalkctl install` cannot reach it before.
 `chalkctl k8s etcd-leave --node cp3` takes the node out of etcd alone, without the drain.
 
+## Recover from the last control plane
+
+When cp2 and cp3 are lost, etcd on cp1 has no quorum. The API server is down and nobody holds the
+VIP, while the pods that already run keep running.
+[`etcd-recover`](../reference/operations.md#etcd-recover) makes cp1 etcd's only member again, with
+the data cp1 holds.
+
+First power the lost machines off for good. A machine that is only unreachable may still run the
+cluster: if cp2 and cp3 reach each other but not cp1, they have a quorum, and the recovery would
+make a second cluster next to theirs. The command refuses while one of them, or a ready API server
+at the cluster's endpoint, answers cp1. It cannot tell a machine that is off from one behind a
+network partition. Only you can, and `--lost` is where you say so.
+
+If one of the two can come back with its disk intact, start it instead. etcd then has its quorum
+again and loses nothing, and [Replace a failed machine](#replace-a-failed-machine) covers the other.
+
+The recovery cannot be undone:
+
+- Writes that cp1 had not received when the others failed are lost. The cluster's resource versions
+  then go back too, so a controller that has seen a newer one may need a restart.
+- chalkos-k8s cannot copy etcd's data beforehand, because it has no backup command and a node has no
+  shell.
+- etcd keeps its cluster ID, so the secrets file stays valid. If the lost machines still run the
+  cluster, or start again from their old disks, neither chalkctl nor a node's status can tell the
+  two clusters apart by that ID.
+
+Name the control plane that is left, and every other member of etcd:
+
+```sh
+chalkctl k8s etcd-recover --node cp1 --lost cp2,cp3 --secrets=lab.json
+```
+
+An incomplete or mistyped `--lost` is refused, and the refusal names the members as cp1 knows them.
+Compare that list with your machines before you repeat it. If it names one you replaced long ago, or
+lacks one you added, cp1 was off or cut off meanwhile and its data is just as old. While the
+recovery runs, the hook answers `RETRY` with the current step, and cp1's Kubernetes line in
+`chalkctl status` shows it too. At the end cp1 answers
+`etcd <id> runs on cp1 alone; removed cp2 and cp3; reinstall their machines before they join again, and never start their old disks`.
+cp1's API server then starts again, and cp1 takes the VIP once it is ready.
+
+If the answer is `RECOVERY_FAILED`, its message names the cause. Keep the lost machines off: etcd on
+cp1 may already have removed them, and their old disks would then run a second cluster. Run the same
+command again, also after cp1 or its agent restarted in the middle. If it then answers `OWN_MEMBER`,
+the recovery took effect, and etcd has cp1 as its only member.
+
+Reinstall the lost control planes only after the command succeeded or answered `OWN_MEMBER`. Until
+they have joined, the cluster has one etcd member, and no other copy of its data. If an old disk may
+turn up again, revoke its node's certificates first. That does not keep an old control plane out of
+etcd, because its disk holds the key of etcd's CA, so never start it. Then install each machine and,
+once both have rebooted, bring them back with one `config apply`:
+
+```sh
+# Only if the old disks may turn up again.
+chalkctl node revoke cp2 --secrets=lab.json
+chalkctl node revoke cp3 --secrets=lab.json
+
+chalkctl install cp2 --secrets=lab.json --address=<address> --fingerprint=<fingerprint> \
+  --wipe-disk
+chalkctl install cp3 --secrets=lab.json --address=<address> --fingerprint=<fingerprint> \
+  --wipe-disk
+chalkctl config apply --cluster lab --secrets=lab.json
+```
+
+They join etcd one after the other, as new members. The recovery removed their old ones, so
+`etcd-remove-member` is not needed. If a lost control plane held
+[etcd's restart reservation](../reference/operations.md#etcd-restart-lock), it ends with its lease,
+after 30 minutes at most, or with `chalkctl k8s etcd-restart-unlock`.
+
+A cluster of five control planes has no quorum either once three are lost. Keep one of the two that
+are left and power the other off as well, because the command refuses while it answers. If one of
+them was down before the others failed, keep the one that ran longer, because its data is newer.
+Then name all four others in `--lost`.
+
 ## Plan for an etcd without backups
 
-chalkos-k8s has no command that snapshots etcd or restores it. Three control planes survive the
-loss of one machine, but they do not bring back an object someone deleted. A cluster that loses two
-of its three control planes at once loses etcd's quorum, and no command rebuilds etcd from the one
-member left. Back up what the workloads keep with a tool that works at the Kubernetes level.
+chalkos-k8s has no command that snapshots etcd or restores it. Three control planes survive the loss
+of one machine, but they do not bring back an object someone deleted. A cluster that loses two of
+its three control planes at once loses etcd's quorum, and its API server is down until one of them
+comes back or you [recover etcd from the one left](#recover-from-the-last-control-plane). That needs
+the etcd data of one control plane: if all three disks are lost, so is the cluster's state. Back up
+what the workloads keep with a tool that works at the Kubernetes level.
 
 ## Check that it worked
 
@@ -404,7 +485,7 @@ A control plane's Kubernetes line in `chalkctl status` names what holds it back,
 | `preparation failed: pinned address ... is not present` | The node booted without one of the addresses it was pinned to when it became an etcd member. | Restore the address and reboot, or take the node out, as [A control plane lost its pinned address](#a-control-plane-lost-its-pinned-address) describes. |
 | `joining the cluster at ...: etcd has a member <node> already; remove it with chalkctl k8s etcd-remove-member --member <node>` | The node was reinstalled without leaving etcd, and its old member is still there. | Run the command the status names. The node tries again every 10 seconds and joins. |
 | `left etcd; reinstall the node to join the cluster again` | The node left etcd. | Reinstall it. |
-| `etcd data missing: restore etcd or reinstall the node` | The node is an etcd member, but VAR lost its etcd data. | chalkos-k8s cannot restore etcd. Remove its member with `chalkctl k8s etcd-remove-member --member <node>`, then reinstall it. |
+| `etcd data missing: restore etcd or reinstall the node` | The node is an etcd member, but VAR lost its etcd data. | chalkos-k8s cannot restore etcd's data. Remove its member with `chalkctl k8s etcd-remove-member --member <node>`, then reinstall it. |
 | `joining the cluster at ...: the node's etcd member was removed while joining; run chalkctl k8s etcd-leave --node <node> and reinstall the node` | An operator removed the member while the node was joining. | Run the command the status names, then reinstall the node. |
 | `joining the cluster at ...: etcd data from an earlier membership is present on VAR; run chalkctl k8s etcd-leave --node <node> and reinstall the node` | VAR holds etcd data of an earlier membership. | Run the command the status names, then reinstall the node. |
 

@@ -79,7 +79,9 @@ and `/run` is read-only for them too. Each adds only what it needs:
 
 The sandbox limits what each process can do itself. The units still run as root, so each can ask
 systemd over its socket to start any unit, and all but `k8s-controlplane` can write the static pods
-below `/run/k8s`, which the kubelet runs.
+below `/run/k8s`, which the kubelet runs. The agent also connects to containerd's socket, to stop
+the control plane's pods while it [recovers
+etcd](control-plane.md#etcd-starts-alone-once-to-recover-from-the-last-member).
 
 containerd and the kubelet are not limited this way, because they run the containers and mount their
 volumes. `k8s-nvidia-cdi.service`, on an image with NVIDIA's driver, is not either: which
@@ -185,8 +187,8 @@ materials](https://chalkos.dev/operate/change-config/#deliver-a-nodes-materials)
 
 Before a delivery, chalkd runs the flavor's delivery check, `check-delivery`. It refuses materials
 of another type than the `Node` document gives the node, and a worker's kubelet certificate for
-another node. While the agent adds the node's etcd member, it answers `RETRY`, so the delivery
-waits rather than restarting the agent in the middle of the join.
+another node. While the agent adds the node's etcd member or recovers etcd, it answers `RETRY`, so
+the delivery waits rather than restarting the agent in the middle.
 
 ## Seven kinds of document describe the cluster
 

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +25,7 @@ import (
 	"go.etcd.io/etcd/server/v3/embed"
 	"go.etcd.io/etcd/server/v3/storage/wal"
 	"go.uber.org/zap"
+	"golang.org/x/sys/unix"
 
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/testwait"
@@ -62,13 +64,29 @@ func PeerURL(t testing.TB) string {
 	return "https://" + reserve(t)
 }
 
-// Member is a running etcd member.
+// UnusedURL returns a URL at which nothing listens, like that of a member whose machine is off.
+// Connections to it are refused. No other test gets its port until this one ends, but the test can
+// listen on it itself.
+func UnusedURL(t testing.TB) string {
+	t.Helper()
+	u := PeerURL(t)
+	if err := freeForTest(t, u); err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+// Member is an etcd member that StartNew, StartAdvertising or StartExisting started.
 type Member struct {
 	Name      string
 	ClientURL string
 	PeerURL   string
-	etcd      *embed.Etcd
-	stop      sync.Once
+	// config returns the configuration that the member starts with.
+	config func() *embed.Config
+
+	// mu guards etcd, which is nil while the member is stopped.
+	mu   sync.Mutex
+	etcd *embed.Etcd
 }
 
 // StartNew starts the only member of a new cluster.
@@ -148,17 +166,16 @@ const startAttempts = 5
 // this member.
 func start(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, initialCluster, state string) *Member {
 	t.Helper()
-	var e *embed.Etcd
-	var clientURL, advertise string
+	var m *Member
 	for attempt := 1; ; attempt++ {
 		listen := listenPeerURL
 		if listen == "" {
 			listen = PeerURL(t)
 		}
-		advertise = cmp.Or(peerURL, listen)
-		clientURL = "https://" + reserve(t)
+		advertise := cmp.Or(peerURL, listen)
+		clientURL := "https://" + reserve(t)
 		var err error
-		e, err = startEtcd(t, ca, name, listen, advertise, clientURL, cmp.Or(initialCluster, name+"="+advertise), state)
+		m, err = startEtcd(t, ca, name, listen, advertise, clientURL, cmp.Or(initialCluster, name+"="+advertise), state)
 		if err == nil {
 			break
 		}
@@ -166,8 +183,8 @@ func start(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, initialCl
 			t.Fatalf("start etcd member %s: %v", name, err)
 		}
 	}
-	m := &Member{Name: name, ClientURL: clientURL, PeerURL: advertise, etcd: e}
 	t.Cleanup(m.Stop)
+	e := m.etcd
 	select {
 	case <-e.Server.ReadyNotify():
 	case err := <-e.Err():
@@ -181,32 +198,46 @@ func start(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, initialCl
 	return m
 }
 
-// startEtcd releases the ports of the URLs and starts etcd on them.
-func startEtcd(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, clientURL, initialCluster, state string) (*embed.Etcd, error) {
+// startEtcd releases the ports of the URLs and starts etcd on them. It does not wait until etcd is
+// ready.
+func startEtcd(t testing.TB, ca pki.CertKey, name, listenPeerURL, peerURL, clientURL, initialCluster, state string) (*Member, error) {
 	t.Helper()
 	dir := memDir(t)
 	peer := parse(t, peerURL)
 	tlsInfo := serverTLS(t, ca, name, net.ParseIP(peer.Hostname()), dir)
-	cfg := embed.NewConfig()
-	cfg.Name = name
-	cfg.Dir = filepath.Join(dir, "data")
-	cfg.ListenClientUrls = []url.URL{parse(t, clientURL)}
-	cfg.AdvertiseClientUrls = cfg.ListenClientUrls
-	cfg.ListenPeerUrls = []url.URL{parse(t, listenPeerURL)}
-	cfg.AdvertisePeerUrls = []url.URL{peer}
-	cfg.InitialCluster = initialCluster
-	cfg.ClusterState = state
-	cfg.ClientTLSInfo = tlsInfo
-	cfg.PeerTLSInfo = tlsInfo
-	cfg.ZapLoggerBuilder = embed.NewZapLoggerBuilder(zap.NewNop())
-	// Short ticks speed up elections and the leader hand-over on stop.
-	cfg.TickMs, cfg.ElectionMs = 10, 100
-	// The data is thrown away after the test. Syncing it would stall the members whenever the disk
-	// is busy, and delay elections and member changes.
-	cfg.UnsafeNoFsync = true
-	release(listenPeerURL)
-	release(clientURL)
-	return embed.StartEtcd(cfg)
+	listenClient, listenPeer := parse(t, clientURL), parse(t, listenPeerURL)
+	// embed.StartEtcd changes the configuration it is given, so each start gets a new one.
+	config := func() *embed.Config {
+		cfg := embed.NewConfig()
+		cfg.Name = name
+		cfg.Dir = filepath.Join(dir, "data")
+		cfg.ListenClientUrls = []url.URL{listenClient}
+		cfg.AdvertiseClientUrls = cfg.ListenClientUrls
+		cfg.ListenPeerUrls = []url.URL{listenPeer}
+		cfg.AdvertisePeerUrls = []url.URL{peer}
+		cfg.InitialCluster = initialCluster
+		cfg.ClusterState = state
+		cfg.ClientTLSInfo = tlsInfo
+		cfg.PeerTLSInfo = tlsInfo
+		cfg.ZapLoggerBuilder = embed.NewZapLoggerBuilder(zap.NewNop())
+		// Short ticks speed up elections and the leader hand-over on stop.
+		cfg.TickMs, cfg.ElectionMs = 10, 100
+		// The data is thrown away after the test. Syncing it would stall the members whenever the disk
+		// is busy, and delay elections and member changes.
+		cfg.UnsafeNoFsync = true
+		return cfg
+	}
+	for _, u := range []string{listenPeerURL, clientURL} {
+		// If another connection takes the port here, etcd could not listen on it either.
+		if err := freeForTest(t, u); err != nil {
+			return nil, err
+		}
+	}
+	e, err := embed.StartEtcd(config())
+	if err != nil {
+		return nil, err
+	}
+	return &Member{Name: name, ClientURL: clientURL, PeerURL: peerURL, config: config, etcd: e}, nil
 }
 
 func init() {
@@ -228,8 +259,46 @@ func memDir(t testing.TB) string {
 	return dir
 }
 
-// Stop stops the member and keeps its data.
-func (m *Member) Stop() { m.stop.Do(m.etcd.Close) }
+// Stop stops the member and keeps its data. It does nothing if the member is stopped already.
+func (m *Member) Stop() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLocked()
+}
+
+// stopLocked is Stop for callers that hold m.mu.
+//
+// A member that was started without a quorum is never ready to serve clients, and Close would wait
+// for that forever. Its server is therefore stopped first, which ends the wait.
+func (m *Member) stopLocked() {
+	if m.etcd == nil {
+		return
+	}
+	select {
+	case <-m.etcd.Server.ReadyNotify():
+	default:
+		m.etcd.Server.Stop()
+	}
+	m.etcd.Close()
+	m.etcd = nil
+}
+
+// Restart stops the member if it runs, and starts it again with its data and at its URLs. force
+// starts it with --force-new-cluster, which makes it the only member of its cluster. Restart does
+// not wait until the member is ready, because without a quorum it never is.
+func (m *Member) Restart(force bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.stopLocked()
+	cfg := m.config()
+	cfg.ForceNewCluster = force
+	e, err := embed.StartEtcd(cfg)
+	if err != nil {
+		return err
+	}
+	m.etcd = e
+	return nil
+}
 
 // serverTLS writes the member's certificate to dir. It is valid for client connections on 127.0.0.1
 // and peer connections on peerIP.
@@ -281,6 +350,29 @@ func release(rawURL string) {
 	if l, ok := reserved.LoadAndDelete(u.Host); ok {
 		l.(net.Listener).Close()
 	}
+}
+
+// freeForTest releases the port of the URL, so that something can listen on it, but keeps other tests
+// from getting it until this one ends. A socket that is bound to the port and does not listen does
+// that: the system assigns the port to no one else, but a listener that names the port gets it.
+// Without this, another test could take the port while a member is stopped.
+func freeForTest(t testing.TB, rawURL string) error {
+	t.Helper()
+	u := parse(t, rawURL)
+	addr, err := netip.ParseAddrPort(u.Host)
+	if err != nil {
+		return err
+	}
+	fd, err := unix.Socket(unix.AF_INET, unix.SOCK_STREAM|unix.SOCK_CLOEXEC, 0)
+	if err != nil {
+		return err
+	}
+	t.Cleanup(func() { unix.Close(fd) })
+	if err := unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_REUSEADDR, 1); err != nil {
+		return err
+	}
+	release(rawURL)
+	return unix.Bind(fd, &unix.SockaddrInet4{Port: int(addr.Port()), Addr: addr.Addr().As4()})
 }
 
 func parse(t testing.TB, s string) url.URL {

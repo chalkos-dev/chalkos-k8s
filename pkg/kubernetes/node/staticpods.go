@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -13,6 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
+
+// etcdManifest is the file name of etcd's static pod.
+const etcdManifest = "etcd.json"
 
 // RenderStaticPods writes the static pods from the certificates that Prepare wrote. It refuses if
 // etcd's data is missing.
@@ -23,7 +27,50 @@ func (s State) RenderStaticPods() error {
 // RenderEtcd writes only etcd's static pod. It is for a node whose etcd joins as a learner, because
 // the API server would not start before etcd is a voter.
 func (s State) RenderEtcd() error {
-	return s.render("etcd.json")
+	return s.render(etcdManifest)
+}
+
+// ForceNewClusterFlag is etcd's flag that makes it drop every other member when it starts.
+const ForceNewClusterFlag = "force-new-cluster"
+
+// RenderForcedEtcd writes only etcd's static pod, with --force-new-cluster and ForcedEtcdAnnotation.
+// etcd then starts with the node as its only member and keeps its data and IDs. The caller must have
+// removed the static pods and must remove this one before the others are written: while the flag is
+// set, each restart of etcd removes the members that joined since.
+func (s State) RenderForcedEtcd() error {
+	if err := s.CheckEtcdData(); err != nil {
+		return err
+	}
+	in, err := s.podInputs()
+	if err != nil {
+		return err
+	}
+	in.cluster.ExtraArgs = maps.Clone(in.cluster.ExtraArgs)
+	if in.cluster.ExtraArgs == nil {
+		in.cluster.ExtraArgs = map[string]map[string]string{}
+	}
+	etcdArgs := maps.Clone(in.cluster.ExtraArgs["etcd"])
+	if etcdArgs == nil {
+		etcdArgs = map[string]string{}
+	}
+	etcdArgs[ForceNewClusterFlag] = "true"
+	in.cluster.ExtraArgs["etcd"] = etcdArgs
+	pods, err := s.pods(in)
+	if err != nil {
+		return err
+	}
+	var pod corev1.Pod
+	if err := json.Unmarshal(pods[etcdManifest], &pod); err != nil {
+		return err
+	}
+	if pod.Annotations == nil {
+		pod.Annotations = map[string]string{}
+	}
+	pod.Annotations[manifests.ForcedEtcdAnnotation] = "true"
+	if pods[etcdManifest], err = json.Marshal(pod); err != nil {
+		return err
+	}
+	return s.writePods(pods, etcdManifest)
 }
 
 // RemoveStaticPods removes the static pods, so the kubelet stops the control plane.
@@ -59,8 +106,8 @@ func (s State) RefreshStaticPods() error {
 	return err
 }
 
-// refreshFrom writes the static pods from in and the certificates in PKI if a pod is missing or has
-// a different certificates hash than it should. wrote reports whether it did. It refuses to write
+// refreshFrom writes the static pods from in and the certificates in PKI if a pod is missing or
+// stale. wrote reports whether it did. It refuses to write
 // them while etcd's data is missing.
 func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	pods, err := s.pods(in)
@@ -76,9 +123,9 @@ func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	return true, s.writePods(pods, "")
 }
 
-// StaticPodsStale reports whether a static pod is missing or has a different certificates hash than
-// the control plane's current certificates. It is always false on a node that renders no static
-// pods.
+// StaticPodsStale reports whether a static pod is missing, has a different certificates hash than
+// the control plane's current certificates, or starts etcd with --force-new-cluster for a recovery.
+// It is always false on a node that renders no static pods.
 func (s State) StaticPodsStale() (bool, error) {
 	if renders, err := s.rendersStaticPods(); err != nil || !renders {
 		return false, err
@@ -95,8 +142,8 @@ func (s State) StaticPodsStale() (bool, error) {
 }
 
 // stale reports whether a static pod in pods is not written, or is written with a different
-// certificates hash. A pod is missing after a bootstrap that failed between its marker and the
-// rendering.
+// certificates hash or as RenderForcedEtcd writes it. A pod is missing after a bootstrap that failed
+// between its marker and the rendering, and etcd's is forced after a recovery that was interrupted.
 func (s State) stale(pods map[string][]byte) (bool, error) {
 	for name, data := range pods {
 		rendered, err := os.ReadFile(filepath.Join(s.Manifests(), name))
@@ -106,16 +153,18 @@ func (s State) stale(pods map[string][]byte) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		want, err := certificatesHash(data)
+		want, err := annotations(data)
 		if err != nil {
 			return false, err
 		}
-		got, err := certificatesHash(rendered)
+		got, err := annotations(rendered)
 		if err != nil {
 			return false, fmt.Errorf("%s: %w", name, err)
 		}
-		if got != want {
-			return true, nil
+		for _, name := range []string{manifests.CertificatesAnnotation, manifests.ForcedEtcdAnnotation} {
+			if got[name] != want[name] {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
@@ -128,13 +177,13 @@ func (s State) rendersStaticPods() (bool, error) {
 	return m == MembershipBootstrapped, err
 }
 
-// certificatesHash returns the certificates hash in a static pod's manifest.
-func certificatesHash(manifest []byte) (string, error) {
+// annotations returns the annotations in a static pod's manifest.
+func annotations(manifest []byte) (map[string]string, error) {
 	var pod corev1.Pod
 	if err := json.Unmarshal(manifest, &pod); err != nil {
-		return "", err
+		return nil, err
 	}
-	return pod.Annotations[manifests.CertificatesAnnotation], nil
+	return pod.Annotations, nil
 }
 
 // render writes the static pods from the files that Prepare wrote. If only is not empty, it writes

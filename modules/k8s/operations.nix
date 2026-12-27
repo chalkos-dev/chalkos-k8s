@@ -11,6 +11,8 @@
 #   - etcd-leave takes the control plane --node out of etcd before it is removed for good.
 #   - etcd-remove-member removes the member --member, by name or ID, through another control plane.
 #     Use it when the control plane is gone.
+#   - etcd-recover makes the control plane --node etcd's only member after all others, --lost, were
+#     lost for good and etcd has no quorum.
 #   - etcd-restart-lock shows etcd's restart reservation, which a control plane holds during a
 #     renewal, a reboot or a delivery.
 #   - etcd-restart-unlock deletes that reservation after its holder was lost, if --holder still
@@ -147,6 +149,26 @@ in
             };
             output = {
               name = "removed";
+              type = "text";
+            };
+          })
+        ];
+      };
+      etcd-recover = chalkosLib.operation {
+        help = "Recover etcd on the last control plane after all others were lost for good";
+        args = {
+          node = str "The control plane that keeps its etcd data and becomes etcd's only member.";
+          lost = lib.mkOption {
+            type = lib.types.listOf lib.types.str;
+            default = [ ];
+            description = "All other members of etcd, by name or ID. Their machines have to be powered off for good.";
+          };
+        };
+        steps = [
+          (hooks.etcd-recover.on (on.anyOf (cel "role.coordinator && node.name == args.node")) {
+            args.lost = cel "args.lost";
+            output = {
+              name = "recovered";
               type = "text";
             };
           })

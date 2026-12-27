@@ -84,6 +84,7 @@ func (h *Hooks) Handlers() []hook.Handler {
 		hook.Read("etcd-members", h.etcdMembers, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-leave", h.etcdLeave, hook.Timeout(leaveTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-remove-member", h.etcdRemoveMember, hook.Timeout(removeTimeout), hook.Reasons(agent.Reasons...)),
+		hook.Write("etcd-recover", h.etcdRecover, hook.Timeout(recoverTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("etcd-restart-lock", h.etcdRestartLock, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Write("etcd-restart-unlock", h.etcdRestartUnlock, hook.Timeout(etcdMembersTimeout), hook.Reasons(agent.Reasons...)),
 		hook.Read("plan", h.plan, hook.Reasons(rollout.PlanReasons...)),
@@ -186,8 +187,8 @@ func controlPlaneNotReady(s agent.StatusAnswer) string {
 // match the node's type in the delivered config, and a worker's kubelet certificate for another
 // node. An install is not checked, because it carries no materials.
 //
-// It answers RETRY while the agent adds the node's etcd member, because the delivery could restart
-// the agent and interrupt that. If the agent does not answer, as on a node without a cluster, the
+// It answers RETRY while the agent adds the node's etcd member or recovers etcd, because the delivery
+// could restart the agent and interrupt that. If the agent does not answer, as on a node without a cluster, the
 // delivery goes on.
 func (h *Hooks) checkDelivery(ctx context.Context, c hook.Call, d hook.Delivery) hook.Result[hook.DeliveryFacts] {
 	if d.Materials != nil && d.Phase != hook.PhaseInstall {

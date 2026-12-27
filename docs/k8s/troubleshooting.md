@@ -49,6 +49,7 @@ and pods bound to the node that do not run follow as a table:
 | `joining the cluster at <endpoint>: <step>` | A join that runs, with its step or its last error. |
 | `bootstrapped` | A control plane that is an etcd voter, by bootstrap or join. |
 | `bootstrapped: <problem>` | A control plane whose etcd member belongs to another cluster than the members it reaches. |
+| `bootstrapped: recovering etcd: <step>` | A control plane while [`etcd-recover`](../reference/operations.md#etcd-recover) makes it etcd's only member, with the current step. |
 | `joined` | A worker. |
 | `joined: <problem>` | A worker whose Node lacks a pod range of one of the cluster's families. |
 | `left etcd; reinstall the node to join the cluster again` | A control plane after [`etcd-leave`](../reference/operations.md#etcd-leave). |
@@ -183,6 +184,33 @@ of etcd, which removes its learner, then reinstall it with the fixed documents i
 ```sh
 chalkctl k8s etcd-leave --node cp3
 ```
+
+## The API server is down because most control planes are lost
+
+kubectl gets no answer at the cluster's endpoint, and no control plane shows `vip: holder`. Of three
+control planes, two do not answer `chalkctl status` either. etcd has lost its quorum, the majority
+of its voters, and without it no API server is ready. Pods that already run keep running. On the
+control plane that is left, `node ready:` reads `unknown: <error>`, and so does `etcd:` once that
+node has restarted.
+
+Bring one of the two back if its disk is intact, for example by repairing its power or network. etcd
+then has a quorum again without further steps. A reboot of the control plane that is left does not
+help.
+
+If both are lost for good, power them off and recover etcd from the one left:
+
+```sh
+chalkctl k8s etcd-recover --node cp1 --lost cp2,cp3 --secrets=lab.json
+```
+
+Read [Recover from the last control plane](ha-control-plane.md#recover-from-the-last-control-plane)
+first. It says what the recovery loses and why a machine that is only unreachable must not be named
+as lost. [`etcd-recover`](../reference/operations.md#etcd-recover) lists the reasons for a refusal.
+Do not set `force-new-cluster` in etcd's `extraArgs` instead: it would remove the control planes
+that join later each time etcd restarts, and `etcd-recover` refuses while it is set.
+
+A delivery to the node during the recovery waits with `the node is recovering etcd: <step>`. Apply
+it again once the recovery has ended.
 
 ## kubectl logs and exec fail on a node
 

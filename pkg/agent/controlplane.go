@@ -27,39 +27,72 @@ import (
 
 // controlPlaneRenewal renews the control plane's certificates.
 func (k *side) controlPlaneRenewal() *renewal.Renewal {
-	return renewal.New("Kubernetes control-plane certificates", func(now time.Time) (bool, time.Time, error) {
-		// While a preparation runs, as right after boot, the certificates may not be there yet or may
-		// be about to be replaced. If it keeps ones that are due, the next check finds them.
-		if prepared, err := k.state.Prepared(); err != nil || !prepared {
-			return false, time.Time{}, err
-		}
-		renewAt, first, err := k.state.ControlPlaneRenewAt()
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, time.Time{}, nil
-		}
-		if err != nil {
-			return false, time.Time{}, err
-		}
-		// Static pods that are missing or still use the previous certificates are rendered at once.
-		stale, err := k.state.StaticPodsStale()
-		if err != nil {
-			return false, first.NotAfter, err
-		}
-		return stale || !now.Before(renewAt), first.NotAfter, nil
-	}, k.renewControlPlane)
+	return renewal.New("Kubernetes control-plane certificates", k.controlPlaneDue, k.renewControlPlane)
 }
+
+// controlPlaneDue reports whether the control plane's certificates are to be renewed or its static
+// pods rendered again, and when the first certificate expires.
+func (k *side) controlPlaneDue(now time.Time) (bool, time.Time, error) {
+	// While a preparation runs, as right after boot, the certificates may not be there yet or may
+	// be about to be replaced. If it keeps ones that are due, the next check finds them.
+	if prepared, err := k.state.Prepared(); err != nil || !prepared {
+		return false, time.Time{}, err
+	}
+	renewAt, first, err := k.state.ControlPlaneRenewAt()
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, time.Time{}, nil
+	}
+	if err != nil {
+		return false, time.Time{}, err
+	}
+	// Static pods that are missing or still use the previous certificates are rendered at once.
+	stale, err := k.state.StaticPodsStale()
+	if err != nil {
+		return false, first.NotAfter, err
+	}
+	k.mu.Lock()
+	recovering := k.recoveryStepLocked() != ""
+	k.mu.Unlock()
+	if recovering {
+		// A recovery of etcd removes the static pods and renders them again itself.
+		return false, first.NotAfter, nil
+	}
+	return stale || !now.Before(renewAt), first.NotAfter, nil
+}
+
+// errNotDue ends a renewal that has nothing to do any more.
+var errNotDue = errors.New("the control plane's certificates are not due")
 
 // renewControlPlane renews the control plane's certificates. After it replaced the certificates and
 // the static pods, it passes its restart reservation to releaseRenewal, with the certificate etcd
 // serves once the kubelet has restarted it. The reservation therefore stays while the member still
 // runs on the previous certificate. If a renewal fails after it reserved the restart, the
 // reservation ends with its lease.
+//
+// If static pods were missing, the renewal may have waited for what removed them and rendered them
+// again, such as a recovery of etcd. Certificates that are not due then stay, because new ones would
+// restart etcd once more for no reason.
 func (k *side) renewControlPlane(ctx context.Context, now time.Time) error {
 	var lease int64
-	err := k.state.RenewControlPlane(ctx, now, func(ctx context.Context) (err error) {
+	stale, err := k.state.StaticPodsStale()
+	if err != nil {
+		log.Printf("kubernetes: look for stale static pods: %v", err)
+	}
+	err = k.state.RenewControlPlane(ctx, now, func(ctx context.Context) error {
+		if stale {
+			if due, _, err := k.controlPlaneDue(now); err != nil {
+				return err
+			} else if !due {
+				return errNotDue
+			}
+		}
+		var err error
 		lease, err = k.mayRestartEtcd(ctx)
 		return err
 	})
+	if errors.Is(err, errNotDue) {
+		return nil
+	}
 	if err != nil || lease == 0 {
 		return err
 	}
@@ -229,6 +262,9 @@ func (k *side) superviseControlPlane(ctx context.Context, applied func(n int), r
 
 func (k *side) runControlPlaneOnce(ctx context.Context, applied func(n int)) error {
 	if err := k.state.CheckPrepared(); err != nil {
+		return err
+	}
+	if err := k.replaceForcedEtcd(ctx); err != nil {
 		return err
 	}
 	// A renewal that was interrupted after it replaced the certificates left the static pods on the

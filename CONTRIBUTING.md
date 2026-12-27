@@ -46,19 +46,20 @@ The following checks boot VMs separately. For example, run
 
 | Nix target | PR label | Coverage |
 | --- | --- | --- |
-| `.#vmChecks.node` | `vm:node` | Bootstrap retried after a failure, kubelet registration, a missing static pod and the restarts after a flag change |
+| `.#vmChecks.node` | `vm:node` | Bootstrap retried after a failure, kubelet registration, a missing static pod, the restarts after a flag change, and etcd recovered after it lost its quorum, also when the agent dies in the middle |
 | `.#vmChecks.bgp` | `vm:bgp` | BGP session, route installation and withdrawal |
 | `.#vmChecks.registry` | `vm:registry` | Registry authentication and permissions, containerd pulls over TLS |
 | `.#e2e.cluster` | `e2e:cluster` | Cluster setup, changed Addon documents and control-plane flags, rotation, a worker out of its cluster, and worker removal |
 | `.#e2e.reboot` | `e2e:reboot` | Worker and control plane reboots |
 | `.#e2e.bgp` | `e2e:bgp` | Kubernetes node and router peering, and a healthy boot without a cluster |
 | `.#e2e.ha` | `e2e:ha` | Three control planes, VIP handoff, rotation, reboots and removal |
+| `.#e2e.etcd-recover` | `e2e:etcd-recover` | Two of three control planes lost, etcd recovered on the last one, and the others reinstalled |
 | `.#e2e.kube-proxy` | `e2e:kube-proxy` | Switch of a running cluster to images without kube-proxy |
 
 The `vm` label selects all three dedicated VM checks. The `e2e` label selects all
-end-to-end checks except those marked `nightlyOnly` (currently HA and kube-proxy). It also
-runs the separate Docker container test. Use `e2e:container` for just that test. Label
-selections combine, so adding `e2e:ha` alongside `e2e` includes HA.
+end-to-end checks except those marked `nightlyOnly` (currently HA, etcd-recover and
+kube-proxy). It also runs the separate Docker container test. Use `e2e:container` for just
+that test. Label selections combine, so adding `e2e:ha` alongside `e2e` includes HA.
 
 ## Commit
 

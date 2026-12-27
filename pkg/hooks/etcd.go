@@ -3,6 +3,7 @@
 package hooks
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
 	"github.com/chalkos-dev/chalkos/pkg/hook"
+	"github.com/chalkos-dev/chalkos/pkg/strs"
 )
 
 // Timeouts of the etcd hooks. The request to the agent ends a little earlier, see askWithin.
@@ -18,10 +20,13 @@ import (
 //   - removeTimeout: two requests to etcd, for the members and the removal.
 //   - leaveTimeout: a whole leave: removing the node's member and stopping its control plane and
 //     etcd.
+//   - recoverTimeout: one wait for a recovery of etcd. The recovery itself goes on in the agent, and
+//     the next call waits for it again.
 const (
 	etcdMembersTimeout = agent.DefaultEtcdTimeout + 15*time.Second
 	removeTimeout      = 2*agent.DefaultEtcdTimeout + 15*time.Second
 	leaveTimeout       = 5 * time.Minute
+	recoverTimeout     = agent.DefaultRecoverWait + 30*time.Second
 )
 
 // EtcdMembers is the answer of etcd-members: the members of the node's etcd cluster.
@@ -53,6 +58,12 @@ type RemoveMemberArgs struct {
 	Member       string `json:"member"`
 	IgnoreQuorum bool   `json:"ignoreQuorum"`
 	Leader       string `json:"leader"`
+}
+
+// RecoverArgs are the arguments of etcd-recover: all other members of etcd, by name or ID, which
+// the operator declares lost for good.
+type RecoverArgs struct {
+	Lost []string `json:"lost"`
 }
 
 // --8<-- [start:etcd-members]
@@ -89,6 +100,19 @@ func (h *Hooks) etcdRemoveMember(ctx context.Context, _ hook.Call, a RemoveMembe
 		return failed[hook.None](err)
 	}
 	return hook.OK(hook.None{}, "removed the etcd member %s (%s)", m.Name, m.ID)
+}
+
+// etcdRecover makes the node etcd's only member after the others were lost.
+func (h *Hooks) etcdRecover(ctx context.Context, _ hook.Call, a RecoverArgs) hook.Result[agent.RecoverAnswer] {
+	var r agent.RecoverAnswer
+	if err := askWithin(ctx, recoverTimeout, h.o.Socket, http.MethodPost, "/etcd/recover", agent.RecoverRequest(a), &r); err != nil {
+		return failed[agent.RecoverAnswer](err)
+	}
+	removed := make([]string, len(r.Removed))
+	for i, m := range r.Removed {
+		removed[i] = cmp.Or(m.Name, m.ID)
+	}
+	return hook.OK(r, "etcd %s runs on %s alone; removed %s; reinstall their machines before they join again, and never start their old disks", r.ClusterID, r.Member.Name, strs.And(removed))
 }
 
 // etcdRestartLock shows etcd's restart reservation: its holder, since when, and for how long at

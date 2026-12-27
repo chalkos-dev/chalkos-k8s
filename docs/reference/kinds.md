@@ -343,6 +343,10 @@ It also refuses three flags chalkos-k8s does not set, because they undo those ab
 | `listen-client-http-urls` | `listen-client-urls` | etcd asks for no client certificate at an `http` URL |
 | `wal-dir` | `data-dir` | etcd's log is lost with its container |
 
+It takes `force-new-cluster`, but leave that unset, because it removes every other member from etcd
+at each start. [`chalkctl k8s etcd-recover`](operations.md#etcd-recover) starts etcd with it once,
+after all other control planes were lost, and refuses while `extraArgs.etcd` sets it.
+
 ### Kubelet
 
 `kubeletExtraArgs` refuses these flags. A refused `node-labels` or `register-with-taints` names the

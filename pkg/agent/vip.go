@@ -1,12 +1,18 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -142,6 +148,28 @@ func etcdTrust(s kpki.Secrets) string {
 
 // apiServerReady reports whether the node's API server is ready.
 func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool {
+	return readyz(ctx, c.LocalAPIServer(), "", share)
+}
+
+// endpointReady reports whether an API server is ready at the cluster's endpoint. It asks at each
+// of the endpoint's addresses, so it needs no DNS.
+func endpointReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool {
+	u, err := url.Parse(c.Endpoint)
+	if err != nil {
+		log.Printf("the cluster endpoint: %v", err)
+		return false
+	}
+	if len(c.EndpointAddresses) == 0 {
+		return readyz(ctx, c.Endpoint, "", share)
+	}
+	return slices.ContainsFunc(c.EndpointAddresses, func(ip netip.Addr) bool {
+		return readyz(ctx, c.Endpoint, net.JoinHostPort(ip.Unmap().String(), cmp.Or(u.Port(), "443")), share)
+	})
+}
+
+// readyz reports whether the API server at the URL is ready. It connects to addr, or to the URL's
+// host if addr is empty.
+func readyz(ctx context.Context, apiServer, addr string, share kpki.Secrets) bool {
 	roots, err := pki.BundlePool(share.CABundle())
 	if err != nil {
 		log.Printf("the API server's readiness is unknown: the share's CA: %v", err)
@@ -152,9 +180,12 @@ func apiServerReady(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
 		Transport: &http.Transport{
 			TLSClientConfig:   &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12},
 			DisableKeepAlives: true,
+			DialContext: func(ctx context.Context, network, host string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, network, cmp.Or(addr, host))
+			},
 		},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.LocalAPIServer()+"/readyz", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(apiServer, "/")+"/readyz", nil)
 	if err != nil {
 		return false
 	}

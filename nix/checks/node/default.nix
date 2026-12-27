@@ -1,6 +1,6 @@
 # The VM check node: a control plane comes up from what chalkos-k8s prepares, and its kubelet
-# registers with it. Its first bootstrap fails, a missing static pod is brought back, and a config
-# change restarts only the static pod it changes.
+# registers with it. Its first bootstrap fails, a missing static pod is brought back, a config
+# change restarts only the static pod it changes, and etcd is recovered after it lost its quorum.
 #
 # - The image's own renderer renders config.yaml into the output k8s-cluster.
 # - test/nodecheck/materials creates the materials of a new cluster's control plane, in the form
@@ -22,6 +22,13 @@
 # - The check changes a flag of the scheduler, prepares the node again and restarts the kubelet, as
 #   chalkd does after a delivery. Again only the scheduler gets a new pod sandbox.
 # - The static pods are removed, as by a reboot, and prepare writes them on the bootstrapped node.
+# - etcd loses its quorum, because the check adds a second voter that never starts. The kubelet
+#   restarts, as by a reboot. It then stops no static pod until it has read its pods from the API
+#   server once, and without a quorum it cannot. The hook etcd-recover first refuses a wrong list of
+#   lost members. With the right one, etcd runs with r1 as its only member and keeps its IDs and
+#   data, and the control plane runs again without --force-new-cluster.
+# - Before that, the agent is killed during a first recovery, while etcd runs with
+#   --force-new-cluster. The agent that starts next replaces that etcd by one without the flag.
 #
 # It uses one VM of 2 GiB.
 {
@@ -63,6 +70,29 @@ let
       request='{"apiVersion": "hook.chalkos.dev/v1", "method": "METHOD_RUN", "run": '"$run"'}'
       chalkos-k8s-hooks <<<"$request" | tee /dev/stderr | jq --exit-status --arg pattern "$1" \
         '.run | .result == "RESULT_RETRY" and (.message | test($pattern))'
+    '';
+  };
+  # Calls the hook etcd-recover with the arguments as the lost members until it answers something
+  # other than RETRY, and prints that answer. The request is like chalkd's.
+  etcdRecover = pkgs.writeShellApplication {
+    name = "etcd-recover";
+    # As a systemd unit it has no other PATH.
+    runtimeInputs = [
+      hooks
+      pkgs.coreutils
+      pkgs.jq
+    ];
+    text = ''
+      run=$(jq --null-input '{hook: "etcd-recover", args: {lost: $ARGS.positional}}' --args "$@")
+      request='{"apiVersion": "hook.chalkos.dev/v1", "method": "METHOD_RUN", "run": '"$run"'}'
+      while true; do
+        answer=$(chalkos-k8s-hooks <<<"$request" | tee /dev/stderr)
+        if ! jq --exit-status '.run.result == "RESULT_RETRY"' <<<"$answer" >/dev/null; then
+          break
+        fi
+        sleep 5
+      done
+      echo "$answer"
     '';
   };
   # Succeeds if the jq expression $1 is true for the node's status, as the agent answers its hooks.
@@ -152,6 +182,7 @@ pkgs.testers.runNixOSTest {
       pkgs.kubectl
       pkgs.containerd
       pkgs.cri-tools
+      pkgs.etcd
     ];
     environment.etc."chalkos/flavor-facts.json".source = facts;
     virtualisation.containerd = {
@@ -205,12 +236,19 @@ pkgs.testers.runNixOSTest {
     };
   };
   testScript = ''
+    import json
+
     prepare = "CREDENTIALS_DIRECTORY=${materials} ${lib.getExe chalkos-k8s} prepare >&2"
     kubectl = "kubectl --kubeconfig ${run}/kubelet/kubeconfig"
     # A busy machine without KVM can need longer for an answer than crictl's default of 2 seconds.
     crictl = "crictl --timeout 60s --runtime-endpoint unix:///run/containerd/containerd.sock"
     bootstrap_retries = "${lib.getExe bootstrapRetries}"
     status_has = "${lib.getExe statusHas}"
+    etcdctl = (
+        "etcdctl --command-timeout 30s --endpoints https://127.0.0.1:2379"
+        " --cacert ${run}/pki/etcd/ca.crt --cert ${run}/pki/apiserver-etcd-client.crt"
+        " --key ${run}/pki/apiserver-etcd-client.key"
+    )
     components = ["etcd", "kube-apiserver", "kube-controller-manager", "kube-scheduler"]
 
 
@@ -225,6 +263,47 @@ pkgs.testers.runNixOSTest {
         path = f"${run}/manifests/{component}.json"
         written = machine.succeed(f"stat --format %y {path}").strip()
         return written, machine.succeed(f"sha256sum <{path}").strip()
+
+
+    def etcd_members() -> tuple[str, list[str]]:
+        """Returns the IDs of the etcd cluster and of its members, in hex as the hooks give them."""
+        listed = json.loads(machine.succeed(f"{etcdctl} member list --write-out json"))
+        members = [f"{member['ID']:x}" for member in listed["members"]]
+        return f"{listed['header']['cluster_id']:016x}", members
+
+
+    def lose_quorum() -> str:
+        """Takes etcd's quorum away, restarts the kubelet, and returns the ID of the lost voter."""
+        # No machine has this address of the test network. The voter counts for the quorum from now
+        # on. It has no name, because it never starts, so the hook knows it by its ID.
+        added = machine.succeed(
+            f"{etcdctl} member add lost --peer-urls https://192.168.1.99:2380 --write-out json"
+        )
+        machine.wait_until_fails(f"{etcdctl} get /check/before-the-loss >&2", timeout=300)
+        machine.succeed("systemctl restart kubelet.service")
+        return f"{json.loads(added)['member']['ID']:x}"
+
+
+    def check_recovered(when: str) -> None:
+        """Checks that etcd has only r1, with its IDs and data, and that nothing sets the flag."""
+        recovered_etcd = etcd_members()
+        assert recovered_etcd == (cluster_id, member_ids), f"etcd after {when}: {recovered_etcd}"
+        kept = machine.succeed(f"{etcdctl} get --print-value-only /check/before-the-loss").strip()
+        assert kept == "kept", f"the key from before the loss is now {kept!r} after {when}"
+        # With the flag, a restart of etcd would remove the members that joined since.
+        for component in components:
+            rendered = machine.succeed(f"cat ${run}/manifests/{component}.json")
+            assert "force-new-cluster" not in rendered, f"{component} has the flag after {when}"
+        process = machine.succeed("pgrep --exact --list-full etcd")
+        assert "force-new-cluster" not in process, f"etcd runs with the flag after {when}: {process}"
+        machine.wait_until_succeeds(f"{status_has} .controlPlaneCurrent", timeout=600)
+
+
+    def etcd_recover(lost: str) -> dict:
+        """Returns the final answer of the hook etcd-recover for the lost member."""
+        # A recovery that fails has several steps of up to three minutes each.
+        answer = machine.succeed(f"${lib.getExe etcdRecover} {lost}", timeout=1500)
+        return json.loads(answer)["run"]
 
 
     machine.wait_for_unit("containerd.service")
@@ -345,5 +424,56 @@ pkgs.testers.runNixOSTest {
     machine.succeed("rm -r ${run}/manifests")
     machine.succeed(prepare)
     machine.succeed("test -f ${run}/manifests/kube-apiserver.json")
+
+    machine.succeed("systemctl start kubelet.service k8s-agent.service")
+    machine.wait_until_succeeds(f"{status_has} .controlPlaneCurrent", timeout=600)
+    machine.succeed(f"{etcdctl} put /check/before-the-loss kept >&2")
+    cluster_id, member_ids = etcd_members()
+    print(f"etcd before the loss: cluster {cluster_id}, members {member_ids}")
+    assert len(member_ids) == 1, "etcd has more members than r1"
+
+    # The agent dies while etcd runs with the flag. It is paused first, so that etcd has removed the
+    # other member by then, and the agent has not gone on. The pattern does not match its own shell.
+    lost_id = lose_quorum()
+    machine.succeed(
+        "systemd-run --unit=interrupted-recovery --property=StandardOutput=file:/tmp/interrupted.json"
+        f" ${lib.getExe etcdRecover} {lost_id}"
+    )
+    machine.succeed(
+        "until pgrep --full '[f]orce-new-cluster' >&2; do sleep 0.1; done"
+        " && systemctl kill --signal STOP k8s-agent.service",
+        timeout=600,
+    )
+    machine.wait_until_succeeds(f"{etcdctl} get /check/before-the-loss >&2", timeout=300)
+    machine.succeed("pgrep --full '[f]orce-new-cluster' >&2")
+    machine.succeed("systemctl kill --signal KILL k8s-agent.service")
+    machine.wait_until_fails("systemctl is-active interrupted-recovery.service", timeout=900)
+    interrupted = json.loads(machine.succeed("cat /tmp/interrupted.json"))["run"]
+    # The hook asks the next agent again. By then nothing is left to recover.
+    assert interrupted["result"] == "RESULT_DENIED", f"the interrupted recovery: {interrupted}"
+    assert interrupted["reason"]["reason"] == "OWN_MEMBER", f"the interrupted recovery: {interrupted}"
+    machine.succeed(
+        "journalctl --unit k8s-agent.service --grep 'after an interrupted recovery' >&2"
+    )
+    machine.wait_until_succeeds(f"{status_has} .controlPlaneCurrent", timeout=600)
+    check_recovered("the interrupted recovery")
+
+    lost_id = lose_quorum()
+    refused = etcd_recover("cp2")
+    assert refused["result"] == "RESULT_DENIED", f"a wrong list of lost members: {refused}"
+    assert refused["reason"]["reason"] == "LOST_MEMBERS", f"a wrong list of lost members: {refused}"
+    assert lost_id in refused["message"], f"the refusal does not name {lost_id}: {refused}"
+
+    recovered = etcd_recover(lost_id)
+    assert recovered["result"] == "RESULT_OK", f"the recovery of etcd: {recovered}"
+    assert "runs on r1 alone" in recovered["message"], f"the message lacks the node: {recovered}"
+    facts = recovered["facts"]
+    assert facts["clusterId"] == cluster_id, f"the recovery answers another cluster: {facts}"
+    assert facts["member"]["id"] == member_ids[0], f"the recovery answers another member: {facts}"
+    assert [member["id"] for member in facts["removed"]] == [lost_id], (
+        f"the recovery did not remove only {lost_id}: {facts}"
+    )
+
+    check_recovered("the recovery")
   '';
 }
