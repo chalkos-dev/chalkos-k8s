@@ -190,18 +190,23 @@ func TestStatusIgnoresTheNodeOfThePreviousBoot(t *testing.T) {
 }
 
 // TestFactsReportTheUpgradeCordon checks that the facts have the cordon of a run, but not one an
-// operator set.
+// operator set, and not one that kubectl uncordon ended, which keeps the run's mark.
 func TestFactsReportTheUpgradeCordon(t *testing.T) {
 	s := kubernetesNode(t, k8s.KindWorker, true)
 	node := kubernetestest.ReadyNode()
-	node.Spec.Unschedulable = true
 	s.k.hooks.Node = func(context.Context) (*corev1.Node, error) { return node, nil }
-	for _, want := range []bool{false, true} {
-		if want {
+	for name, test := range map[string]struct{ marked, unschedulable, want bool }{
+		"schedulable":             {},
+		"cordoned by an operator": {unschedulable: true},
+		"cordoned by a run":       {marked: true, unschedulable: true, want: true},
+		"uncordoned with kubectl": {marked: true},
+	} {
+		node.Spec.Unschedulable, node.Annotations = test.unschedulable, nil
+		if test.marked {
 			node.Annotations = map[string]string{upgradeCordon: "true"}
 		}
-		if f, err := (&Agent{k: s.k}).Facts(t.Context()); err != nil || f.UpgradeCordoned != want {
-			t.Errorf("upgradeCordoned %v, want %v, error %v", f.UpgradeCordoned, want, err)
+		if f, err := (&Agent{k: s.k}).Facts(t.Context()); err != nil || f.UpgradeCordoned != test.want {
+			t.Errorf("%s: upgradeCordoned %v, want %v, error %v", name, f.UpgradeCordoned, test.want, err)
 		}
 	}
 }

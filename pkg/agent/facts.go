@@ -22,7 +22,8 @@ type Facts struct {
 	// it is not known, for example because the kubelet has not reported since the node's boot. It is
 	// empty before the node joined.
 	NodeReady string `json:"nodeReady"`
-	// UpgradeCordoned is set while a run holds the node: a run cordoned it and has not uncordoned it.
+	// UpgradeCordoned is set while a run holds the node: a run cordoned it, and neither a run nor
+	// kubectl uncordon has made it schedulable again.
 	UpgradeCordoned bool `json:"upgradeCordoned,omitempty"`
 	// Versions are the Kubernetes releases the node runs.
 	Versions Versions `json:"versions"`
