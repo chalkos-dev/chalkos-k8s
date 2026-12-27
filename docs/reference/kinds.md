@@ -335,17 +335,14 @@ address in `kubeconfig`.
 - `cert-file`, `key-file`, `client-cert-auth`, `trusted-ca-file`
 - `peer-cert-file`, `peer-key-file`, `peer-client-cert-auth`, `peer-trusted-ca-file`
 
-It also refuses three flags chalkos-k8s does not set, because they undo those above:
+It also refuses four flags chalkos-k8s does not set, because they undo those above:
 
 | Flag | Conflicts with | Effect |
 | --- | --- | --- |
 | `config-file` | `client-cert-auth` and every other flag | etcd ignores all its flags next to a configuration file |
+| `force-new-cluster` | `initial-cluster` | etcd removes every other member at each start. [`chalkctl k8s etcd-recover`](operations.md#etcd-recover) starts etcd with it once, after all other control planes were lost |
 | `listen-client-http-urls` | `listen-client-urls` | etcd asks for no client certificate at an `http` URL |
 | `wal-dir` | `data-dir` | etcd's log is lost with its container |
-
-It takes `force-new-cluster`, but leave that unset, because it removes every other member from etcd
-at each start. [`chalkctl k8s etcd-recover`](operations.md#etcd-recover) starts etcd with it once,
-after all other control planes were lost, and refuses while `extraArgs.etcd` sets it.
 
 ### Kubelet
 
