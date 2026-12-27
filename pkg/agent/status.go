@@ -74,7 +74,8 @@ const (
 )
 
 // Status is the node's Kubernetes side as the agent sees it. State describes the phase in words.
-// ReadyDaemonSets are the DaemonSets, as namespace/name, whose pod on the node is Ready.
+// ReadyDaemonSets are the DaemonSets, as namespace/name, whose pod on the node is Ready and runs in
+// this boot.
 // PodsNotRunning are the pods bound to the node that do not run.
 type Status struct {
 	Kind                    string             `json:"kind,omitempty"`
@@ -170,14 +171,16 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 		st.NodeReady = fmt.Sprintf("unknown: %v", err)
 		return st, nil
 	}
-	st.NodeReady, st.NodeReadyReason, st.NodeReadyMessage = nodeReady(node)
-	_, st.UpgradeCordoned = node.Annotations[upgradeCordon]
+	st.NodeReady, st.NodeReadyReason, st.NodeReadyMessage = k.nodeReady(node)
+	// kubectl uncordon keeps the mark, so the mark alone does not mean that the node is cordoned.
+	_, marked := node.Annotations[upgradeCordon]
+	st.UpgradeCordoned = marked && node.Spec.Unschedulable
 	if pods, err := k.hooks.Pods(ctx, node.Name); err != nil {
 		st.PodsError = err.Error()
 	} else {
 		list, total := podsNotRunning(pods)
 		st.PodsNotRunning, st.PodsNotRunningTotal = list, total
-		st.ReadyDaemonSets = readyDaemonSets(pods)
+		st.ReadyDaemonSets = k.readyDaemonSets(pods)
 	}
 	if share != nil {
 		if cs, err := k.hooks.APIClient(c, *share); err != nil {
@@ -321,8 +324,22 @@ func (k *side) pods(ctx context.Context, node string) ([]corev1.Pod, error) {
 	return list.Items, nil
 }
 
-// nodeReady returns the status, the reason and the message of the Node's Ready condition.
-func nodeReady(node *corev1.Node) (status, reason, message string) {
+// bootIDFile is the kernel's ID of the running boot.
+const bootIDFile = "/proc/sys/kernel/random/boot_id"
+
+// nodeReady returns the status, the reason and the message of the Node's Ready condition. After a
+// reboot, the API shows the condition from before it until the kubelet reports again. The kubelet
+// sends the boot's ID in the same patch as the condition, so a Node with another ID has the old
+// condition. Unlike a comparison of times, this needs no correct clock. A container node has the
+// boot ID of its host, so there the old condition still counts after a restart.
+func (k *side) nodeReady(node *corev1.Node) (status, reason, message string) {
+	bootID, err := os.ReadFile(k.o.BootIDFile)
+	switch {
+	case err != nil:
+		return fmt.Sprintf("unknown: read the boot's ID: %v", err), "", ""
+	case node.Status.NodeInfo.BootID != strings.TrimSpace(string(bootID)):
+		return "unknown: the kubelet has not reported since the node booted", "", ""
+	}
 	for _, cond := range node.Status.Conditions {
 		if cond.Type == corev1.NodeReady {
 			return string(cond.Status), cond.Reason, cond.Message

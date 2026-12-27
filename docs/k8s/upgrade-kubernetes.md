@@ -85,12 +85,13 @@ hook runs on the first control plane by name, reads the versions every node runs
 API server against them as [Check the versions every node runs](#check-the-versions-every-node-runs)
 describes, and splits the run into two stages:
 
-1. `control-plane`: the control planes, one at a time in the order of their names. Before each,
-   the flavor checks on another control plane that etcd keeps its quorum while that control
-   plane's API server restarts. The node gets the config on trial, for `--try` or else 10 minutes:
-   its kubelet replaces the static pods of the API server, the controller-manager and the
-   scheduler. chalkctl confirms the trial once the node's Node is `Ready` and its control-plane
-   pods run the images the config names and are `Ready`.
+1. `control-plane`: the control planes, one at a time. One that an earlier run left cordoned goes
+   first, the others in the order of their names. Before each, the flavor checks on another control
+   plane that etcd keeps its quorum while that control plane's API server restarts. The node gets
+   the config on trial, for `--try` or else 10 minutes: its kubelet replaces the static pods of the
+   API server, the controller-manager and the scheduler. chalkctl confirms the trial once the
+   node's Node is `Ready` and its control-plane pods run the images the config names and are
+   `Ready`.
 2. `nodes`: the other nodes, once every bootstrapped control plane runs the new API server. No node
    reboots and no node drains.
 

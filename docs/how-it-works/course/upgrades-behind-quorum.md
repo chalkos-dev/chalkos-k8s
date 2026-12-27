@@ -114,9 +114,11 @@ the first:
 --8<-- "modules/k8s/orchestration.nix:order"
 ```
 
-The first entry takes the coordinators one at a time. Its `when` holds for a node whose image
-changes or whose API server changes. In a delivery that changes neither, the entry is skipped and
-the control planes go with the rest. The phases around a reboot carry the rules:
+The first two entries take the coordinators one at a time: the first those that an earlier run left
+cordoned, so that they take pods again before the next node is drained, the second the others. The
+`when` of the second holds for a node whose image changes or whose API server changes. In a delivery
+that changes neither, the second entry is skipped and its control planes go with the rest. The
+phases around a reboot carry the rules:
 
 ```nix title="modules/k8s/orchestration.nix"
 --8<-- "modules/k8s/orchestration.nix:reboot"
@@ -287,12 +289,24 @@ cat /tmp/course/upgrade/upgrade.golden
 ??? success "The trail, without cp-3's wave"
 
     ```text
-    wave 1: cp-1
-    wave 2: cp-2
+    wave 1: cp-2
+    wave 2: cp-1
     wave 3: cp-3
     wave 4: w-1
     cluster: health OK
-    plan: k8s/plan on cp-1 (running image), descriptor sha256:cc39a77e7db1…
+    plan: k8s/plan on cp-1 (running image), descriptor sha256:d2f9a95c9ef8…
+    cluster: settle 1m: OK
+    cp-2: installing k8s-next, which it pulls from registry.test/k8s-next
+    cp-2: installed k8s-next, staged as chalkos_2.efi
+    cp-2: beforeReboot gate etcd-quorum on cp-1: OK ""
+    cp-2: beforeReboot action etcd-restart-reserve on cp-1: OK ""
+    cp-2: beforeReboot action drain on cp-1: OK ""
+    cp-2: activated k8s-next, which boots next as chalkos_2+3.efi
+    cp-2: rebooting into k8s-next
+    cp-2: ready gate node-ready on cp-2: OK ""
+    cp-2: runs k8s-next, found healthy
+    cp-2: afterReboot action uncordon on cp-1: OK ""
+    cp-2: afterReboot action etcd-restart-release on cp-1: OK ""
     cluster: settle 1m: OK
     cp-1: installing k8s-next, which it pulls from registry.test/k8s-next
     cp-1: installed k8s-next, staged as chalkos_2.efi
@@ -306,18 +320,6 @@ cat /tmp/course/upgrade/upgrade.golden
     cp-1: runs k8s-next, found healthy
     cp-1: afterReboot action uncordon on cp-1: OK ""
     cp-1: afterReboot action etcd-restart-release on cp-1: OK ""
-    cluster: settle 1m: OK
-    cp-2: installing k8s-next, which it pulls from registry.test/k8s-next
-    cp-2: installed k8s-next, staged as chalkos_2.efi
-    cp-2: beforeReboot gate etcd-quorum on cp-1: OK ""
-    cp-2: beforeReboot action etcd-restart-reserve on cp-1: OK ""
-    cp-2: beforeReboot action drain on cp-1: OK ""
-    cp-2: activated k8s-next, which boots next as chalkos_2+3.efi
-    cp-2: rebooting into k8s-next
-    cp-2: ready gate node-ready on cp-2: OK ""
-    cp-2: runs k8s-next, found healthy
-    cp-2: afterReboot action uncordon on cp-1: OK ""
-    cp-2: afterReboot action etcd-restart-release on cp-1: OK ""
     cluster: settle 1m: OK
     …
     w-1: installing k8s-next, which it pulls from registry.test/k8s-next
@@ -335,11 +337,10 @@ cat /tmp/course/upgrade/upgrade.golden
 
     The digest in the `plan` line differs with every change of the hook program, which is why
     the repository keeps no golden file for this scenario. The scenario gives the plan hook's
-    answer, which has no stages, so the waves come from `order`. cp-2's steps run on cp-1,
-    the first member among the control planes, and the gate too, because cp-1 is another control
-    plane then. cp-2 has no `etcd-move-leader`: a scenario gives each node its facts, and in
-    these cp-1 leads throughout. On real nodes cp-2 leads after the first wave and hands the
-    leadership on.
+    answer, which has no stages, so the waves come from `order`. cp-2 goes first, because its
+    facts say that an earlier run left it cordoned. Its steps run on cp-1, the first member among
+    the control planes, and the gate too, because cp-1 is another control plane then. cp-2 has no
+    `etcd-move-leader`, because cp-1 leads. cp-1 hands the leadership away in its own wave.
 
 ### Change: refuse a drain
 
@@ -381,9 +382,10 @@ cat /tmp/course/drain/drain.golden
 
 ### Change: two control planes in one wave
 
-About 10 minutes. In `modules/k8s/orchestration.nix`, set `maxParallel = 2;` in the first entry of
-`order`. Predict which line of `upgrade-coordinators-first.yaml` catches the change. Then build
-chalksim again and run the scenario:
+About 10 minutes. In `modules/k8s/orchestration.nix`, set `maxParallel = 2;` in the second entry of
+`order`, which takes the control planes that are not cordoned. Predict which line of
+`upgrade-coordinators-first.yaml` catches the change. Then build chalksim again and run the
+scenario:
 
 ```sh
 nix build -o /tmp/course/chalksim .#nixosConfigurations.k8s-1-37-kvm.config.system.build.chalksim
@@ -395,15 +397,16 @@ nix build -o /tmp/course/chalksim .#nixosConfigurations.k8s-1-37-kvm.config.syst
     ```text
     --- FAIL: TestChalksim (0.09s)
         --- FAIL: TestChalksim/upgrade-coordinators-first (0.09s)
-            chalksim_test.go:66: expectation 0, waves of run upgrade : [[cp-1] [cp-2] [cp-3] [w-1]]: stage upgrade planned [[cp-1 cp-2] [cp-3] [w-1]]
+            chalksim_test.go:66: expectation 0, waves of run upgrade : [[cp-2] [cp-1] [cp-3] [w-1]]: stage upgrade planned [[cp-2] [cp-1 cp-3] [w-1]]
     FAIL
     ```
 
-    The scenario's `waves` expectation fails. The simulated hooks answer from the scenario's
-    facts, so nothing else stops the wave here. On real nodes the reservation does, because only
-    one of the two nodes gets it. The other's gate counts the holder's member as unhealthy, and
-    its `etcd-restart-reserve` answers `RETRY` while another node holds the reservation. Undo
-    the change before you go on.
+    The scenario's `waves` expectation fails. Often the `order` expectation fails too and prints
+    a second line, because cp-1 and cp-3 now reboot in one wave, in either order. The simulated
+    hooks answer from the scenario's facts, so nothing else stops the wave here. On real nodes
+    the reservation does, because only one of the two nodes gets it. The other's gate counts the
+    holder's member as unhealthy, and its `etcd-restart-reserve` answers `RETRY` while another
+    node holds the reservation. Undo the change before you go on.
 
 ### Read: the quorum decision
 

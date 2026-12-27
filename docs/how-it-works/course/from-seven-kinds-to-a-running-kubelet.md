@@ -423,14 +423,14 @@ nix develop --command go test ./pkg/kubernetes/node -run TestPrepareForAnotherNo
 
     ```text
     === RUN   TestPrepareForAnotherNode
-        node_test.go:1494: the node's kubelet certificate is for node w2, not w1
+        node_test.go:…: the node's kubelet certificate is for node w2, not w1
     --- PASS: TestPrepareForAnotherNode (0.00s)
     ```
 
-    The kubelet's directory is gone, so the kubelet's condition fails at its next start, and the
-    node leaves no half of two identities behind. On a real node the delivery would not get this
-    far: `check-delivery` refuses a worker's kubelet certificate for another node before chalkd
-    stores the materials.
+    The line number depends on where you put the test. The kubelet's directory is gone, so the
+    kubelet's condition fails at its next start, and the node leaves no half of two identities
+    behind. On a real node the delivery would not get this far: `check-delivery` refuses a worker's
+    kubelet certificate for another node before chalkd stores the materials.
 
 ## Next
 

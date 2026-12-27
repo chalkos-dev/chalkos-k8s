@@ -293,7 +293,7 @@ materials.
                 -  materials w-1
                 -join w-1: joined
                 -bring-up done
-                +bring-up stopped: cp-2 did not join within 20m0s: joined "node.status.k8s.nodeReady == \"True\" &&\n  (!role.coordinator || node.status.k8s.etcd.voter && node.status.k8s.controlPlanePodsCurrent)" does not hold (deadline_exceeded: context deadline exceeded)
+                +bring-up stopped: cp-2 did not join within 20m0s: joined needs !role.coordinator || node.status.k8s.etcd.voter && node.status.k8s.controlPlanePodsCurrent, which does not hold; chalkctl status cp-2 shows where it stands
                   to accept the new trail: go test -run 'TestChalksim/bring-up' -update
     FAIL
     ```

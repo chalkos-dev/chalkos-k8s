@@ -221,11 +221,17 @@ func prepare(p knode.Paths, firewall knode.Firewall) error {
 	return knode.State{Paths: p}.Prepare(time.Now(), NodeIP("192.168.100.11"), firewall)
 }
 
+// BootID is the boot in which ReadyNode's kubelet reported.
+const BootID = "5a3f7c52-6d1e-4b7e-9a57-0f6c2f3f8d11"
+
 // ReadyNode returns a Ready Node with the pod ranges.
 func ReadyNode(podCIDRs ...string) *corev1.Node {
 	return &corev1.Node{
-		Spec:   corev1.NodeSpec{PodCIDRs: podCIDRs},
-		Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
+		Spec: corev1.NodeSpec{PodCIDRs: podCIDRs},
+		Status: corev1.NodeStatus{
+			Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+			NodeInfo:   corev1.NodeSystemInfo{BootID: BootID},
+		},
 	}
 }
 

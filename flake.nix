@@ -7,7 +7,7 @@
   # go.mod requires the same versions of both. Update them together with
   # .github/scripts/bump-upstream.sh.
   inputs.chalkos.url = "github:chalkos-dev/chalkos/v0.41.0";
-  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.18.1";
+  inputs.chalkos-router.url = "github:chalkos-dev/chalkos-router/v0.18.2";
   inputs.chalkos-router.inputs.chalkos.follows = "chalkos";
   inputs.nixpkgs.follows = "chalkos/nixpkgs";
 
@@ -297,6 +297,11 @@
             ;
           # The newest minor's KVM image, which the e2e tests install on the nodes.
           image = e2eImage [ ];
+          # The same image, naming flannel as the cluster's CNI, so that the gate node-ready also
+          # waits for flannel's pod. TestKubernetesReboot runs it. The images of
+          # TestKubernetesWithoutKubeProxy need equal orchestration descriptors, and this setting
+          # changes the descriptor.
+          cniGateImage = e2eImage [ { chalkos.k8s.cni.daemonSets = [ "kube-flannel/kube-flannel-ds" ]; } ];
           # The same image without kube-proxy, to which TestKubernetesWithoutKubeProxy switches.
           withoutKubeProxyImage = e2eImage [ { chalkos.k8s.kubeProxy.enable = false; } ];
           # That image again, claiming a kubelet of the next minor, though the program is the same.

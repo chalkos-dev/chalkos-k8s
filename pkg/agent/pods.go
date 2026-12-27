@@ -5,7 +5,10 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -140,16 +143,38 @@ func podReady(p *corev1.Pod) bool {
 }
 
 // readyDaemonSets returns the DaemonSets, as namespace/name, that have a Ready pod among pods. A
-// pod that is being deleted does not count, because a new one replaces it.
-func readyDaemonSets(pods []corev1.Pod) []string {
+// pod that is being deleted does not count, because a new one replaces it. Neither does a pod whose
+// status is from before the node's boot.
+func (k *side) readyDaemonSets(pods []corev1.Pod) []string {
 	var names []string
 	for _, p := range pods {
 		owner := metav1.GetControllerOf(&p)
-		if owner != nil && owner.Kind == "DaemonSet" && p.DeletionTimestamp == nil && podReady(&p) {
+		if owner != nil && owner.Kind == "DaemonSet" && p.DeletionTimestamp == nil && podReady(&p) && k.runsInThisBoot(&p) {
 			names = append(names, p.Namespace+"/"+owner.Name)
 		}
 	}
 	return names
+}
+
+// tasksDir is where containerd keeps a directory for each container it runs, named by the
+// container's ID. It is empty after a boot, like all of /run. The layout is internal to containerd;
+// the end-to-end test of a reboot covers it.
+const tasksDir = "/run/containerd/io.containerd.runtime.v2.task/k8s.io"
+
+// runsInThisBoot reports whether containerd runs the containers that the pod's status names. The
+// kubelet starts new containers after a boot, so a status from before it names none that runs. Init
+// containers have ended and do not count.
+func (k *side) runsInThisBoot(p *corev1.Pod) bool {
+	for _, c := range p.Status.ContainerStatuses {
+		id, found := strings.CutPrefix(c.ContainerID, "containerd://")
+		if !found || id == "" {
+			return false
+		}
+		if _, err := os.Stat(filepath.Join(k.o.TasksDir, id)); err != nil {
+			return false
+		}
+	}
+	return len(p.Status.ContainerStatuses) > 0
 }
 
 // maxPodsNotRunning is how many pods that do not run the status lists at most.

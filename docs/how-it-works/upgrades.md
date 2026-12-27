@@ -92,7 +92,8 @@ engine runs the stages.
 ## The control plane rolls out through config
 
 `chalkctl config apply` of a config that changes the API server takes the control planes one at a
-time, in the order of their names, and gives each its config on trial. For each control plane:
+time and gives each its config on trial. One that an earlier run left cordoned goes first, the
+others in the order of their names. For each control plane:
 
 1. The `beforeDelivery` gate `etcd-quorum` asks another control plane whether etcd keeps its
    quorum while this node's API server restarts. With fewer than three voters it does not, and
@@ -144,8 +145,9 @@ Each node passes the descriptor's phases around its reboot, as `chalkctl node re
    control plane that leads, when another voter exists, and `drain` cordons the node and evicts
    its pods. Last, `vip-release` makes the VIP's holder hand it to another control plane.
 2. The node activates its new image and reboots into it.
-3. `ready`: the gate `node-ready` waits on the node until its Node is Ready, and chalkctl waits
-   until the node's boot is found healthy, its health hook `node-health` included.
+3. `ready`: the gate `node-ready` waits on the node until its Node is Ready. The status from before
+   the reboot, which the API can still show, does not count. chalkctl also waits until the node's
+   boot is found healthy, its health hook `node-health` included.
 4. `afterReboot`: the action `uncordon` makes the node schedulable again on a control plane, and
    on a control plane `etcd-restart-release` releases etcd's restart reservation once the node's
    member is a healthy voter again. On the VIP's holder itself, `vip-resume` ends the stand-down
@@ -341,8 +343,10 @@ runs one minor ahead of the API servers not yet rolled until the rollout finishe
 - A cluster of one or two control planes loses etcd's quorum, and with it the API server, while a
   control plane reboots.
 - The boot's health check decides on chalkd, etcd, the API server and the kubelet, and on whether
-  the units `k8s-prepare`, `k8s-agent` and `k8s-vip` are active. An image that breaks only
-  workloads is blessed, and the run continues.
+  the units `k8s-prepare`, `k8s-agent` and `k8s-vip` are active. An image that breaks only workloads
+  is blessed, and the run continues. If the image names DaemonSets in `chalkos.k8s.cni.daemonSets`,
+  though, the run waits until each has a Ready pod on the node, and stops there if one does not get
+  it, as [Networking](networking.md#a-cni-daemonset-installs-its-plugins-on-the-node) describes.
 
 ## Related pages
 
