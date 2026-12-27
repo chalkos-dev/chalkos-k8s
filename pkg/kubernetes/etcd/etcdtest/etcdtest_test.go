@@ -97,6 +97,8 @@ func TestRestartWithoutAQuorum(t *testing.T) {
 	if err := m.Restart(false); err != nil {
 		t.Fatal(err)
 	}
+	// etcd has no event for a member that cannot become ready, so this only sees one that does so
+	// at once. The rest of the test does not depend on how long it waits.
 	select {
 	case <-m.etcd.Server.ReadyNotify():
 		t.Fatal("a member without a quorum became ready")

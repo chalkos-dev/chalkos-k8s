@@ -76,7 +76,8 @@ func (in inputs) check() error {
 // Prepare prepares the node's Kubernetes files in this order:
 //   - It picks the node's address and writes the kubelet's files.
 //   - On a control plane it writes the certificates, unless those of an earlier preparation or
-//     renewal still fit, and, once bootstrapped, the static pods.
+//     renewal still fit, and, once bootstrapped, the static pods, unless an etcd that a recovery
+//     forced may still run.
 //   - It lets the firewall, if any, accept VXLAN to the address.
 //   - It marks the node as prepared.
 //
@@ -205,5 +206,10 @@ func (s State) prepare(now time.Time, resolve Resolver) error {
 	if in.node.IPs, err = s.ReadNodeIPs(); err != nil {
 		return fmt.Errorf("the node's addresses: %w", err)
 	}
-	return s.renderFrom(in, "")
+	if err := s.renderFrom(in, ""); !errors.Is(err, ErrForcedEtcd) {
+		return err
+	}
+	// The agent stops that etcd and then renders the static pods.
+	log.Printf("not rendering the static pods: %v", ErrForcedEtcd)
+	return nil
 }

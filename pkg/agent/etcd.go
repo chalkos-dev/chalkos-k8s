@@ -254,6 +254,10 @@ func (k *side) finishLeave(ctx context.Context, c k8s.Cluster, node string) erro
 	if err := k.hooks.EtcdStopped(ctx, c); err != nil {
 		return fmt.Errorf("the node left etcd, but its etcd did not stop: %w; its data stays in %s until chalkctl k8s etcd-leave --node %s runs again", err, k.state.EtcdData, node)
 	}
+	// The control plane's loop, which would stop an etcd that a recovery left, does not run any more.
+	if err := k.state.ForcedEtcdStopped(); err != nil {
+		return fmt.Errorf("the node left etcd: %w", err)
+	}
 	if err := k.state.RemoveEtcdData(); err != nil {
 		return fmt.Errorf("the node left etcd, but deleting its etcd data failed: %w", err)
 	}

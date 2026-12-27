@@ -117,11 +117,12 @@ func (c *haCluster) bringUp(t *testing.T) {
 }
 
 // makeClients makes a cluster-admin client of each node's API server at its forwarded port. The
-// operation kubeconfig writes the kubeconfig, which contains the VIP.
+// operation kubeconfig writes the kubeconfig, which contains the VIP. Its credentials outlast every
+// check's timeout in nix/e2e.nix.
 func (c *haCluster) makeClients(t *testing.T) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "kubeconfig")
-	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "1h", "--kubeconfig", path)
+	out, err := labtest.ChalkctlAt(t, nil, c.file, "k8s", "kubeconfig", "--cluster", clusterName, "--user", "e2e", "--validity", "3h", "--kubeconfig", path)
 	if err != nil {
 		t.Fatalf("k8s kubeconfig: %v\n%s", err, out)
 	}

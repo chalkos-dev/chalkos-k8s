@@ -286,11 +286,11 @@ func TestPrepareFailureRemovesOldCertificates(t *testing.T) {
 // certificatesAnnotation returns the certificate hash of the static pod in the file.
 func certificatesAnnotation(t *testing.T, s State, file string) string {
 	t.Helper()
-	written, err := annotations([]byte(readFile(t, filepath.Join(s.Manifests(), file))))
+	hash, err := certificatesHash([]byte(readFile(t, filepath.Join(s.Manifests(), file))))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return written[manifests.CertificatesAnnotation]
+	return hash
 }
 
 // A renewal that is interrupted between replacing the certificates and rendering the static pods

@@ -400,8 +400,9 @@ the recovery took effect, and etcd has cp1 as its only member.
 Reinstall the lost control planes only after the command succeeded or answered `OWN_MEMBER`. Until
 they have joined, the cluster has one etcd member, and no other copy of its data. If an old disk may
 turn up again, revoke its node's certificates first. That does not keep an old control plane out of
-etcd, because its disk holds the key of etcd's CA, so never start it. Then install each machine and,
-once both have rebooted, bring them back with one `config apply`:
+etcd, because its disk holds the key of etcd's CA, so never start it. Then boot each machine into the
+installer through its BMC or boot menu, never from its old disk, and install it. Once both have
+rebooted, bring them back with one `config apply`:
 
 ```sh
 # Only if the old disks may turn up again.
@@ -422,8 +423,15 @@ after 30 minutes at most, or with `chalkctl k8s etcd-restart-unlock`.
 
 A cluster of five control planes has no quorum either once three are lost. Keep one of the two that
 are left and power the other off as well, because the command refuses while it answers. If one of
-them was down before the others failed, keep the one that ran longer, because its data is newer.
-Then name all four others in `--lost`.
+them was off, or cut off from the other control planes, before the quorum was lost, its data is
+older, so keep the other one. How long a machine has been running does not tell. Then name all four
+others in `--lost`.
+
+If you do not know which data is newer, check the recovered cluster's objects before you reinstall
+any machine. If some are missing, the other machine's disk may still have them. This is the one case
+in which an old disk may start again: power the recovered control plane off for good first, then
+start the other one and run `etcd-recover` on it, with the recovered one among the members in
+`--lost`. Never let both run at the same time.
 
 ## Plan for an etcd without backups
 

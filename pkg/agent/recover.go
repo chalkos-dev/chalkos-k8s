@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -158,8 +159,14 @@ func (k *side) recoveryFor(ctx context.Context, cp controlPlaneNode, lost []stri
 	}
 	r := &etcdRecovery{lost: lost, done: make(chan struct{}), step: "starting"}
 	k.mu.Lock()
+	defer k.mu.Unlock()
+	// stop ends life before it locks mu and then waits for the background, so it waits for every
+	// recovery that starts here.
+	if k.life.Err() != nil {
+		k.membership.Unlock()
+		return nil, errors.New("the node's agent is stopping; try again later")
+	}
 	k.recovering = r
-	k.mu.Unlock()
 	k.background.Go(func() {
 		defer k.membership.Unlock()
 		k.runRecovery(k.life, r, plan)
@@ -195,6 +202,12 @@ func (k *side) planRecovery(ctx context.Context, cp controlPlaneNode, lost []str
 	if err := k.state.CheckPrepared(); err != nil {
 		return recoveryPlan{}, err
 	}
+	switch forced, err := k.state.ForcedEtcd(); {
+	case err != nil:
+		return recoveryPlan{}, err
+	case forced:
+		return recoveryPlan{}, fmt.Errorf("etcd still runs with --%s after an interrupted recovery; the agent starts it without the flag", knode.ForceNewClusterFlag)
+	}
 	for name := range cp.cluster.ExtraArgs["etcd"] {
 		if k8s.FlagName(name) == knode.ForceNewClusterFlag {
 			return recoveryPlan{}, refuse(ReasonRefused, "remove %s from etcd's extraArgs first; with it, every restart of etcd removes the members that joined later", name)
@@ -222,13 +235,6 @@ func (k *side) planRecovery(ctx context.Context, cp controlPlaneNode, lost []str
 	}
 	slices.SortFunc(p.others, func(a, b etcd.Member) int { return strings.Compare(a.String(), b.String()) })
 	if len(p.others) == 0 {
-		switch forced, err := k.hooks.ForcedEtcdRuns(ctx); {
-		case err != nil:
-			return recoveryPlan{}, fmt.Errorf("check that etcd runs without --%s: %w", knode.ForceNewClusterFlag, err)
-		case forced:
-			// The agent of an interrupted recovery died. replaceForcedEtcd ends what it left.
-			return recoveryPlan{}, fmt.Errorf("etcd still runs with --%s after an interrupted recovery; the agent starts it without the flag", knode.ForceNewClusterFlag)
-		}
 		return recoveryPlan{}, refuse(ReasonOwnMember, "etcd already runs with this node as its only member; there is nothing to recover")
 	}
 	if err := k.withoutQuorum(ctx, cp); err != nil {
@@ -350,26 +356,49 @@ func (k *side) membersSilent(ctx context.Context, cp controlPlaneNode, others []
 // checkLost refuses a recovery unless lost names exactly the other members, each by name or ID.
 func checkLost(others []etcd.Member, lost []string) error {
 	missing := slices.Clone(others)
-	var unknown []string
-	for _, name := range lost {
-		// A member that never started has no name, so an empty one must not match it.
-		is := func(m etcd.Member) bool { return name != "" && m.Name == name || fmt.Sprintf("%x", m.ID) == name }
-		if !slices.ContainsFunc(others, is) {
-			unknown = append(unknown, name)
+	unknown := false
+	for _, nameOrID := range lost {
+		found, ok := lostMember(others, nameOrID)
+		if !ok {
+			unknown = true
+			continue
 		}
-		missing = slices.DeleteFunc(missing, is)
+		missing = slices.DeleteFunc(missing, func(m etcd.Member) bool { return m.ID == found.ID })
 	}
-	if len(missing) == 0 && len(unknown) == 0 {
+	if len(missing) == 0 && !unknown {
 		return nil
 	}
 	names := make([]string, len(others))
 	for i, m := range others {
 		names[i] = m.Name
-		if m.Name == "" {
+		if found, ok := lostMember(others, m.Name); !ok || found.ID != m.ID {
 			names[i] = fmt.Sprintf("%x", m.ID)
 		}
 	}
 	return refuse(ReasonLostMembers, "etcd's other members are %s, and --lost has to name each of them and no other: --lost %s", strs.And(names), strings.Join(names, ","))
+}
+
+// lostMember returns the one member with the name or else the ID, which is in hex as for etcd.Find.
+// etcd does not keep names unique, although a join refuses one that a member has. A name that several
+// members have stands for none of them, so that each member is confirmed on its own.
+func lostMember(others []etcd.Member, nameOrID string) (etcd.Member, bool) {
+	// A member that never started has no name, so an empty one must not match it.
+	if nameOrID == "" {
+		return etcd.Member{}, false
+	}
+	named := func(m etcd.Member) bool { return m.Name == nameOrID }
+	if i := slices.IndexFunc(others, named); i >= 0 {
+		return others[i], !slices.ContainsFunc(others[i+1:], named)
+	}
+	id, err := strconv.ParseUint(nameOrID, 16, 64)
+	if err != nil {
+		return etcd.Member{}, false
+	}
+	i := slices.IndexFunc(others, func(m etcd.Member) bool { return m.ID == id })
+	if i < 0 {
+		return etcd.Member{}, false
+	}
+	return others[i], true
 }
 
 // runRecovery runs the recovery r and records how it ended. ctx ends when the agent stops.
@@ -402,11 +431,12 @@ func (k *side) runRecovery(ctx context.Context, r *etcdRecovery, p recoveryPlan)
 // recoverEtcd stops the control plane, runs etcd alone with --force-new-cluster until this node is
 // its only member, and then starts the control plane again without the flag.
 //
-// The forced static pod is only on disk while the other three are missing. If the agent dies, the
-// next one therefore finds missing pods and writes all of them without the flag, after it stopped an
-// etcd that still runs with it (replaceForcedEtcd). If the node reboots, the preparation writes them.
-// In both cases the operator runs the recovery again if etcd still has no quorum. Until etcd runs without the flag, no API server runs, so no node can join and be
-// removed again by a restart of the forced etcd.
+// From before the forced etcd starts until it has stopped, its marker keeps everything from writing
+// the usual static pods, also after a failure. No API server runs until then, so no node can join and
+// be removed again by a restart of that etcd. If the agent dies, the next one finds the marker, stops
+// that etcd and writes the pods (replaceForcedEtcd). If the node reboots, the marker is gone and the
+// preparation writes them. In both cases the operator runs the recovery again if etcd still has no
+// quorum.
 //
 // The caller holds the membership lock.
 func (k *side) recoverEtcd(ctx context.Context, r *etcdRecovery, p recoveryPlan) error {
@@ -437,13 +467,17 @@ func (k *side) recoverEtcd(ctx context.Context, r *etcdRecovery, p recoveryPlan)
 		}
 		step("starting the control plane again after a failure: %v", err)
 		// If the kubelet does not restart, another try would block a preparation that it waits for even
-		// longer. The control plane's loop replaces an etcd that still has the flag.
+		// longer.
 		if _, refused := errors.AsType[*Refusal](err); !refused && !errors.Is(err, errKubeletRestart) {
 			if stopErr := k.stopControlPlane(ctx, p.node.cluster); stopErr != nil {
 				log.Printf("kubernetes: recovering etcd: %v", stopErr)
 			}
 		}
-		if renderErr := k.state.RenderStaticPods(); renderErr != nil {
+		switch renderErr := k.state.RenderStaticPods(); {
+		case errors.Is(renderErr, knode.ErrForcedEtcd):
+			// The control plane's loop goes on with replaceForcedEtcd.
+			return fmt.Errorf("%w; the node's control plane is stopped until the agent has stopped the etcd with --%s, which it keeps trying", err, knode.ForceNewClusterFlag)
+		case renderErr != nil:
 			// Not a refusal any more, whatever err is: the node is worse off than before.
 			return fmt.Errorf("%v; the node's control plane is stopped, because its static pods could not be written again: %w", err, renderErr)
 		}
@@ -488,16 +522,14 @@ func (k *side) forceEtcd(ctx context.Context, step func(string, ...any), p recov
 	return true, k.stopControlPlane(ctx, p.node.cluster)
 }
 
-// replaceForcedEtcd stops an etcd that still runs with --force-new-cluster and renders the static
-// pods without the flag. It is what a recovery leaves whose agent died. The kubelet replaces that pod
-// only once it has read its pods from the API server. Until then, a restart of etcd would remove
-// every member that joined meanwhile.
+// replaceForcedEtcd stops an etcd that may still run with --force-new-cluster and renders the static
+// pods without the flag. It is what a recovery leaves whose agent died or could not stop that etcd.
+// The kubelet replaces its pod only once it has read its pods from the API server. After an error the
+// control plane's loop calls it again. Until it succeeds, nothing renders static pods and the node is
+// busy.
 func (k *side) replaceForcedEtcd(ctx context.Context) error {
-	if forced, err := k.hooks.ForcedEtcdRuns(ctx); err != nil {
-		log.Printf("kubernetes: look for an etcd with --%s: %v", knode.ForceNewClusterFlag, err)
-		return nil
-	} else if !forced {
-		return nil
+	if forced, err := k.state.ForcedEtcd(); err != nil || !forced {
+		return err
 	}
 	cp, err := k.controlPlane()
 	if err != nil {
@@ -511,30 +543,21 @@ func (k *side) replaceForcedEtcd(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	if forced, err := k.hooks.ForcedEtcdRuns(ctx); err != nil || !forced {
+	if forced, err := k.state.ForcedEtcd(); err != nil || !forced {
 		return err
 	}
-	k.setReplacing(true)
-	defer k.setReplacing(false)
 	log.Printf("kubernetes: etcd still runs with --%s after an interrupted recovery; starting it without the flag", knode.ForceNewClusterFlag)
-	err = k.stopControlPlane(ctx, cp.cluster)
-	if ctx.Err() != nil {
-		return ctx.Err()
+	if err := k.stopControlPlane(ctx, cp.cluster); err != nil {
+		return err
 	}
-	return errors.Join(err, k.state.RenderStaticPods())
-}
-
-// setReplacing records whether replaceForcedEtcd stops the control plane.
-func (k *side) setReplacing(replacing bool) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.replacing = replacing
+	return k.state.RenderStaticPods()
 }
 
 // stopControlPlane removes the static pods and stops them. The kubelet cannot do this alone: after
 // a restart, it neither stops nor replaces a static pod until it has read its pods from the API
 // server once, and without a quorum there is none. A kubelet that starts without the manifests does
-// not know the pods and leaves them alone, so they can be stopped through containerd.
+// not know the pods and leaves them alone, so they can be stopped through containerd. After that, no
+// etcd with --force-new-cluster runs, and none can start.
 func (k *side) stopControlPlane(ctx context.Context, c k8s.Cluster) error {
 	ctx, cancel := context.WithTimeout(ctx, recoverStopTimeout)
 	defer cancel()
@@ -553,7 +576,10 @@ func (k *side) stopControlPlane(ctx context.Context, c k8s.Cluster) error {
 	if err := k.hooks.StopStaticPods(ctx); err != nil {
 		return fmt.Errorf("stop the control plane: %w", err)
 	}
-	return k.hooks.EtcdStopped(ctx, c)
+	if err := k.hooks.EtcdStopped(ctx, c); err != nil {
+		return err
+	}
+	return k.state.ForcedEtcdStopped()
 }
 
 // waitMember waits until etcd answers with the node's member as a voter and the IDs from before the
@@ -584,14 +610,22 @@ func (k *side) waitMember(ctx context.Context, p recoveryPlan, want func(members
 	})
 }
 
-// recoveryStepLocked returns what a running recovery is doing, or "" when none runs. Ending what an
-// interrupted recovery left counts as one. The caller holds k.mu.
+// recoveryStepLocked returns what a running recovery is doing, or "" when none runs. Stopping an etcd
+// that a recovery left with --force-new-cluster counts as one, but not after a failed preparation: the
+// control plane's loop then waits for the next one, which may need a delivery. The caller holds k.mu.
 func (k *side) recoveryStepLocked() string {
-	if k.replacing {
-		return "starting etcd without --" + knode.ForceNewClusterFlag + " after an interrupted recovery"
+	if k.recovering != nil && k.recovering.running() {
+		return k.recovering.step
 	}
-	if k.recovering == nil || !k.recovering.running() {
+	forced, err := k.state.ForcedEtcd()
+	if err != nil {
+		log.Printf("kubernetes: look for a forced etcd: %v", err)
+	}
+	if !forced {
 		return ""
 	}
-	return k.recovering.step
+	if failure, err := k.state.PreparationError(); err != nil || failure != "" {
+		return ""
+	}
+	return "starting etcd without --" + knode.ForceNewClusterFlag + " after an interrupted recovery"
 }

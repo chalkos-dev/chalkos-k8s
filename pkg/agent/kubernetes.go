@@ -55,8 +55,6 @@ type side struct {
 	renewal renewalRestart
 	// recovering is the last recovery of etcd since the agent started. It is nil if there was none.
 	recovering *etcdRecovery
-	// replacing is set while replaceForcedEtcd stops the control plane.
-	replacing bool
 	// split describes how the node's etcd and the other control planes' belong to different
 	// clusters. It is empty when they do not.
 	split string
@@ -114,8 +112,6 @@ type Hooks struct {
 	// StopStaticPods stops the control plane's pods through the container runtime. Their manifests
 	// are gone, and the kubelet was restarted since.
 	StopStaticPods func(ctx context.Context) error
-	// ForcedEtcdRuns reports whether an etcd with --force-new-cluster runs.
-	ForcedEtcdRuns func(ctx context.Context) (bool, error)
 	// EtcdStopped waits until the node's etcd has stopped after its static pod was removed.
 	EtcdStopped func(ctx context.Context, c k8s.Cluster) error
 	// EtcdLogf logs side effects of chalkd's etcd clients, such as a leadership they handed off or
@@ -281,9 +277,6 @@ func newSide(o Options) *side {
 	}
 	if h.StopStaticPods == nil {
 		h.StopStaticPods = k.stopStaticPods
-	}
-	if h.ForcedEtcdRuns == nil {
-		h.ForcedEtcdRuns = k.forcedEtcdRuns
 	}
 	if h.EtcdStopped == nil {
 		h.EtcdStopped = etcdStopped

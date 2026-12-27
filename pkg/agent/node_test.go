@@ -61,8 +61,6 @@ func kubernetesNode(t *testing.T, kind string, share bool) *testNode {
 			ClusterAnswers:    kubernetestest.NoClusterAnswers,
 			CheckControlPlane: kubernetestest.ControlPlaneCurrent,
 			APIClient:         kubernetestest.EmptyAPIServer,
-			// Without this, the agent would ask the containerd of the machine that runs the tests.
-			ForcedEtcdRuns: func(context.Context) (bool, error) { return false, nil },
 		},
 	})
 	t.Cleanup(n.Stop)

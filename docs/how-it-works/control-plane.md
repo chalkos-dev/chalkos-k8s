@@ -275,13 +275,14 @@ ID. The agent of that node does it in the background, because it takes longer th
 
 etcd runs alone in step 3 because every start with the flag drops all other members. If the API
 server ran beside it, another control plane could join, and the next restart of etcd would remove it
-again. The static pod with the flag is therefore on disk only while the other three are missing. If
-the agent dies in the middle, the next one stops an etcd that still runs with the flag, which it
-finds through containerd by an annotation of the pod, and renders all static pods without it. If the
-node reboots, `/run` is empty and `k8s-prepare` renders
-the static pods. Nothing on VAR says that a recovery ran, so none resumes on its own, and the
-operator runs the command again. Until it has written the usual static pods, the agent holds the
-lock on the control plane's files, so neither a renewal nor a preparation renders the static pods.
+again. The static pod with the flag is therefore on disk only while the other three are missing. The
+file `/run/k8s/etcd-forced` marks this from before etcd starts with the flag until the agent has
+seen it stop. While the file exists, neither the agent nor `k8s-prepare` renders the usual static
+pods. If the agent dies in the middle, the next one finds the file, stops that etcd and renders all
+static pods without the flag. If the node reboots, `/run` is empty and `k8s-prepare` renders the
+static pods. Nothing on VAR says that a recovery ran, so none resumes on its own, and the operator
+runs the command again. While a recovery runs, the agent holds the lock on the control plane's
+files, so neither a renewal nor a preparation renders the static pods.
 
 The agent stops the pods itself because the kubelet may not. After its start, a kubelet neither
 stops nor replaces a static pod until it has read its pods from the API server once. If the node
@@ -293,9 +294,11 @@ longer listens. The node's other pods keep running.
 If another member answers in step 2, the agent renders the usual static pods again, and the hook
 answers `MEMBER_ANSWERS`. If anything else in step 2, step 3 or the stop in step 4 fails, the agent
 stops the control plane again, renders the usual static pods, and the hook answers `DENIED` with the
-reason `RECOVERY_FAILED`. It does not answer `RETRY`, because chalkctl would then start the recovery
-over on its own. etcd removes the other members as soon as it starts with the flag, so after a
-failure in step 3 or 4 the message warns that they may be gone already.
+reason `RECOVERY_FAILED`. If an etcd that got the flag cannot be stopped, the control plane stays
+stopped, the node stays busy and the agent keeps trying. The hook does not answer `RETRY`, because
+chalkctl would then start the recovery over on its own. etcd removes the other members as soon as it
+starts with the flag, so after a failure in step 3 or 4 the message warns that they may be gone
+already.
 
 The cluster ID stays, so the one in chalkctl's secrets file stays valid and the lost control planes
 can be reinstalled and join. For the same reason, nothing can tell two clusters apart if the others

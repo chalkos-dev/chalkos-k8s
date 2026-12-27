@@ -32,9 +32,6 @@ const (
 	// CertificatesAnnotation has a hash of the certificates a pod mounts, so the kubelet replaces
 	// the pod when they are issued again.
 	CertificatesAnnotation = "chalkos.dev/certificates"
-	// ForcedEtcdAnnotation marks an etcd that runs with --force-new-cluster. The kubelet passes it on
-	// to the pod's sandbox, where the agent finds an etcd that still runs with the flag.
-	ForcedEtcdAnnotation = "chalkos.dev/force-new-cluster"
 )
 
 // StaticPods renders the static pods by file name.

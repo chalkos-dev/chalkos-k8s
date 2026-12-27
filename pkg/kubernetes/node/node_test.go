@@ -4,6 +4,7 @@ package node
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/json"
@@ -758,10 +759,9 @@ func TestRenderJoiningEtcd(t *testing.T) {
 	}
 }
 
-// The forced etcd is the only static pod on disk and differs from the normal one only by the flag and
-// the annotation that marks it. It counts as stale, also when the other pods are there. The cluster
-// file does not keep the flag, so everything that renders the static pods later, such as
-// an agent that starts, writes all of them without it.
+// The forced etcd is the only static pod on disk and differs from the normal one only by the flag.
+// Nothing writes the others until that etcd is recorded as stopped. The cluster file does not keep the
+// flag, so everything that renders the static pods later writes all of them without it.
 func TestRenderForcedEtcd(t *testing.T) {
 	etcdFlags := func(t *testing.T, s State) []string {
 		t.Helper()
@@ -801,13 +801,6 @@ func TestRenderForcedEtcd(t *testing.T) {
 			}
 			const force = "--force-new-cluster=true"
 			flags := etcdFlags(t, s)
-			pods, err := s.StaticPods()
-			if err != nil {
-				t.Fatal(err)
-			}
-			if pods["etcd"].Annotations[manifests.ForcedEtcdAnnotation] == "" {
-				t.Error("the forced etcd is not marked as such")
-			}
 			without := slices.DeleteFunc(slices.Clone(flags), func(flag string) bool { return flag == force })
 			if len(flags) != len(normalFlags)+1 || !slices.Equal(without, normalFlags) {
 				t.Errorf("the forced etcd runs %v, want %v and %s", flags, normalFlags, force)
@@ -816,15 +809,37 @@ func TestRenderForcedEtcd(t *testing.T) {
 				t.Error("the cluster file changed")
 			}
 
-			// An agent that died while it wrote the pods without the flag can leave the forced one
-			// among the others.
-			for name, content := range normal {
-				if name != "etcd.json" {
-					write(t, filepath.Join(s.Manifests(), name), string(content))
+			certificates, err := readDir(s.PKI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, render := range map[string]func() error{
+				"RenderStaticPods":  s.RenderStaticPods,
+				"RefreshStaticPods": s.RefreshStaticPods,
+				"RenewControlPlane": func() error {
+					return s.RenewControlPlane(t.Context(), time.Now(), func(context.Context) error { return nil })
+				},
+			} {
+				if err := render(); !errors.Is(err, ErrForcedEtcd) {
+					t.Errorf("%s() = %v, want %v", name, err, ErrForcedEtcd)
 				}
 			}
-			if stale, err := s.StaticPodsStale(); err != nil || !stale {
-				t.Errorf("stale %v, %v with a forced etcd, want true", stale, err)
+			// The kubelet waits for the preparation, and the stop of that etcd for the kubelet.
+			if err := s.Prepare(time.Now(), picked, nil); err != nil {
+				t.Errorf("Prepare() = %v", err)
+			}
+			if pods := staticPods(t, s); !slices.Equal(pods, []string{"etcd.json"}) || !slices.Equal(etcdFlags(t, s), flags) {
+				t.Errorf("static pods %v, want the forced etcd alone", pods)
+			}
+			if after, err := readDir(s.PKI); err != nil || !maps.EqualFunc(after, certificates, bytes.Equal) {
+				t.Errorf("the certificates changed (%v)", err)
+			}
+
+			if err := s.RemoveStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ForcedEtcdStopped(); err != nil {
+				t.Fatal(err)
 			}
 			if err := s.RefreshStaticPods(); err != nil {
 				t.Fatal(err)

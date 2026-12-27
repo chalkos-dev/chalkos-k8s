@@ -338,7 +338,7 @@ func TestAddonsAppliedByTheRunningLoop(t *testing.T) {
 			Hooks: Hooks{
 				Addons: h.Addons, Objects: h.Objects, ControlPlane: controlPlane, Node: h.Node, Pods: h.Pods,
 				EtcdEndpoints: h.EtcdEndpoints, ClusterAnswers: h.ClusterAnswers,
-				CheckControlPlane: h.CheckControlPlane, APIClient: h.APIClient, ForcedEtcdRuns: h.ForcedEtcdRuns,
+				CheckControlPlane: h.CheckControlPlane, APIClient: h.APIClient,
 			},
 		})}
 		t.Cleanup(again.Stop)

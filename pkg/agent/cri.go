@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -33,19 +32,18 @@ const (
 	staticPodGrace = 30 * time.Second
 	// stopPodsTimeout bounds stopping all of the control plane's pods.
 	stopPodsTimeout = 2 * time.Minute
-	// listPodsTimeout bounds one look at the control plane's pods.
-	listPodsTimeout = 10 * time.Second
 )
 
 // stopStaticPods stops the pods of the control plane through containerd and waits until none runs.
 // Their manifests must be gone and the kubelet restarted since. Otherwise the kubelet starts them
 // again.
 func (k *side) stopStaticPods(ctx context.Context) error {
-	client, closeClient, err := k.dialContainerd()
+	conn, err := grpc.NewClient("unix://"+k.o.ContainerdSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		return err
 	}
-	defer closeClient()
+	defer conn.Close()
+	client := runtime.NewRuntimeServiceClient(conn)
 	ctx, cancel := context.WithTimeout(ctx, stopPodsTimeout)
 	defer cancel()
 	return poll.UntilDone(ctx, "", k.timing.Poll, func(ctx context.Context) error {
@@ -67,38 +65,10 @@ func (k *side) stopStaticPods(ctx context.Context) error {
 	})
 }
 
-// forcedEtcdRuns reports whether an etcd with --force-new-cluster runs, as RenderForcedEtcd starts it.
-// The manifests on disk do not tell, because the kubelet may not have replaced the pod yet.
-func (k *side) forcedEtcdRuns(ctx context.Context) (bool, error) {
-	client, closeClient, err := k.dialContainerd()
-	if err != nil {
-		return false, err
-	}
-	defer closeClient()
-	ctx, cancel := context.WithTimeout(ctx, listPodsTimeout)
-	defer cancel()
-	pods, err := runningStaticPods(ctx, client)
-	if err != nil {
-		return false, fmt.Errorf("list the control plane's pods: %w", err)
-	}
-	return slices.ContainsFunc(pods, func(p staticPod) bool { return p.forcedEtcd }), nil
-}
-
-// dialContainerd returns a client for containerd's CRI and the function that closes it.
-func (k *side) dialContainerd() (runtime.RuntimeServiceClient, func(), error) {
-	conn, err := grpc.NewClient("unix://"+k.o.ContainerdSocket, grpc.WithTransportCredentials(insecure.NewCredentials()))
-	if err != nil {
-		return nil, nil, err
-	}
-	return runtime.NewRuntimeServiceClient(conn), func() { conn.Close() }, nil
-}
-
 // staticPod is a pod of the control plane as containerd knows it, with its running containers.
 type staticPod struct {
 	name, sandbox string
 	containers    []string
-	// forcedEtcd is set for an etcd that runs with --force-new-cluster.
-	forcedEtcd bool
 }
 
 // runningStaticPods returns the control plane's static pods whose sandbox or a container runs.
@@ -124,7 +94,7 @@ func runningStaticPods(ctx context.Context, client runtime.RuntimeServiceClient)
 		if s.State != runtime.PodSandboxState_SANDBOX_READY && len(containers.Containers) == 0 {
 			continue
 		}
-		p := staticPod{name: s.GetMetadata().GetName(), sandbox: s.Id, forcedEtcd: s.Annotations[manifests.ForcedEtcdAnnotation] != ""}
+		p := staticPod{name: s.GetMetadata().GetName(), sandbox: s.Id}
 		for _, c := range containers.Containers {
 			p.containers = append(p.containers, c.Id)
 		}

@@ -29,9 +29,7 @@ type fakeSandbox struct {
 	name, namespace string
 	labels          map[string]string
 	// source is where the kubelet read the pod from: file, or api for the API server.
-	source string
-	// forced is set for an etcd with --force-new-cluster.
-	forced     bool
+	source     string
 	ready      bool
 	containers []*fakeContainer
 	// lists is how many more times the pod is listed as running after it was stopped.
@@ -101,9 +99,6 @@ func (f *fakeCRI) ListPodSandbox(_ context.Context, req *runtime.ListPodSandboxR
 			s.lists--
 		}
 		annotations := map[string]string{"kubernetes.io/config.source": s.source}
-		if s.forced {
-			annotations["chalkos.dev/force-new-cluster"] = "true"
-		}
 		resp.Items = append(resp.Items, &runtime.PodSandbox{
 			Id: s.id(), Metadata: &runtime.PodSandboxMetadata{Name: s.name, Namespace: s.namespace}, State: state,
 			Labels: labels, Annotations: annotations,
@@ -246,33 +241,6 @@ func TestStopStaticPodsWaitsUntilTheyAreGone(t *testing.T) {
 	defer cri.mu.Unlock()
 	if etcd.ready || etcd.lists != 0 || etcd.containers[0].running || cri.failStops != 0 {
 		t.Errorf("returned while containerd still lists etcd as running: %+v", etcd)
-	}
-}
-
-// ForcedEtcdRuns finds an etcd that runs with --force-new-cluster by the annotation of its sandbox. One
-// that ended, as before a reboot, does not count.
-func TestForcedEtcdRuns(t *testing.T) {
-	t.Parallel()
-	normal, forced, ended := staticSandbox("etcd", "etcd"), staticSandbox("etcd", "etcd"), staticSandbox("etcd", "etcd")
-	forced.forced, ended.forced = true, true
-	ended.name = "etcd-before"
-	ended.ready, ended.containers[0].running = false, false
-	for name, tc := range map[string]struct {
-		sandboxes []*fakeSandbox
-		want      bool
-	}{
-		"no pod":                        {nil, false},
-		"the usual etcd":                {[]*fakeSandbox{normal}, false},
-		"a forced etcd":                 {[]*fakeSandbox{forced}, true},
-		"the usual etcd after a forced": {[]*fakeSandbox{ended, normal}, false},
-	} {
-		_, socket := serveCRI(t, tc.sandboxes...)
-		if got, err := criNode(t, socket).hooks.ForcedEtcdRuns(context.Background()); err != nil || got != tc.want {
-			t.Errorf("%s: %v, %v, want %v", name, got, err, tc.want)
-		}
-	}
-	if _, err := criNode(t, filepath.Join(t.TempDir(), "none.sock")).hooks.ForcedEtcdRuns(context.Background()); err == nil {
-		t.Error("no error without a containerd")
 	}
 }
 

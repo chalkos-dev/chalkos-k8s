@@ -74,6 +74,10 @@ func (p Paths) PrepareError() string { return filepath.Join(p.RunDir, "prepare.e
 // that are still being written.
 func (p Paths) PreparedMarker() string { return filepath.Join(p.RunDir, "prepared") }
 
+// ForcedEtcdMarker marks that an etcd with --force-new-cluster may run. A reboot ends that etcd and
+// empties RunDir.
+func (p Paths) ForcedEtcdMarker() string { return filepath.Join(p.RunDir, "etcd-forced") }
+
 // LeftMarker marks that the node left etcd. It can join the cluster again only after a reinstall.
 func (p Paths) LeftMarker() string { return filepath.Join(p.StateDir, "left") }
 

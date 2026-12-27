@@ -200,9 +200,9 @@ machines off for good first: [Recover from the last control
 plane](../k8s/ha-control-plane.md#recover-from-the-last-control-plane) says why, what is lost, and
 how the others join again.
 
-`--lost` has to name every other member, by name or by ID in hex, and no other. It confirms that
-none of them comes back. If etcd has no quorum and none of the others answers, a command without
-`--lost` is refused with the list to give.
+`--lost` has to name every other member, by name or by ID in hex, and no other. If two members have
+the same name, give their IDs. The list confirms that none of them comes back. If etcd has no quorum
+and none of the others answers, a command without `--lost` is refused with the list to give.
 
 | Flag | Type | Default | Description |
 | --- | --- | --- | --- |
@@ -221,7 +221,7 @@ The node answers
 `etcd <id> runs on <node> alone; removed <members>; reinstall their machines before they join again, and never start their old disks`.
 A refusal changes nothing on the node, apart from `RECOVERY_FAILED` and a `MEMBER_ANSWERS` that
 comes after the control plane was stopped. After these two, the agent writes the usual static pods
-again, unless the message says that it could not. The reasons:
+again, unless the message says that the control plane is stopped. The reasons:
 
 | Reason | Cause | What to do |
 | --- | --- | --- |
@@ -232,7 +232,7 @@ again, unless the message says that it could not. The reasons:
 | `QUORUM` | etcd still answers a request that needs a quorum, or the node's member knows a leader. | Remove a lost member with [`etcd-remove-member`](#etcd-remove-member). |
 | `MEMBER_ANSWERS` | Another member accepts a connection at one of its etcd addresses, or an API server is ready at the cluster's endpoint. | Power the machine the message names off for good, or bring it back into the cluster. If an API server is ready at the endpoint, the cluster still runs elsewhere, so do not recover. |
 | `LOST_MEMBERS` | `--lost` does not name exactly the other members, or a recovery with another `--lost` runs. | Check that each member the message names is gone, then pass the list it gives. |
-| `RECOVERY_FAILED` | The recovery started and did not finish. The message says why. | Keep the lost machines off and run the command again, as chalkctl does not repeat it on its own. If the message says that etcd may already have removed the others, never start their old disks again. If it begins with `etcd has this node as its only member now`, the recovery took effect and only the start of the control plane or etcd is still open. If it says that the node's control plane is stopped, fix the cause and reboot the node first. |
+| `RECOVERY_FAILED` | The recovery started and did not finish. The message says why. | Keep the lost machines off and run the command again, as chalkctl does not repeat it on its own. If the message says that etcd may already have removed the others, never start their old disks again. If it begins with `etcd has this node as its only member now`, the recovery took effect and only the start of the control plane or etcd is still open. If it says that the node's control plane is stopped until the agent has stopped etcd, the agent keeps trying, and deliveries wait meanwhile. If it says that the static pods could not be written, or the agent does not get further, fix the cause and power-cycle the machine first. `chalkctl node reboot` refuses, because the cluster is not healthy. |
 
 The checks run in this order, so a wrong `--lost` shows only once no other member answers. If the
 node's own etcd does not answer, the hook answers `RETRY` with `this node's etcd does not answer`.

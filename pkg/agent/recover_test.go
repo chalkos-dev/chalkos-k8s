@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,6 +32,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/etcd/etcdtest"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/kubetest"
+	knode "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/node"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
 	"github.com/chalkos-dev/chalkos/pkg/poll"
@@ -73,7 +75,6 @@ func runNode(t *testing.T, s *testNode, process etcdProcess) *nodeRuntime {
 	k.hooks.RestartKubelet = n.restartKubelet
 	k.hooks.StopStaticPods = n.stopStaticPods
 	k.hooks.EtcdStopped = n.etcdStopped
-	k.hooks.ForcedEtcdRuns = n.forcedEtcdRuns
 	k.hooks.EndpointReady = func(context.Context, k8s.Cluster, kpki.Secrets) bool { return false }
 	k.timing.Poll = 10 * time.Millisecond
 	ended := make(chan struct{})
@@ -167,10 +168,10 @@ func (n *nodeRuntime) etcdStopped(context.Context, k8s.Cluster) error {
 	return nil
 }
 
-func (n *nodeRuntime) forcedEtcdRuns(context.Context) (bool, error) {
+func (n *nodeRuntime) forcedEtcdRuns() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.running && n.forced, nil
+	return n.running && n.forced
 }
 
 func (n *nodeRuntime) called() []string {
@@ -639,7 +640,8 @@ func TestCheckLost(t *testing.T) {
 		"one too many":       {[]string{"cp2", "3c", "n1"}, false},
 		"a mistyped name":    {[]string{"cp3", "3c"}, false},
 		// chalkctl passes an empty name for --lost cp2, with a comma at the end.
-		"an empty name": {[]string{"cp2", ""}, false},
+		"an empty name":                 {[]string{"cp2", ""}, false},
+		"IDs as etcd-remove-member has": {[]string{"0000000000000002B", "003C"}, true},
 	} {
 		err := checkLost(others, tc.lost)
 		if tc.ok && err != nil {
@@ -647,6 +649,28 @@ func TestCheckLost(t *testing.T) {
 		}
 		if !tc.ok && (!refused(err, ReasonLostMembers) || !strings.Contains(err.Error(), "--lost cp2,3c")) {
 			t.Errorf("%s: %v, want a refusal that names the members", name, err)
+		}
+	}
+}
+
+// Each entry of --lost confirms one member. A name that two members have therefore does not confirm
+// both, and one that is another member's ID does not confirm that one too. The refusal lists what the
+// command accepts.
+func TestCheckLostConfirmsOneMemberEach(t *testing.T) {
+	for name, tc := range map[string]struct {
+		others   []etcd.Member
+		lost     []string
+		accepted string
+	}{
+		"a name twice":            {[]etcd.Member{{ID: 0x2b, Name: "cp2"}, {ID: 0x3c, Name: "cp2"}}, []string{"cp2"}, "2b,3c"},
+		"a name twice and one ID": {[]etcd.Member{{ID: 0x2b, Name: "cp2"}, {ID: 0x3c, Name: "cp2"}}, []string{"cp2", "3c"}, "2b,3c"},
+		"a name that is an ID":    {[]etcd.Member{{ID: 0x2b, Name: "3c"}, {ID: 0x3c, Name: "cp3"}}, []string{"3c"}, "3c,cp3"},
+	} {
+		if err := checkLost(tc.others, tc.lost); !refused(err, ReasonLostMembers) || !strings.HasSuffix(err.Error(), "--lost "+tc.accepted) {
+			t.Errorf("%s: %v, want a refusal that asks for %s", name, err, tc.accepted)
+		}
+		if err := checkLost(tc.others, strings.Split(tc.accepted, ",")); err != nil {
+			t.Errorf("%s: %v for the list from the refusal", name, err)
 		}
 	}
 }
@@ -918,6 +942,115 @@ func TestEtcdRecoverFailsAfterTheForcedEtcd(t *testing.T) {
 	}
 }
 
+// While the forced etcd cannot be stopped, no static pod is written, because a control plane that joins
+// would be removed by that etcd's next start. The node stays busy and no renewal starts, until the
+// control plane's loop has stopped it and starts the usual pods.
+func TestEtcdRecoverCannotStopTheForcedEtcd(t *testing.T) {
+	t.Parallel()
+	for name, breaks := range map[string]func(s *testNode, node *nodeRuntime, broken func() bool){
+		"etcd still listens": func(s *testNode, node *nodeRuntime, broken func() bool) {
+			// etcd's container is gone by the time this is asked, so it remembers the forced one.
+			var listens atomic.Bool
+			node.onStop = func(context.Context) error {
+				node.mu.Lock()
+				defer node.mu.Unlock()
+				listens.Store(listens.Load() || node.forced)
+				return nil
+			}
+			s.k.hooks.EtcdStopped = func(ctx context.Context, c k8s.Cluster) error {
+				if listens.Load() && broken() {
+					return errors.New("etcd still listens")
+				}
+				return node.etcdStopped(ctx, c)
+			}
+		},
+		"containerd is off": func(_ *testNode, node *nodeRuntime, broken func() bool) {
+			node.onStop = func(context.Context) error {
+				if broken() {
+					return errors.New("containerd is off")
+				}
+				return nil
+			}
+		},
+		"the kubelet does not restart": func(s *testNode, node *nodeRuntime, broken func() bool) {
+			s.k.hooks.RestartKubelet = func(ctx context.Context) error {
+				if broken() {
+					return errors.New("the kubelet is stuck")
+				}
+				return node.restartKubelet(ctx)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s, _, node := lastNode(t)
+			before := manifestsOf(t, s)
+			var repaired atomic.Bool
+			breaks(s, node, func() bool {
+				forced, err := s.k.state.ForcedEtcd()
+				return err == nil && forced && !repaired.Load()
+			})
+			// This test calls what the loop does.
+			s.k.stopped = true
+			_, err := recoverWithin(s, time.Minute, "cp2", "cp3")
+			if !refused(err, ReasonRecoveryFailed) || !strings.Contains(err.Error(), "never start their old disks") || !strings.Contains(err.Error(), "the node's control plane is stopped until the agent has stopped the etcd with --force-new-cluster") {
+				t.Errorf("%v, want a failed recovery that says so", err)
+			}
+			checkStopped := func(when string) {
+				t.Helper()
+				if pods := manifestsOf(t, s); len(pods) != 0 {
+					t.Errorf("%s: wrote %v", when, slices.Sorted(maps.Keys(pods)))
+				}
+				if busy := agentOf(s).Busy(); !strings.Contains(busy, "starting etcd without --force-new-cluster") {
+					t.Errorf("%s: busy %q", when, busy)
+				}
+				if due, _, err := s.k.controlPlaneDue(time.Now()); err != nil || due {
+					t.Errorf("%s: a renewal is due: %v, %v", when, due, err)
+				}
+			}
+			// The recovery gives its answer just before it releases the lock.
+			testwait.Eventually(t, "the recovery to release the membership lock", s.k.membership.TryLock)
+			s.k.membership.Unlock()
+			checkStopped("after the recovery")
+			if _, err := agentOf(s).Bootstrap(context.Background()); !errors.Is(err, knode.ErrForcedEtcd) {
+				t.Errorf("a repeated bootstrap: %v, want %v", err, knode.ErrForcedEtcd)
+			}
+			checkStopped("after a repeated bootstrap")
+			if err := s.k.replaceForcedEtcd(context.Background()); err == nil {
+				t.Error("replaceForcedEtcd() succeeded although etcd was not stopped")
+			}
+			checkStopped("after another try")
+			if _, err := recoverWithin(s, time.Minute, "cp2", "cp3"); err == nil || refused(err, ReasonOwnMember) || !strings.Contains(err.Error(), "etcd still runs with --force-new-cluster") {
+				t.Errorf("another request: %v, want a temporary error", err)
+			}
+
+			repaired.Store(true)
+			if err := s.k.replaceForcedEtcd(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			checkNormalPods(t, s, before)
+			if busy := agentOf(s).Busy(); busy != "" {
+				t.Errorf("busy %q afterwards", busy)
+			}
+		})
+	}
+}
+
+// A request that comes while the agent stops starts no recovery, for which nothing would wait.
+func TestEtcdRecoverAfterTheAgentStopped(t *testing.T) {
+	t.Parallel()
+	s, _, node := lastNode(t)
+	before := manifestsOf(t, s)
+	s.k.endLife()
+	if _, err := recoverWithin(s, time.Minute, "cp2", "cp3"); err == nil || refused(err, ReasonRecoveryFailed) || !strings.Contains(err.Error(), "the node's agent is stopping") {
+		t.Errorf("%v, want a temporary error", err)
+	}
+	if calls := node.called(); len(calls) != 0 || s.k.recovering != nil {
+		t.Errorf("a recovery started: %q", calls)
+	}
+	checkNormalPods(t, s, before)
+}
+
 // The kubelet's restart waits for a preparation, and that for the lock which the recovery holds. If it
 // fails, the recovery writes the static pods again and releases the lock without a second try.
 func TestEtcdRecoverKubeletDoesNotRestart(t *testing.T) {
@@ -995,8 +1128,8 @@ func forcedNode(t *testing.T) (*testNode, *nodeRuntime, map[string]string) {
 	return s, node, before
 }
 
-// While the agent replaces a forced etcd, deliveries wait and no renewal starts. If the stop fails, the
-// normal static pods are there again, and the error makes the control plane's loop try again.
+// While the agent replaces a forced etcd, deliveries wait and no renewal starts. If the stop fails, it
+// writes no static pods, and the error makes the control plane's loop try again.
 func TestReplaceForcedEtcdFails(t *testing.T) {
 	t.Parallel()
 	s, node, before := forcedNode(t)
@@ -1009,13 +1142,85 @@ func TestReplaceForcedEtcdFails(t *testing.T) {
 		}
 		return errors.New("containerd is off")
 	}
-	if err := s.k.replaceForcedEtcd(context.Background()); err == nil || !strings.Contains(err.Error(), "containerd is off") {
-		t.Errorf("replaceForcedEtcd() = %v, want the failed stop", err)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	if err := s.k.runControlPlaneOnce(ctx, func(int) {}); err == nil || !strings.Contains(err.Error(), "containerd is off") {
+		t.Errorf("runControlPlaneOnce() = %v, want the failed stop", err)
+	}
+	if pods := manifestsOf(t, s); len(pods) != 0 {
+		t.Errorf("wrote %v although etcd was not stopped", slices.Sorted(maps.Keys(pods)))
+	}
+	if busy := agentOf(s).Busy(); !strings.Contains(busy, "starting etcd without --force-new-cluster") {
+		t.Errorf("busy %q before the next try", busy)
+	}
+	node.mu.Lock()
+	node.onStop = nil
+	node.mu.Unlock()
+	if err := s.k.replaceForcedEtcd(context.Background()); err != nil {
+		t.Errorf("the next try: %v", err)
 	}
 	if busy := agentOf(s).Busy(); busy != "" {
 		t.Errorf("busy %q afterwards", busy)
 	}
 	checkNormalPods(t, s, before)
+}
+
+// After a failed preparation the loop cannot replace the forced etcd. The delivery that repairs it must
+// not wait then. Once it did, the loop goes on.
+func TestReplaceForcedEtcdAfterAFailedPreparation(t *testing.T) {
+	t.Parallel()
+	s, _, before := forcedNode(t)
+	prepared := readFile(t, s.k.state.PreparedMarker())
+	if err := os.Remove(s.k.state.PreparedMarker()); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s.k.state.PrepareError(), "no address matches\n")
+	if err := s.k.runControlPlaneOnce(context.Background(), func(int) {}); !errors.Is(err, knode.ErrNotPrepared) {
+		t.Errorf("runControlPlaneOnce() = %v, want %v", err, knode.ErrNotPrepared)
+	}
+	if busy := agentOf(s).Busy(); busy != "" {
+		t.Errorf("busy %q after a failed preparation", busy)
+	}
+	if err := s.k.state.RenderStaticPods(); !errors.Is(err, knode.ErrForcedEtcd) {
+		t.Errorf("RenderStaticPods() = %v, want %v", err, knode.ErrForcedEtcd)
+	}
+	if err := os.Remove(s.k.state.PrepareError()); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s.k.state.PreparedMarker(), prepared)
+	if busy := agentOf(s).Busy(); busy == "" {
+		t.Error("not busy once the node is prepared again")
+	}
+	if err := s.k.replaceForcedEtcd(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	checkNormalPods(t, s, before)
+}
+
+// A node that leaves etcd stops a forced etcd too, and is not busy with it afterwards.
+func TestLeaveStopsAForcedEtcd(t *testing.T) {
+	t.Parallel()
+	s, node, _ := forcedNode(t)
+	cp, err := s.k.controlPlane()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// etcd ended, and the kubelet does not start it again before the leave removes its pod.
+	node.mu.Lock()
+	node.paused = true
+	node.mu.Unlock()
+	if err := node.stopStaticPods(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.k.finishLeave(context.Background(), cp.cluster, cp.name); err != nil {
+		t.Fatal(err)
+	}
+	if forced, err := s.k.state.ForcedEtcd(); err != nil || forced {
+		t.Errorf("a forced etcd may still run: %v, %v", forced, err)
+	}
+	if busy := agentOf(s).Busy(); busy != "" {
+		t.Errorf("busy %q after the leave", busy)
+	}
 }
 
 // An agent that stops writes no static pods for an etcd that it did not stop.
@@ -1044,10 +1249,7 @@ func TestReplaceForcedEtcdDuringARecovery(t *testing.T) {
 		_, err := recoverWithin(s, time.Minute, "cp2", "cp3")
 		recovered <- err
 	}()
-	testwait.Eventually(t, "the forced etcd", func() bool {
-		runs, _ := node.forcedEtcdRuns(context.Background())
-		return runs
-	})
+	testwait.Eventually(t, "the forced etcd", node.forcedEtcdRuns)
 	tried := closedAfterWriting(t, filepath.Join(s.k.state.RunDir, ".pki.lock"))
 	replaced := make(chan error, 1)
 	go func() { replaced <- s.k.replaceForcedEtcd(context.Background()) }()
@@ -1072,21 +1274,6 @@ func TestReplaceForcedEtcdDuringARecovery(t *testing.T) {
 		t.Error(err)
 	}
 	node.wantCalls(0, recoverCalls)
-}
-
-// Without an answer from containerd the control plane's loop still starts, but nobody claims that
-// nothing is left to recover.
-func TestForcedEtcdUnknown(t *testing.T) {
-	t.Parallel()
-	s, f, _ := lastNode(t)
-	s.k.hooks.ForcedEtcdRuns = func(context.Context) (bool, error) { return false, errors.New("containerd is off") }
-	f.members, f.quorum = f.members[:1], true
-	if _, err := recoverWithin(s, time.Minute, "cp2", "cp3"); err == nil || refused(err, ReasonOwnMember) || !strings.Contains(err.Error(), "containerd is off") {
-		t.Errorf("a request: %v, want a temporary error", err)
-	}
-	if err := s.k.replaceForcedEtcd(context.Background()); err != nil {
-		t.Errorf("replaceForcedEtcd() = %v", err)
-	}
 }
 
 // A certificate check during a recovery finds the static pods missing. It must not issue new
@@ -1199,9 +1386,10 @@ func TestEtcdRecoverMemberReturns(t *testing.T) {
 	}
 }
 
-// If the agent stops while only the forced etcd is on disk, the next agent writes all static pods
-// without the flag. If that etcd runs already, the next agent stops it first, because the kubelet may
-// not replace it. Until then a new request does not claim that nothing is left to do.
+// If the agent stops while only the forced etcd is on disk, the next agent stops that etcd, because the
+// kubelet may not replace it, and writes all static pods without the flag. It does so too if that etcd
+// does not run yet, because the kubelet may be about to start it. Until then a new request does not
+// claim that nothing is left to do, deliveries wait and no renewal starts.
 func TestEtcdRecoverInterrupted(t *testing.T) {
 	t.Parallel()
 	for name, etcdRuns := range map[string]bool{"before etcd runs": false, "while the forced etcd runs": true} {
@@ -1229,10 +1417,7 @@ func testEtcdRecoverInterrupted(t *testing.T, etcdRuns bool) {
 		pods := manifestsOf(t, s)
 		return len(pods) == 1 && strings.Contains(pods["etcd.json"], "--force-new-cluster")
 	}
-	testwait.Eventually(t, "the forced etcd", func() bool {
-		runs, _ := node.forcedEtcdRuns(context.Background())
-		return forced() && runs == etcdRuns
-	})
+	testwait.Eventually(t, "the forced etcd", func() bool { return forced() && node.forcedEtcdRuns() == etcdRuns })
 	s.Stop()
 	if err := <-asked; err == nil {
 		t.Error("the interrupted recovery succeeded")
@@ -1247,21 +1432,35 @@ func testEtcdRecoverInterrupted(t *testing.T, etcdRuns bool) {
 	t.Cleanup(next.Stop)
 	first := len(node.called())
 	want := append(slices.Clone(stopCalls), "start etcd")
-	if etcdRuns {
-		f.mu.Lock()
-		f.quorum = true
-		f.mu.Unlock()
-		if _, err := recoverWithin(next, time.Minute, "cp2", "cp3"); err == nil || refused(err, ReasonOwnMember) || !strings.Contains(err.Error(), "etcd still runs with --force-new-cluster") {
-			t.Errorf("a request while the forced etcd still runs: %v, want a temporary error", err)
-		}
+	f.mu.Lock()
+	f.quorum, f.onForce = true, nil
+	f.mu.Unlock()
+	if _, err := recoverWithin(next, time.Minute, "cp2", "cp3"); err == nil || refused(err, ReasonOwnMember) || !strings.Contains(err.Error(), "etcd still runs with --force-new-cluster") {
+		t.Errorf("a request before the forced etcd was stopped: %v, want a temporary error", err)
 	}
+	if busy := agentOf(next).Busy(); !strings.Contains(busy, "starting etcd without --force-new-cluster") {
+		t.Errorf("the next agent is busy %q", busy)
+	}
+	if due, _, err := next.k.controlPlaneDue(time.Now()); err != nil || due {
+		t.Errorf("a renewal is due for the next agent: %v, %v", due, err)
+	}
+	node.mu.Lock()
+	node.paused = false
+	node.mu.Unlock()
 	next.k.startLoops()
 	checkControlPlaneStarts(t, next)
 	checkNormalPods(t, next, before)
 	if etcdRuns {
 		node.wantCalls(first, want)
-	} else if calls := node.called()[first:]; len(calls) != 0 {
-		t.Errorf("calls %q although no forced etcd ran", calls)
+	} else {
+		testwait.Eventually(t, "the usual etcd", func() bool {
+			node.mu.Lock()
+			defer node.mu.Unlock()
+			return node.running && !node.forced
+		})
+		if calls := node.called()[first:]; !slices.Contains(calls, "stop the pods") {
+			t.Errorf("calls %q, want a stop of the control plane", calls)
+		}
 	}
 }
 
