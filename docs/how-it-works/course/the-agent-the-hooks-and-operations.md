@@ -29,7 +29,7 @@ or in chalkd.
 
 chalkos-k8s is three programs. `chalkos-k8s` is one binary with a command for each job: the
 renderer, the oneshot units of a boot, and the two processes that stay, `agent` and `vip`.
-`chalkos-k8s-hooks` serves all 34 hooks of the flavor. `chalkos-k8s-registry` is the cluster
+`chalkos-k8s-hooks` serves all 35 hooks of the flavor. `chalkos-k8s-registry` is the cluster
 registry. The repository builds no chalkctl and no chalkd, and neither has a plugin for it.
 
 The agent holds what a call cannot. It runs as `k8s-agent.service`, reads the cluster from the
@@ -349,9 +349,10 @@ Answer each question before you open it.
     The delivery waits. Before a delivery chalkd runs the hook `check-delivery`, which asks the
     agent `GET /busy`. While the join adds and promotes the node's member, the agent names the
     step, and the hook answers `RETRY` with it and a delay of 5 seconds. New materials restart
-    `k8s-agent.service`, and a restart at that moment would leave a learner behind. If the agent
-    does not answer at all, the check answers `OK` and the delivery goes on, so a node
-    whose agent is down still takes a delivery.
+    `k8s-agent.service`, and a restart at that moment would leave a learner behind. The agent also
+    names a step while it recovers etcd for `chalkctl k8s etcd-recover`. If the agent does not
+    answer at all, the check answers `OK` and the delivery goes on, so a node whose agent is down
+    still takes a delivery.
 
 ## Homework
 

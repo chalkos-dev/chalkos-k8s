@@ -3,6 +3,8 @@
 package node
 
 import (
+	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/json"
@@ -11,6 +13,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/k8ssecrets/k8ssecretstest"
 	nodev1 "github.com/chalkos-dev/chalkos/pkg/api/node/v1"
+	"maps"
 	"net"
 	"net/netip"
 	"os"
@@ -753,6 +756,117 @@ func TestRenderJoiningEtcd(t *testing.T) {
 	write(t, s.EtcdInitialCluster(), "\n")
 	if err := s.RenderStaticPods(); err == nil {
 		t.Error("rendered etcd with an empty initial cluster")
+	}
+}
+
+// The forced etcd is the only static pod on disk and differs from the normal one only by the flag.
+// Nothing writes the others until that etcd is recorded as stopped. The cluster file does not keep the
+// flag, so everything that renders the static pods later writes all of them without it.
+func TestRenderForcedEtcd(t *testing.T) {
+	etcdFlags := func(t *testing.T, s State) []string {
+		t.Helper()
+		pods, err := s.StaticPods()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if pods["etcd"] == nil || len(pods["etcd"].Spec.Containers) != 1 {
+			t.Fatalf("etcd's static pod: %v", pods["etcd"])
+		}
+		return pods["etcd"].Spec.Containers[0].Command
+	}
+	for name, extraArgs := range map[string]map[string]map[string]string{
+		"no extraArgs":     nil,
+		"etcd's extraArgs": {"etcd": {"max-request-bytes": "2097152"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := bootstrappedControlPlane(t)
+			withCluster(t, s, func(c *kubernetes.Cluster) { c.ExtraArgs = extraArgs })
+			if err := s.RenderStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+			normal, err := readDir(s.Manifests())
+			if err != nil {
+				t.Fatal(err)
+			}
+			normalFlags, clusterFile := etcdFlags(t, s), readFile(t, s.Cluster)
+			if err := s.RemoveStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := s.RenderForcedEtcd(); err != nil {
+				t.Fatal(err)
+			}
+			if pods := staticPods(t, s); !slices.Equal(pods, []string{"etcd.json"}) {
+				t.Fatalf("static pods %v, want etcd alone", pods)
+			}
+			const force = "--force-new-cluster=true"
+			flags := etcdFlags(t, s)
+			without := slices.DeleteFunc(slices.Clone(flags), func(flag string) bool { return flag == force })
+			if len(flags) != len(normalFlags)+1 || !slices.Equal(without, normalFlags) {
+				t.Errorf("the forced etcd runs %v, want %v and %s", flags, normalFlags, force)
+			}
+			if readFile(t, s.Cluster) != clusterFile {
+				t.Error("the cluster file changed")
+			}
+
+			certificates, err := readDir(s.PKI)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for name, render := range map[string]func() error{
+				"RenderStaticPods":  s.RenderStaticPods,
+				"RefreshStaticPods": s.RefreshStaticPods,
+				"RenewControlPlane": func() error {
+					return s.RenewControlPlane(t.Context(), time.Now(), func(context.Context) error { return nil })
+				},
+			} {
+				if err := render(); !errors.Is(err, ErrForcedEtcd) {
+					t.Errorf("%s() = %v, want %v", name, err, ErrForcedEtcd)
+				}
+			}
+			// The kubelet waits for the preparation, and the stop of that etcd for the kubelet.
+			if err := s.Prepare(time.Now(), picked, nil); err != nil {
+				t.Errorf("Prepare() = %v", err)
+			}
+			if pods := staticPods(t, s); !slices.Equal(pods, []string{"etcd.json"}) || !slices.Equal(etcdFlags(t, s), flags) {
+				t.Errorf("static pods %v, want the forced etcd alone", pods)
+			}
+			if after, err := readDir(s.PKI); err != nil || !maps.EqualFunc(after, certificates, bytes.Equal) {
+				t.Errorf("the certificates changed (%v)", err)
+			}
+
+			if err := s.RemoveStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.ForcedEtcdStopped(); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.RefreshStaticPods(); err != nil {
+				t.Fatal(err)
+			}
+			refreshed, err := readDir(s.Manifests())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !maps.EqualFunc(refreshed, normal, bytes.Equal) {
+				t.Errorf("static pods %v after RefreshStaticPods, want the normal ones", staticPods(t, s))
+			}
+		})
+	}
+}
+
+// Without its data, a forced etcd would start a new, empty cluster.
+func TestRenderForcedEtcdWithoutData(t *testing.T) {
+	s := bootstrappedControlPlane(t)
+	if err := s.RemoveStaticPods(); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s.EtcdInitialisedMarker(), "")
+	if err := s.RenderForcedEtcd(); !errors.Is(err, ErrEtcdDataMissing) {
+		t.Errorf("RenderForcedEtcd() = %v, want %v", err, ErrEtcdDataMissing)
+	}
+	if pods := staticPods(t, s); len(pods) != 0 {
+		t.Errorf("rendered %v", pods)
 	}
 }
 

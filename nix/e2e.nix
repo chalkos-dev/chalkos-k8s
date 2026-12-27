@@ -13,10 +13,12 @@
   kubernetesImages,
 }:
 let
-  e2e =
-    name: run: extraImages:
+  e2e = e2eWithin "60m";
+  # timeout is how long the check's test may run. A CI job ends after 120 minutes, with the builds.
+  e2eWithin =
+    timeout: name: run: extraImages:
     chalkos.lib.e2eCheck {
-      inherit pkgs run;
+      inherit pkgs run timeout;
       goPackage = chalkos-k8s;
       name = "chalkos-k8s-e2e-${name}";
       images = {
@@ -51,6 +53,13 @@ in
   # holder. nightlyOnly means the label e2e does not run it on a pull request; the label e2e:ha
   # does.
   ha = e2e "ha" "^TestKubernetesHA$" { } // {
+    nightlyOnly = true;
+  };
+  # Three control planes, of which two are lost for good: the refusals of chalkctl k8s etcd-recover,
+  # the recovery of etcd on the last one after a reset, and the reinstall and join of the other two.
+  # It brings the cluster up nearly twice, so it may take longer, and only the label
+  # e2e:etcd-recover runs it on a pull request.
+  etcd-recover = e2eWithin "90m" "etcd-recover" "^TestKubernetesEtcdRecover$" { } // {
     nightlyOnly = true;
   };
   # A control plane and a worker: the switch of a running cluster to images without kube-proxy, with

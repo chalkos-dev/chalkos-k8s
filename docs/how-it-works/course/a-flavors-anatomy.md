@@ -295,7 +295,7 @@ done
     ["disks","fallback","materials","recorded"]
     ["chrony","k8s-bfd","k8s-cluster","k8s-frr","k8s-registry","networkd"]
     ["chrony","chrony-dhcp","containerd-config","controlplane-ports","k8s-addons","k8s-agent","k8s-bgp-speaker","k8s-frr","k8s-materials","k8s-node","k8s-registry","links","networkd","registry-credentials","registry-mirrors"]
-    ["api-servers","bootstrap","check-delivery","components-current","drain","encrypted-current","etcd-health","etcd-leave","etcd-members","etcd-move-leader","etcd-quorum","etcd-remove-member","etcd-restart-lock","etcd-restart-release","etcd-restart-reserve","etcd-restart-unlock","facts","node-health","node-ready","plan","pods-trust-ca","reencrypt-secrets","registry-catalog","registry-delete","registry-gc","renew-kubelet-serving","restart-addons","revoke","status","token-secrets","tokens-current","uncordon","vip-release","vip-resume"]
+    ["api-servers","bootstrap","check-delivery","components-current","drain","encrypted-current","etcd-health","etcd-leave","etcd-members","etcd-move-leader","etcd-quorum","etcd-recover","etcd-remove-member","etcd-restart-lock","etcd-restart-release","etcd-restart-reserve","etcd-restart-unlock","facts","node-health","node-ready","plan","pods-trust-ca","reencrypt-secrets","registry-catalog","registry-delete","registry-gc","renew-kubelet-serving","restart-addons","revoke","status","token-secrets","tokens-current","uncordon","vip-release","vip-resume"]
     ["addresses","bfd-peers","bgp-neighbor","bgp-route","bgp-summary","dns-query","ip-rules","k8s-registry","links","neighbours","nft-ruleset","ping","route-get","routes","tcp-connect"]
     ```
 

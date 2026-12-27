@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 
@@ -13,6 +14,9 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 )
+
+// etcdManifest is the file name of etcd's static pod.
+const etcdManifest = "etcd.json"
 
 // RenderStaticPods writes the static pods from the certificates that Prepare wrote. It refuses if
 // etcd's data is missing.
@@ -23,7 +27,64 @@ func (s State) RenderStaticPods() error {
 // RenderEtcd writes only etcd's static pod. It is for a node whose etcd joins as a learner, because
 // the API server would not start before etcd is a voter.
 func (s State) RenderEtcd() error {
-	return s.render("etcd.json")
+	return s.render(etcdManifest)
+}
+
+// ForceNewClusterFlag is etcd's flag that makes it drop every other member when it starts.
+const ForceNewClusterFlag = "force-new-cluster"
+
+// ErrForcedEtcd means that no static pods are written, because an etcd with --force-new-cluster may
+// still run. An API server beside it would let control planes join, and each restart of that etcd
+// removes them again.
+var ErrForcedEtcd = errors.New("an etcd with --" + ForceNewClusterFlag + " may still run")
+
+// RenderForcedEtcd writes only etcd's static pod, with --force-new-cluster. etcd then starts with the
+// node as its only member and keeps its data and IDs. The caller must have removed the static pods.
+// From then on nothing writes static pods, until the caller has removed this one, stopped that etcd
+// and called ForcedEtcdStopped.
+func (s State) RenderForcedEtcd() error {
+	if err := s.CheckEtcdData(); err != nil {
+		return err
+	}
+	in, err := s.podInputs()
+	if err != nil {
+		return err
+	}
+	in.cluster.ExtraArgs = maps.Clone(in.cluster.ExtraArgs)
+	if in.cluster.ExtraArgs == nil {
+		in.cluster.ExtraArgs = map[string]map[string]string{}
+	}
+	etcdArgs := maps.Clone(in.cluster.ExtraArgs["etcd"])
+	if etcdArgs == nil {
+		etcdArgs = map[string]string{}
+	}
+	etcdArgs[ForceNewClusterFlag] = "true"
+	in.cluster.ExtraArgs["etcd"] = etcdArgs
+	pods, err := s.pods(in)
+	if err != nil {
+		return err
+	}
+	if err := atomicfile.WriteFile(s.ForcedEtcdMarker(), nil, 0o644); err != nil {
+		return err
+	}
+	return s.writePods(pods, etcdManifest)
+}
+
+// ForcedEtcd reports whether an etcd with --force-new-cluster may run.
+func (s State) ForcedEtcd() (bool, error) {
+	return marked(s.ForcedEtcdMarker())
+}
+
+// ForcedEtcdStopped records that no etcd with --force-new-cluster runs and none can start.
+func (s State) ForcedEtcdStopped() error {
+	return removeIfExists(s.ForcedEtcdMarker())
+}
+
+func (s State) checkForcedEtcd() error {
+	if forced, err := s.ForcedEtcd(); err != nil || !forced {
+		return err
+	}
+	return ErrForcedEtcd
 }
 
 // RemoveStaticPods removes the static pods, so the kubelet stops the control plane.
@@ -59,9 +120,9 @@ func (s State) RefreshStaticPods() error {
 	return err
 }
 
-// refreshFrom writes the static pods from in and the certificates in PKI if a pod is missing or has
-// a different certificates hash than it should. wrote reports whether it did. It refuses to write
-// them while etcd's data is missing.
+// refreshFrom writes the static pods from in and the certificates in PKI if a pod is missing or
+// stale. wrote reports whether it did. It refuses to write them while etcd's data is missing or an
+// etcd with --force-new-cluster may run.
 func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 	pods, err := s.pods(in)
 	if err != nil {
@@ -71,6 +132,9 @@ func (s State) refreshFrom(in inputs) (wrote bool, err error) {
 		return false, err
 	}
 	if err := s.CheckEtcdData(); err != nil {
+		return false, err
+	}
+	if err := s.checkForcedEtcd(); err != nil {
 		return false, err
 	}
 	return true, s.writePods(pods, "")
@@ -151,8 +215,12 @@ func (s State) render(only string) error {
 }
 
 // renderFrom writes the static pods from in and the certificates in PKI. If only is not empty, it
-// writes just the pod with that file name. The caller must check etcd's data first.
+// writes just the pod with that file name. The caller must check etcd's data first. It refuses to
+// write them while an etcd with --force-new-cluster may run.
 func (s State) renderFrom(in inputs, only string) error {
+	if err := s.checkForcedEtcd(); err != nil {
+		return err
+	}
 	pods, err := s.pods(in)
 	if err != nil {
 		return err

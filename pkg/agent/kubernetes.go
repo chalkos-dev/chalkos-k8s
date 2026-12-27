@@ -53,6 +53,8 @@ type side struct {
 	// reserved. It is set once the renewal wrote the certificates and zero again once
 	// releaseRenewal released it.
 	renewal renewalRestart
+	// recovering is the last recovery of etcd since the agent started. It is nil if there was none.
+	recovering *etcdRecovery
 	// split describes how the node's etcd and the other control planes' belong to different
 	// clusters. It is empty when they do not.
 	split string
@@ -63,6 +65,12 @@ type side struct {
 	count int
 	// leaves renews the control plane's certificates while the control plane's loop runs.
 	leaves *renewal.Renewal
+
+	// life ends when chalkd stops, and endLife ends it. background are the goroutines that run until
+	// then or until they are done, such as a recovery of etcd.
+	life       context.Context
+	endLife    context.CancelFunc
+	background sync.WaitGroup
 
 	// apiMu guards api, chalkd's client for the API server; see ownAPIClient.
 	apiMu sync.Mutex
@@ -99,6 +107,11 @@ type Hooks struct {
 	HoldsVIP func(c k8s.Cluster) (bool, error)
 	// APIServerReady reports whether the node's API server is ready.
 	APIServerReady func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
+	// EndpointReady reports whether an API server at the cluster's endpoint is ready.
+	EndpointReady func(ctx context.Context, c k8s.Cluster, share kpki.Secrets) bool
+	// StopStaticPods stops the control plane's pods through the container runtime. Their manifests
+	// are gone, and the kubelet was restarted since.
+	StopStaticPods func(ctx context.Context) error
 	// EtcdStopped waits until the node's etcd has stopped after its static pod was removed.
 	EtcdStopped func(ctx context.Context, c k8s.Cluster) error
 	// EtcdLogf logs side effects of chalkd's etcd clients, such as a leadership they handed off or
@@ -140,12 +153,19 @@ type Timing struct {
 	// EtcdRetry is the wait before asking again to remove an etcd member after a temporary refusal,
 	// as right after another member joined.
 	EtcdRetry time.Duration
-	// Poll is how often a rotation step, a drain or a join checks what it is waiting for.
+	// Poll is how often a rotation step, a drain, a join or a recovery of etcd checks what it is
+	// waiting for.
 	Poll time.Duration
+	// RecoverWait is how long a request waits for a recovery of etcd before it returns the current
+	// step.
+	RecoverWait time.Duration
 }
 
 // DefaultEtcdTimeout is the default of Timing.EtcdTimeout.
 const DefaultEtcdTimeout = 30 * time.Second
+
+// DefaultRecoverWait is the default of Timing.RecoverWait.
+const DefaultRecoverWait = time.Minute
 
 // withDefaults returns t with its zero fields set to their defaults, except EtcdStatusTimeout.
 func (t Timing) withDefaults() Timing {
@@ -156,6 +176,7 @@ func (t Timing) withDefaults() Timing {
 	t.EtcdTimeout = cmp.Or(t.EtcdTimeout, DefaultEtcdTimeout)
 	t.EtcdRetry = cmp.Or(t.EtcdRetry, time.Second)
 	t.Poll = cmp.Or(t.Poll, 2*time.Second)
+	t.RecoverWait = cmp.Or(t.RecoverWait, DefaultRecoverWait)
 	return t
 }
 
@@ -168,6 +189,12 @@ type Options struct {
 	// LocalEtcd is where chalkd reaches the node's own etcd member; empty means the cluster's
 	// LocalEtcd.
 	LocalEtcd string
+	// LocalEtcdPeer is the peer URL of the node's own etcd member; empty means the one at the node's
+	// pinned address.
+	LocalEtcdPeer string
+	// ContainerdSocket is the socket at which containerd serves the CRI. Empty means
+	// containerdSocket. Tests replace it.
+	ContainerdSocket string
 	// Kubelet is the kubelet's health endpoint; empty means http://127.0.0.1:10248/healthz.
 	Kubelet string
 	// ImageFile is the running image's image.json. Empty means k8s.ImageFile. Tests replace it.
@@ -207,7 +234,9 @@ func newSide(o Options) *side {
 	o.BootIDFile = cmp.Or(o.BootIDFile, bootIDFile)
 	o.TasksDir = cmp.Or(o.TasksDir, tasksDir)
 	o.VIPSocket = cmp.Or(o.VIPSocket, VIPSocket)
+	o.ContainerdSocket = cmp.Or(o.ContainerdSocket, containerdSocket)
 	k := &side{state: knode.State{Paths: o.Paths}, hooks: o.Hooks, timing: o.Timing.withDefaults(), o: o}
+	k.life, k.endLife = context.WithCancel(context.Background())
 	k.o.Paths, k.o.Hooks, k.o.Timing = knode.Paths{}, Hooks{}, Timing{}
 	if k.state.Paths == (knode.Paths{}) {
 		k.state.Paths = knode.DefaultPaths()
@@ -242,6 +271,12 @@ func newSide(o Options) *side {
 	}
 	if h.APIServerReady == nil {
 		h.APIServerReady = apiServerReady
+	}
+	if h.EndpointReady == nil {
+		h.EndpointReady = endpointReady
+	}
+	if h.StopStaticPods == nil {
+		h.StopStaticPods = k.stopStaticPods
 	}
 	if h.EtcdStopped == nil {
 		h.EtcdStopped = etcdStopped
@@ -281,7 +316,9 @@ func (k *side) stop() {
 	k.mu.Lock()
 	k.stopped = true
 	k.mu.Unlock()
+	k.endLife()
 	k.stopLoops(context.Background())
+	k.background.Wait()
 }
 
 // stopTimeout bounds how long stopLoops waits for all loops together.

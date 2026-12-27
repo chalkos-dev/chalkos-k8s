@@ -5,7 +5,7 @@ description: "Every operation of the k8s flavor that chalkctl k8s runs: the admi
 
 # chalkctl k8s operations
 
-The k8s flavor declares nine operations in its images' orchestration descriptor, and chalkctl runs
+The k8s flavor declares ten operations in its images' orchestration descriptor, and chalkctl runs
 them as subcommands of `chalkctl k8s`. `chalkctl kubernetes` is an alias, and
 `chalkctl run k8s <operation>` runs the same operation in a form that never takes the flavor for
 one of chalkctl's own commands:
@@ -25,6 +25,7 @@ declare them.
 | [`etcd-members`](#etcd-members) | Lists the members of the cluster's etcd | the first control plane by name that answers | a reader client file or the secrets file |
 | [`etcd-leave`](#etcd-leave) | Takes a control plane out of the cluster's etcd | the control plane `--node` names | an admin client file or the secrets file |
 | [`etcd-remove-member`](#etcd-remove-member) | Removes a member from etcd through another control plane | the first other control plane by name that answers | an admin client file or the secrets file |
+| [`etcd-recover`](#etcd-recover) | Makes a control plane etcd's only member after all others were lost | the control plane `--node` names | an admin client file or the secrets file |
 | [`etcd-restart-lock`](#etcd-restart-lock) | Shows which control plane holds etcd's restart reservation | the first control plane by name that answers | a reader client file or the secrets file |
 | [`etcd-restart-unlock`](#etcd-restart-unlock) | Deletes etcd's restart reservation of the holder it names | the first control plane by name that answers | an admin client file or the secrets file |
 | [`registry-list`](#registry-list) | Lists the images of the cluster registry | every node | a reader client file or the secrets file |
@@ -183,7 +184,61 @@ other than the member. It refuses that node's own member, which `etcd-leave` tak
 The control plane answers `removed the etcd member <name> (<id>)`. A removal that would leave fewer
 healthy voters than the quorum is refused with the message of a leave's refusal, followed by
 `pass --ignore-quorum to remove it anyway`. After a removal with `--ignore-quorum`, etcd accepts no
-writes until enough of the remaining members are healthy again.
+writes until enough of the remaining members are healthy again. An etcd that has already lost its
+quorum cannot remove a member, with or without the flag; [`etcd-recover`](#etcd-recover) is for
+that.
+
+## etcd-recover
+
+```sh
+chalkctl k8s etcd-recover --node NODE --lost MEMBER[,MEMBER...] [--recovered FILE] [flags]
+```
+
+Makes the control plane `--node` names etcd's only member, after all others were lost for good and
+etcd has no quorum. The node keeps its etcd data, its member ID and the cluster ID. Power the lost
+machines off for good first: [Recover from the last control
+plane](../k8s/ha-control-plane.md#recover-from-the-last-control-plane) says why, what is lost, and
+how the others join again.
+
+`--lost` has to name every other member, by name or by ID in hex, and no other. If two members have
+the same name, give their IDs. The list confirms that none of them comes back. If etcd has no quorum
+and none of the others answers, a command without `--lost` is refused with the list to give.
+
+| Flag | Type | Default | Description |
+| --- | --- | --- | --- |
+| `--node` | string | — | The control plane that keeps its etcd data and becomes etcd's only member. |
+| `--lost` | list of string | — | All other members of etcd, by name or ID, comma-separated or repeated. Their machines have to be powered off for good. |
+| `--recovered` | string | standard output | File to write the result to, - for standard output. |
+
+The recovery stops the node's control plane twice, so its API server is down until the end. It runs
+in the node's agent. Until it ends, the hook answers `RETRY` with
+`the node is recovering etcd: <step>` about once a minute, and chalkctl asks again. If chalkctl
+stops first, as at its `--timeout`, the recovery goes on, and the same command waits for it again. A
+delivery to the node waits too. With another `--lost`, a second command is refused while the first
+recovery runs.
+
+The node answers
+`etcd <id> runs on <node> alone; removed <members>; reinstall their machines before they join again, and never start their old disks`.
+A refusal changes nothing on the node, apart from `RECOVERY_FAILED` and a `MEMBER_ANSWERS` that
+comes after the control plane was stopped. After these two, the agent writes the usual static pods
+again, unless the message says that the control plane is stopped. The reasons:
+
+| Reason | Cause | What to do |
+| --- | --- | --- |
+| `LEFT_ETCD`, `NOT_ETCD_MEMBER` | The node left etcd, never joined it, was removed from it, or lost its etcd data. | Recover etcd on another control plane. |
+| `REFUSED` | `extraArgs.etcd` of the `Cluster` document sets `force-new-cluster`. With it, every restart of etcd would remove the members that joined later. | Remove the flag from the node's config first. |
+| `LEARNER` | The node's member is a learner, which may lack data. | Recover etcd on another control plane. |
+| `OWN_MEMBER` | etcd already runs with this node as its only member. | Nothing to recover. After a recovery that was interrupted or failed, this says that it took effect. |
+| `QUORUM` | etcd still answers a request that needs a quorum, or the node's member knows a leader. | Remove a lost member with [`etcd-remove-member`](#etcd-remove-member). |
+| `MEMBER_ANSWERS` | Another member accepts a connection at one of its etcd addresses, or an API server is ready at the cluster's endpoint. | Power the machine the message names off for good, or bring it back into the cluster. If an API server is ready at the endpoint, the cluster still runs elsewhere, so do not recover. |
+| `LOST_MEMBERS` | `--lost` does not name exactly the other members, or a recovery with another `--lost` runs. | Check that each member the message names is gone, then pass the list it gives. |
+| `RECOVERY_FAILED` | The recovery started and did not finish. The message says why. | Keep the lost machines off and run the command again, as chalkctl does not repeat it on its own. If the message says that etcd may already have removed the others, never start their old disks again. If it begins with `etcd has this node as its only member now`, the recovery took effect and only the start of the control plane or etcd is still open. If it says that the node's control plane is stopped until the agent has stopped etcd, the agent keeps trying, and deliveries wait meanwhile. If it says that the static pods could not be written, or the agent does not get further, fix the cause and power-cycle the machine first. `chalkctl node reboot` refuses, because the cluster is not healthy. |
+
+The checks run in this order, so a wrong `--lost` shows only once no other member answers. If the
+node's own etcd does not answer, the hook answers `RETRY` with `this node's etcd does not answer`.
+Without a quorum the kubelet restarts etcd now and then, so a later try gets through. [The control
+plane](../how-it-works/control-plane.md#etcd-starts-alone-once-to-recover-from-the-last-member)
+describes the steps.
 
 ## etcd-restart-lock
 

@@ -1,6 +1,11 @@
 package hooks
 
 import (
+	"net"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,11 +90,66 @@ func TestEtcdHooks(t *testing.T) {
 	}
 }
 
+// TestEtcdRecoverHook proves that etcd-recover passes the lost members to the agent and names the ones
+// it removed. A refusal of the agent becomes DENIED with its reason. While the recovery runs, the hook
+// answers RETRY with its step, and chalkctl asks again.
+func TestEtcdRecoverHook(t *testing.T) {
+	var asked map[string]any
+	socket := serveAgent(t, map[string]any{
+		"POST /etcd/recover": func(body map[string]any) any {
+			asked = body
+			return agent.RecoverAnswer{
+				Member:    agent.EtcdMember{Name: "cp1", ID: "2d01aa7c5b3e9f04", Leader: true},
+				ClusterID: "8f3a1c62d0e94b17",
+				Removed:   []agent.EtcdMember{{Name: "cp2", ID: "5b7c"}, {ID: "694d7b2c1e0a5f13"}},
+			}
+		},
+	})
+	args := map[string]any{"lost": []any{"cp2", "694d7b2c1e0a5f13"}}
+	r := runWith(t, socket, "etcd-recover", args)
+	if !ok(r) || r.GetMessage() != "etcd 8f3a1c62d0e94b17 runs on cp1 alone; removed cp2 and 694d7b2c1e0a5f13; reinstall their machines before they join again, and never start their old disks" {
+		t.Errorf("etcd-recover: %v", r)
+	}
+	if lost, _ := asked["lost"].([]any); !slices.Equal(lost, args["lost"].([]any)) {
+		t.Errorf("asked the agent %v, want %v", asked, args)
+	}
+	if facts := r.GetFacts().AsMap(); facts["clusterId"] != "8f3a1c62d0e94b17" || len(facts["removed"].([]any)) != 2 {
+		t.Errorf("etcd-recover's facts: %v", facts)
+	}
+
+	for _, reason := range []string{agent.ReasonLearner, agent.ReasonMemberAnswers, agent.ReasonLostMembers, agent.ReasonRecoveryFailed} {
+		refusing := serveAgent(t, map[string]any{"POST /etcd/recover": &agent.Refusal{Reason: reason, Message: "the agent's message"}})
+		if r := runWith(t, refusing, "etcd-recover", args); !denied(r, reason) || r.GetMessage() != "the agent's message" {
+			t.Errorf("etcd-recover the agent refuses with %s: %v", reason, r)
+		}
+	}
+
+	const step = "the node is recovering etcd: stopping the control plane"
+	path := filepath.Join(t.TempDir(), "agent.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, `{"error": "`+step+`"}`, http.StatusInternalServerError)
+	}), ReadHeaderTimeout: time.Second}
+	go func() { _ = srv.Serve(listener) }()
+	t.Cleanup(func() { srv.Close() })
+	if r := runWith(t, path, "etcd-recover", args); r.GetResult() != hookv1.RunResponse_RESULT_RETRY || !strings.Contains(r.GetMessage(), step) {
+		t.Errorf("etcd-recover while the recovery runs: %v, want RETRY with the step", r)
+	}
+
+	// The agent answers with the step before the hook's request ends.
+	if ask := recoverTimeout - agentMargin; ask < agent.DefaultRecoverWait+5*time.Second {
+		t.Errorf("etcd-recover's request to the agent ends after %v, too soon for the agent's wait of %v", ask, agent.DefaultRecoverWait)
+	}
+}
+
 // TestHookBudgets proves that the hooks that ask the agent declare their timeouts. Each must end
 // its request to the agent earlier, but leave the agent enough time for its own requests to etcd or
 // the API server. The map want has the number of those requests for each hook.
 func TestHookBudgets(t *testing.T) {
-	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2,
+	want := map[string]int{"status": 1, "etcd-members": 1, "etcd-remove-member": 2, "etcd-leave": 2, "etcd-recover": 2,
 		"etcd-quorum": 2, "etcd-health": 2, "api-servers": 1, "node-ready": 1, "components-current": 1,
 		"drain": 2, "uncordon": 1, "etcd-move-leader": 1, "vip-release": 1, "vip-resume": 0, "revoke": 1,
 		"etcd-restart-reserve": 1, "etcd-restart-release": 1, "etcd-restart-lock": 1, "etcd-restart-unlock": 1,

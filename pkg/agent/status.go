@@ -144,6 +144,9 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 		if k.split != "" {
 			st.State += ": " + k.split
 		}
+		if step := k.recoveryStepLocked(); step != "" {
+			st.State += ": recovering etcd: " + step
+		}
 		st.AddonsApplied = k.appliedLocked()
 		k.mu.Unlock()
 		if len(c.VIP.Addresses) > 0 {

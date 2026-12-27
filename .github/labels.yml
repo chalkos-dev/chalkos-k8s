@@ -33,6 +33,9 @@
 - name: e2e:ha
   color: "5319e7"
   description: Runs the end-to-end check ha, which e2e leaves to the nightly run
+- name: e2e:etcd-recover
+  color: "5319e7"
+  description: Runs the end-to-end check etcd-recover, which e2e leaves to the nightly run
 - name: e2e:kube-proxy
   color: "5319e7"
   description: Runs the end-to-end check kube-proxy, which e2e leaves to the nightly run

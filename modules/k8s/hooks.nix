@@ -9,9 +9,10 @@
 #   - node-health checks the node's part in its cluster during the boot's health check.
 #   - bootstrap initialises the cluster on its first control plane.
 #   - status is the node's section of chalkctl status and its tab on the console.
-#   - etcd-members, etcd-leave, etcd-remove-member, etcd-restart-lock and etcd-restart-unlock are
-#     for the operations of operations.nix. They list etcd's members, take this node or another
-#     member out of etcd, and show or delete etcd's restart reservation.
+#   - etcd-members, etcd-leave, etcd-remove-member, etcd-recover, etcd-restart-lock and
+#     etcd-restart-unlock are for the operations of operations.nix. They list etcd's members, take
+#     this node or another member out of etcd, make this node etcd's only member after the others
+#     were lost, and show or delete etcd's restart reservation.
 #   - plan, etcd-quorum, etcd-health, api-servers, node-ready and components-current are what a
 #     rollout reads, see orchestration.nix.
 #   - drain, uncordon, etcd-move-leader, etcd-restart-reserve, etcd-restart-release, vip-release
@@ -88,6 +89,10 @@ in
       role = "admin";
     };
     etcd-remove-member = chalkosLib.hook {
+      inherit program;
+      role = "admin";
+    };
+    etcd-recover = chalkosLib.hook {
       inherit program;
       role = "admin";
     };

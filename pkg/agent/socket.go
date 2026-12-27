@@ -24,8 +24,17 @@ const Socket = "/run/k8s/agent.sock"
 // the agent while the join adds and promotes the node's etcd member would leave a learner behind. A
 // join that still waits for the cluster does not hold up a delivery, because it may be waiting for
 // exactly that delivery.
+//
+// A recovery of etcd holds up a delivery too, because a restart of the agent or the node would end
+// it.
 func (a *Agent) Busy() string {
 	k := a.k
+	k.mu.Lock()
+	step := k.recoveryStepLocked()
+	k.mu.Unlock()
+	if step != "" {
+		return "the node is recovering etcd: " + step
+	}
 	if m, _, err := k.state.ReadMembership(); err != nil || m != knode.MembershipJoining {
 		return ""
 	}
@@ -167,6 +176,7 @@ func (a *Agent) bootstrap(ctx context.Context) (BootstrapAnswer, error) {
 //   - POST /bootstrap: bootstrap the node
 //   - POST /etcd/leave: take the node out of etcd
 //   - POST /etcd/remove-member: remove another member
+//   - POST /etcd/recover: make the node etcd's only member after the others were lost
 //   - POST /etcd/move-leader: hand off etcd's leadership
 //   - POST /etcd/restart/reserve, POST /etcd/restart/release: etcd's restart reservation for a
 //     reboot
@@ -340,6 +350,15 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		}
 		m, err := a.EtcdRemoveMember(r.Context(), req.Member, req.IgnoreQuorum, req.Leader)
 		answer(w, m, err)
+	})
+	mux.HandleFunc("POST /etcd/recover", func(w http.ResponseWriter, r *http.Request) {
+		var req RecoverRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		res, err := a.EtcdRecover(r.Context(), req.Lost)
+		answer(w, res, err)
 	})
 	return serve(ctx, path, mux)
 }

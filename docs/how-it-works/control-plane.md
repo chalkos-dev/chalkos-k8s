@@ -1,6 +1,6 @@
 ---
 title: "The control plane"
-description: "How a control plane runs etcd and its components as static pods, how chalkctl config apply brings a cluster up, how control planes join and leave etcd, and how the agent applies the add-ons"
+description: "How a control plane runs etcd and its components as static pods, how chalkctl config apply brings a cluster up, how control planes join and leave etcd, how the last one recovers it, and how the agent applies the add-ons"
 ---
 
 # The control plane
@@ -39,8 +39,9 @@ The static pods of etcd, the API server, the controller-manager and the schedule
   addresses and its certificates, at boot and after a delivery that changes the cluster or the
   materials.
 - The agent renders them when the node becomes an etcd member, by bootstrap or by join, and again
-  when it renews the control plane's certificates. When it starts, and about once an hour, it also
-  renders them if one is missing.
+  when it renews the control plane's certificates or
+  [recovers etcd](#etcd-starts-alone-once-to-recover-from-the-last-member). When it starts, and
+  about once an hour, it also renders them if one is missing.
 
 Their certificates, keys and kubeconfigs are in `/run/k8s/pki`, on the tmpfs of `/run`, which the
 pods mount as `/etc/kubernetes/pki`. The kubelet restarts a pod only when its manifest changed,
@@ -228,7 +229,7 @@ names it and the command that removes it, such as
 `remove it with chalkctl k8s etcd-remove-member --member cp2`. chalkos-k8s never removes that
 member on its own, because only the operator knows whether the machine that owned it is gone.
 
-Three operations of `chalkctl k8s` manage the membership:
+Three operations of `chalkctl k8s` manage the membership while etcd has a quorum:
 
 ```text
 $ chalkctl k8s etcd-members --cluster lab
@@ -244,7 +245,7 @@ cp1   2ba6e48b8cf1a0c1  true   true    true
   etcd data and marks it as left. `--through-others` removes the member through the other members
   although the node's own member does not answer, as when the node lost its pinned address.
 
-Both refuse when the voters left would have fewer healthy members than their quorum, and
+The last two refuse when the voters left would have fewer healthy members than their quorum, and
 `etcd-remove-member --ignore-quorum` removes a member anyway. When the member removed leads etcd,
 it first hands the leadership to another healthy voter, so that etcd does not stall writes for an
 election: the one `--leader` names, or else the first healthy voter by name. If the hand-off
@@ -255,6 +256,54 @@ reinstall.
 control plane and has a control plane leave etcd before chalkctl retires its name, as
 [Kubernetes certificates](certificates.md#a-retired-names-kubelet-can-write-nothing) describes. A
 node whose Node never registered has nothing to drain, and the phase goes on without it.
+
+## etcd starts alone once to recover from the last member
+
+An etcd that has lost its quorum accepts no change, so it cannot remove the lost members either.
+`chalkctl k8s etcd-recover` starts the last member's etcd once with `--force-new-cluster`, with
+which etcd drops every other member when it starts and keeps its data, its member ID and the cluster
+ID. The agent of that node does it in the background, because it takes longer than a call of a hook:
+
+1. It checks that etcd has no quorum, that neither another member nor an API server at the cluster's
+   endpoint answers, and that `--lost` names exactly the other members. It reads the members from
+   the peer port of the node's own etcd, because an etcd that restarted without a quorum serves no
+   clients.
+2. It stops the node's control plane and checks again that no other member answers.
+3. It renders etcd's static pod alone, with the flag, and waits until etcd lists the node as its
+   only member, with the same IDs.
+4. It stops etcd, renders all static pods without the flag, and waits for etcd again.
+
+etcd runs alone in step 3 because every start with the flag drops all other members. If the API
+server ran beside it, another control plane could join, and the next restart of etcd would remove it
+again. The static pod with the flag is therefore on disk only while the other three are missing. The
+file `/run/k8s/etcd-forced` marks this from before etcd starts with the flag until the agent has
+seen it stop. While the file exists, neither the agent nor `k8s-prepare` renders the usual static
+pods. If the agent dies in the middle, the next one finds the file, stops that etcd and renders all
+static pods without the flag. If the node reboots, `/run` is empty and `k8s-prepare` renders the
+static pods. Nothing on VAR says that a recovery ran, so none resumes on its own, and the operator
+runs the command again. While a recovery runs, the agent holds the lock on the control plane's
+files, so neither a renewal nor a preparation renders the static pods.
+
+The agent stops the pods itself because the kubelet may not. After its start, a kubelet neither
+stops nor replaces a static pod until it has read its pods from the API server once. If the node
+rebooted after the others were lost, that never happens, because without a quorum no API server is
+ready. So the agent removes the manifests and restarts the kubelet, which then does not know the
+pods and leaves them alone. The agent stops them through containerd's socket and waits until etcd no
+longer listens. The node's other pods keep running.
+
+If another member answers in step 2, the agent renders the usual static pods again, and the hook
+answers `MEMBER_ANSWERS`. If anything else in step 2, step 3 or the stop in step 4 fails, the agent
+stops the control plane again, renders the usual static pods, and the hook answers `DENIED` with the
+reason `RECOVERY_FAILED`. If an etcd that got the flag cannot be stopped, the control plane stays
+stopped, the node stays busy and the agent keeps trying. The hook does not answer `RETRY`, because
+chalkctl would then start the recovery over on its own. etcd removes the other members as soon as it
+starts with the flag, so after a failure in step 3 or 4 the message warns that they may be gone
+already.
+
+The cluster ID stays, so the one in chalkctl's secrets file stays valid and the lost control planes
+can be reinstalled and join. For the same reason, nothing can tell two clusters apart if the others
+still ran when the node recovered. [Recover from the last control
+plane](../k8s/ha-control-plane.md#recover-from-the-last-control-plane) says what to check before.
 
 ## Workers join with the certificate from their materials
 
@@ -358,9 +407,10 @@ stateDiagram-v2
 ```
 
 A control plane that joined reports `bootstrapped` like the first one, since both render their
-static pods at boot from then on. A bootstrapped control plane and a joined worker can add a
-problem to their state, such as an etcd member that belongs to another cluster than the other
-control planes' members, or a worker's Node without a pod range of one of the cluster's families:
+static pods at boot from then on. A bootstrapped control plane adds `recovering etcd: <step>` while
+it recovers etcd. It and a joined worker can also add a problem to their state, such as an etcd
+member that belongs to another cluster than the other control planes' members, or a worker's Node
+without a pod range of one of the cluster's families:
 
 ```text
 kubernetes: worker, joined: the Node has no ipv6 pod range; the control plane allocates ranges of the families the cluster was created with
@@ -373,7 +423,7 @@ kubernetes: worker, joined: the Node has no ipv6 pod range; the control plane al
 
 - An object removed from an `Addon` document is not deleted from the cluster. kubectl deletes it.
 - chalkos-k8s has no etcd backup or restore command. etcd's data lives only on the control planes'
-  VAR partitions.
+  VAR partitions. `etcd-recover` needs the data of one of them.
 - The API server on a control plane uses only its own etcd member. When that member is unhealthy,
   that node's API server fails its readiness and the VIP moves to another control plane.
 - A cluster of one or two control planes loses etcd's quorum, and with it the API server, while a
@@ -386,6 +436,6 @@ kubernetes: worker, joined: the Node has no ipv6 pod range; the control plane al
 - [Bring up a cluster](../k8s/bootstrap.md) for the bring-up, and
   [Run a highly available control plane](../k8s/ha-control-plane.md) for joins and membership
   changes.
-- [Operations](../reference/operations.md) for `chalkctl k8s etcd-members`, `etcd-leave` and
-  `etcd-remove-member`.
+- [Operations](../reference/operations.md) for `chalkctl k8s etcd-members`, `etcd-leave`,
+  `etcd-remove-member` and `etcd-recover`.
 - [Kinds](../reference/kinds.md) for the flags, the add-ons and the status states.
