@@ -23,7 +23,7 @@ import (
 // and the Node is Ready.
 const rebootRestartTTL = MaxDrainTimeout + 20*time.Minute
 
-// RestartArgs has the name of the node whose etcd member a reboot restarts.
+// RestartArgs has the name of the node whose etcd member a reboot or a delivery restarts.
 type RestartArgs struct {
 	Node string `json:"node"`
 }
@@ -36,10 +36,10 @@ type RestartReserved struct {
 	Message  string `json:"message"`
 }
 
-// ReserveRestart reserves the restart of node's etcd member for its reboot, for rebootRestartTTL. A
-// node that is no etcd member, or belongs to a cluster of fewer than three voters, needs no
-// reservation. It fails while another node holds the reservation or etcd would lose its quorum, and
-// the rollout's action retries.
+// ReserveRestart reserves the restart of node's etcd member for its reboot, or for a delivery that
+// may restart it, for rebootRestartTTL. A node that is no etcd member, or belongs to a cluster of
+// fewer than three voters, needs no reservation. It fails while another node holds the reservation
+// or etcd would lose its quorum, and the rollout's action retries.
 func (a *Agent) ReserveRestart(ctx context.Context, node string) (RestartReserved, error) {
 	k := a.k
 	ctx, cancel := k.etcdRequest(ctx)
@@ -57,9 +57,9 @@ func (a *Agent) ReserveRestart(ctx context.Context, node string) (RestartReserve
 	}
 	if holder, err := cli.Reserved(ctx, etcdRestartKey); err != nil || holder != node {
 		// A cluster with fewer than three voters uses no reservation.
-		return RestartReserved{Message: fmt.Sprintf("etcd has fewer than three voters; %s reboots without the restart reservation", node)}, err
+		return RestartReserved{Message: fmt.Sprintf("etcd has fewer than three voters; %s needs no restart reservation", node)}, err
 	}
-	log.Printf("kubernetes: %s reserved the restart of its etcd member for its reboot", node)
+	log.Printf("kubernetes: %s reserved the restart of its etcd member", node)
 	return RestartReserved{Reserved: true, TTL: rebootRestartTTL.String(), Message: fmt.Sprintf("%s holds etcd's restart reservation for %s at most", node, rebootRestartTTL)}, nil
 }
 

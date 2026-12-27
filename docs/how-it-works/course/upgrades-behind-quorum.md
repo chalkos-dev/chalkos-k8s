@@ -37,8 +37,8 @@ introduced, and the nodes answer.
 - The descriptor's `order` takes the control planes first and one at a time.
 - Before a control plane goes down, a gate asks another one whether etcd keeps its quorum
   without it.
-- One reservation in etcd keeps the planned restarts of its members apart, a run's reboots and
-  the certificate renewals alike.
+- One reservation in etcd keeps the planned restarts of its members apart, a run's reboots, its
+  deliveries and the certificate renewals.
 - A control plane's agent drains each node.
 
 <figure class="course-figure" id="fig-upgrade-waves">

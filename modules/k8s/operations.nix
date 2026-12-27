@@ -12,7 +12,7 @@
 #   - etcd-remove-member removes the member --member, by name or ID, through another control plane.
 #     Use it when the control plane is gone.
 #   - etcd-restart-lock shows etcd's restart reservation, which a control plane holds during a
-#     renewal or a reboot.
+#     renewal, a reboot or a delivery.
 #   - etcd-restart-unlock deletes that reservation after its holder was lost, if --holder still
 #     holds it, on the lease --lease when given.
 {

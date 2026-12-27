@@ -21,7 +21,7 @@ type EtcdState struct {
 	Members   []rollout.Member `json:"members"`
 	ClusterID string           `json:"clusterId"`
 	// ReservationError says why etcd's restart reservation could not be read. In that case, a
-	// member that is about to restart for a renewal or a reboot may count as healthy.
+	// member that is about to restart for a renewal, a reboot or a delivery may count as healthy.
 	ReservationError string `json:"reservationError,omitempty"`
 }
 
@@ -69,8 +69,8 @@ func (a *Agent) EtcdState(ctx context.Context) (EtcdState, error) {
 }
 
 // rolloutMembers converts the members for the rollout's etcd hooks. The member of the control plane
-// restarting counts as unhealthy: it reserved etcd's restart for a renewal or a reboot and may go
-// down at any moment.
+// restarting counts as unhealthy: it reserved etcd's restart for a renewal, a reboot or a delivery
+// and may go down at any moment.
 func rolloutMembers(members []etcd.Member, unhealthy map[uint64]error, leader etcd.Member, restarting string) []rollout.Member {
 	list := []rollout.Member{}
 	for _, m := range members {

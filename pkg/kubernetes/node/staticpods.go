@@ -224,10 +224,9 @@ func readDir(dir string) (map[string][]byte, error) {
 	return files, err
 }
 
-// StaticPodCertificates returns, by component, the hash of the mounted PKI files in each written
-// static pod. The kubelet copies this hash to the mirror pod. Before the pods are written there are
-// none. A manifest without a component is an error.
-func (s State) StaticPodCertificates() (map[string]string, error) {
+// StaticPods returns the written static pods by component. Before they are written there are none. A
+// manifest without a component is an error.
+func (s State) StaticPods() (map[string]*corev1.Pod, error) {
 	entries, err := os.ReadDir(s.Manifests())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -235,7 +234,7 @@ func (s State) StaticPodCertificates() (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	hashes := map[string]string{}
+	pods := map[string]*corev1.Pod{}
 	for _, e := range entries {
 		if e.IsDir() || filepath.Ext(e.Name()) != ".json" {
 			continue
@@ -252,7 +251,7 @@ func (s State) StaticPodCertificates() (map[string]string, error) {
 		if component == "" {
 			return nil, fmt.Errorf("%s names no component", e.Name())
 		}
-		hashes[component] = pod.Annotations[manifests.CertificatesAnnotation]
+		pods[component] = &pod
 	}
-	return hashes, nil
+	return pods, nil
 }

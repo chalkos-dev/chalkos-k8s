@@ -126,7 +126,8 @@ func (h *Hooks) etcdMoveLeader(ctx context.Context, _ hook.Call, a rollout.MoveL
 }
 
 // etcdRestartReserve reserves the restart of a node's etcd member before the node is drained and
-// rebooted. No renewal or other reboot can then restart another member meanwhile.
+// rebooted, or before a delivery that may restart it. No renewal, reboot or delivery can then
+// restart another member meanwhile.
 func (h *Hooks) etcdRestartReserve(ctx context.Context, _ hook.Call, a agent.RestartArgs) hook.Result[agent.RestartReserved] {
 	var res agent.RestartReserved
 	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/reserve", a, &res); err != nil {
@@ -136,7 +137,7 @@ func (h *Hooks) etcdRestartReserve(ctx context.Context, _ hook.Call, a agent.Res
 }
 
 // etcdRestartRelease releases a node's restart reservation once its member is a healthy voter again
-// after the reboot, or if the reboot was called off.
+// after the reboot or the delivery, or if the reboot was called off.
 func (h *Hooks) etcdRestartRelease(ctx context.Context, _ hook.Call, a agent.RestartArgs) hook.Result[agent.RestartReleased] {
 	var rel agent.RestartReleased
 	if err := askWithin(ctx, etcdStateTimeout, h.o.Socket, http.MethodPost, "/etcd/restart/release", a, &rel); err != nil {

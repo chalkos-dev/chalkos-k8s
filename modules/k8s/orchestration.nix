@@ -23,7 +23,8 @@
 # - Before a control plane reboots or its API server restarts, etcd must keep its quorum without it.
 #   Another control plane checks that.
 # - Before a reboot, the control plane reserves etcd's restart and hands etcd's leadership away. It
-#   keeps the reservation until its member is a healthy voter again.
+#   keeps the reservation until its member is a healthy voter again. A delivery that may restart etcd
+#   takes the reservation too.
 # - A node of the cluster is drained before its reboot and uncordoned after it.
 # - Between waves, the cluster's health is read from etcd, the API servers and the Nodes.
 {
@@ -46,6 +47,9 @@ let
   # image.
   cordoned = "has(node.status.k8s.upgradeCordoned) && node.status.k8s.upgradeCordoned";
   inherit (config.chalkos.k8s.cni) daemonSets;
+  # Whether the change gives k8s-prepare other documents. It may then restart etcd, for new
+  # certificates, a flag or an image.
+  prepares = "change.documents.exists(d, d.kind in ${builtins.toJSON config.chalkos.outputs.k8s-cluster.inputs})";
   # Whether only the target degrades the cluster's health, through its etcd member, API server or
   # Node.
   targetOnly = ''
@@ -218,6 +222,12 @@ in
             };
           })
         ];
+        actions = [
+          (hooks.etcd-restart-reserve.on anyControlPlane {
+            when = cel "role.coordinator && target.status.k8s.etcd.member && ${prepares}";
+            args.node = cel "target.name";
+          })
+        ];
         timeout = "1m";
         onTimeout = "fail";
       };
@@ -255,7 +265,15 @@ in
         })
       ];
       delivered = {
-        gates = [ (hooks.components-current.on on.target { }) ];
+        # With files, the gate waits until etcd runs with the flags and files of this delivery.
+        # Without it, the gate could pass and the reservation end before the kubelet restarts etcd.
+        gates = [ (hooks.components-current.on on.target { args.files = true; }) ];
+        actions = [
+          (hooks.etcd-restart-release.on anyControlPlane {
+            when = cel "role.coordinator && role.member";
+            args.node = cel "target.name";
+          })
+        ];
         expectDegraded = {
           when = cel targetOnly;
           for = "5m";

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/nodeip"
 	kpki "github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/pki"
 	"github.com/chalkos-dev/chalkos/pkg/pki"
@@ -508,12 +509,16 @@ func readFiles(t *testing.T, s State) (certificates, pods map[string][]byte) {
 // podHashes returns the certificates hash of each static pod by component.
 func podHashes(t *testing.T, s State) map[string]string {
 	t.Helper()
-	hashes, err := s.StaticPodCertificates()
+	pods, err := s.StaticPods()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(hashes) != 4 {
-		t.Fatalf("the node has %d static pods, want 4", len(hashes))
+	if len(pods) != 4 {
+		t.Fatalf("the node has %d static pods, want 4", len(pods))
+	}
+	hashes := map[string]string{}
+	for component, p := range pods {
+		hashes[component] = p.Annotations[manifests.CertificatesAnnotation]
 	}
 	return hashes
 }

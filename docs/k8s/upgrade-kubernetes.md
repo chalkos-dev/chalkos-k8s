@@ -128,15 +128,28 @@ the config already and continues with the first that does not.
 ### Walk the control planes by hand
 
 `--until deliver` delivers the config on trial to the first node that does not run it yet and
-leaves the trial open. `chalkctl config confirm` confirms it once its static pods run the new
-images, and the same `--until deliver` command then goes on with the next node:
+leaves the trial open. Repeat `chalkctl status cp1` until it shows both `control-plane pods current`
+and `control plane: current`: cp1's static pods then run the new images, flags and files. Only then
+confirm the trial with `chalkctl config confirm`. The same `--until deliver` command goes on with
+the next node:
 
 ```sh
 chalkctl config apply --cluster lab --secrets=lab.json --until deliver
-kubectl get pods -n kube-system -o wide
+chalkctl k8s etcd-restart-lock --cluster lab --secrets=lab.json
+chalkctl status cp1
 chalkctl config confirm cp1 --secrets=lab.json
+chalkctl k8s etcd-restart-unlock --cluster lab --secrets=lab.json --holder cp1 --lease ID
 chalkctl config apply --cluster lab --secrets=lab.json --until deliver
 ```
+
+`config confirm` does not release [etcd's restart reservation](#keep-etcds-quorum), which the
+delivery took on a cluster of three or more control planes. So `etcd-restart-unlock` does. Replace
+`ID` with the lease that `etcd-restart-lock` shows right after the delivery. The next delivery
+is refused until you unlock. If cp1 reserved again meanwhile or is renewing its certificates, the
+unlock is refused, because its etcd member may still restart.
+
+Do not use `--no-confirm` instead of `--until deliver` here. That run waits for etcd's health while
+its own reservation counts as unhealthy, and the trial expires.
 
 `chalkctl config rollback cp1` rolls an open trial back.
 
@@ -212,10 +225,10 @@ timeout of a minute; then the run stops. `chalkctl k8s etcd-members` shows which
 unhealthy. Bring it back, then run the same command again. A control plane that is still joining
 holds the check with `etcd member cp3 is a learner yet; it joins first`.
 
-A control plane that renews its certificates restarts its etcd member, and so does a reboot. Each
-takes etcd's restart reservation first, so these two never restart two members at once. A delivery
-that restarts etcd does not take it. The check counts the member of the node that holds the
-reservation as unhealthy and names it:
+A control plane that renews its certificates restarts its etcd member, and so does a reboot. A
+delivery may restart it too. Each takes etcd's restart reservation first, so no two of them restart
+two members at once. The check counts the member of the node that holds the reservation as unhealthy
+and names it:
 `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; cp2: it holds
 etcd's restart reservation`. A renewal holds the reservation until its member is a healthy voter
 and serves the renewed certificate, five minutes at most. A rebooting control plane holds it until
@@ -326,7 +339,8 @@ versions: API server 1.37.3, kubelet 1.37.3, control-plane pods current
 
 - `without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs`: another control
   plane is down or unhealthy. `chalkctl k8s etcd-members` shows which one.
-- `...; cp2: it holds etcd's restart reservation`: cp2 renews its certificates or reboots.
+- `...; cp2: it holds etcd's restart reservation`: cp2 renews its certificates, reboots
+  or gets a config.
   `chalkctl k8s etcd-restart-lock` shows how long it holds the reservation. Run the command again
   once no one holds it.
 - `etcd loses its quorum while cp1 reboots, and the cluster's API is down meanwhile`: the cluster

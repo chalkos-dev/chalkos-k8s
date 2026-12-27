@@ -636,9 +636,13 @@ func (cli *Client) ReleaseLease(ctx context.Context, key, value string, lease in
 	return resp.Responses[0].GetResponseTxn().Succeeded, nil
 }
 
+// ErrMarked is Unreserve's error if the holder has a mark on another lease than the reservation.
+var ErrMarked = errors.New("the holder of the reservation has a mark on another lease")
+
 // Unreserve deletes the reservation at key if value holds it, and also requires that it is on lease
-// unless lease is 0. It deletes mark too, unless that is "", if value is there. It returns whether
-// it deleted the reservation and, if not, the holder at key, or "" if there is none.
+// unless lease is 0. It deletes mark too, unless that is "", if value is there. With a lease, it
+// deletes nothing and returns ErrMarked if value's mark is on another lease. It returns whether it
+// deleted the reservation and, if not, the holder at key, or "" if there is none.
 func (cli *Client) Unreserve(ctx context.Context, key, value string, lease int64, mark string) (bool, string, error) {
 	cmps := []clientv3.Cmp{clientv3.Compare(clientv3.Value(key), "=", value)}
 	if lease != 0 {
@@ -648,11 +652,21 @@ func (cli *Client) Unreserve(ctx context.Context, key, value string, lease int64
 	if mark != "" {
 		ops = append(ops, clientv3.OpTxn([]clientv3.Cmp{clientv3.Compare(clientv3.Value(mark), "=", value)}, []clientv3.Op{clientv3.OpDelete(mark)}, nil))
 	}
+	respectMark := lease != 0 && mark != ""
+	if respectMark {
+		ops = []clientv3.Op{clientv3.OpTxn([]clientv3.Cmp{
+			clientv3.Compare(clientv3.Value(mark), "=", value),
+			clientv3.Compare(clientv3.LeaseValue(mark), "!=", clientv3.LeaseID(lease)),
+		}, nil, ops)}
+	}
 	resp, err := cli.Txn(ctx).If(cmps...).Then(ops...).Else(clientv3.OpGet(key)).Commit()
 	if err != nil {
 		return false, "", err
 	}
 	if resp.Succeeded {
+		if respectMark && resp.Responses[0].GetResponseTxn().Succeeded {
+			return false, value, ErrMarked
+		}
 		return true, value, nil
 	}
 	if kvs := resp.Responses[0].GetResponseRange().Kvs; len(kvs) > 0 {
