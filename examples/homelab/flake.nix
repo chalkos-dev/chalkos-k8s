@@ -3,7 +3,7 @@
 
   # chalkos-k8s pins the chalkos release whose tools and lib build the images. It also pins
   # chalkos-router, whose module builds the router's image.
-  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.16.0"; # x-release-please-version
+  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.17.0"; # x-release-please-version
 
   outputs =
     { self, chalkos-k8s, ... }:

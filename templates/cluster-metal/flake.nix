@@ -2,7 +2,7 @@
   description = "A chalkos-k8s cluster of three control planes on real machines";
 
   # chalkos-k8s also pins the version of chalkos whose tools and lib are used here.
-  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.16.0"; # x-release-please-version
+  inputs.chalkos-k8s.url = "github:chalkos-dev/chalkos-k8s/v0.17.0"; # x-release-please-version
 
   outputs =
     { self, chalkos-k8s, ... }:
