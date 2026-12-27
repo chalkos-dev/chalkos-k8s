@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.17.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.16.0...v0.17.0) (2026-12-27)
+
+
+### ⚠ BREAKING CHANGES
+
+* **k8s:** extraArgs of the Cluster document refuses flags that v0.16.0 accepted. Remove them from the document before the upgrade: a node refuses a config or an image while one is set. For etcd these are name, data-dir, initial-cluster, initial-cluster-state, initial-advertise-peer-urls, advertise-client-urls, listen-client-urls, listen-peer-urls, cert-file, key-file, client-cert-auth, trusted-ca-file, peer-cert-file, peer-key-file, peer-client-cert-auth, peer-trusted-ca-file, config-file, listen-client-http-urls and wal-dir. Do not just remove data-dir or wal-dir if it points below /var/lib/etcd, because etcd then starts without its data. Reinstall that control plane instead. For kube-controller-manager they are kubeconfig, authentication-kubeconfig, authorization-kubeconfig, client-ca-file, requestheader-client-ca-file, root-ca-file, service-account-private-key-file, use-service-account-credentials and master. For kube-scheduler they are kubeconfig, authentication-kubeconfig, authorization-kubeconfig and master.
+
+### Features
+
+* **k8s:** make kube-proxy optional ([#191](https://github.com/chalkos-dev/chalkos-k8s/issues/191)) ([aa6ab7b](https://github.com/chalkos-dev/chalkos-k8s/commit/aa6ab7b534db797a7dcaf1c6abd55b82b3a174ce))
+* **k8s:** recover etcd from the last control plane ([#225](https://github.com/chalkos-dev/chalkos-k8s/issues/225)) ([00ab3fe](https://github.com/chalkos-dev/chalkos-k8s/commit/00ab3fe282d7cdfa58bc72b0490746957d69cf82))
+* **k8s:** reserve etcd's restart for a delivery ([#218](https://github.com/chalkos-dev/chalkos-k8s/issues/218)) ([bfdb7c7](https://github.com/chalkos-dev/chalkos-k8s/commit/bfdb7c7b26dec88479c61b4865e9473ec212055a))
+* **k8s:** sandbox the agent, the VIP election and the preparation units ([#203](https://github.com/chalkos-dev/chalkos-k8s/issues/203)) ([8aa9e2f](https://github.com/chalkos-dev/chalkos-k8s/commit/8aa9e2f3feb57eeb44280223a261797e858355a6))
+* **k8s:** wait for the cluster's own CNI after a reboot ([#210](https://github.com/chalkos-dev/chalkos-k8s/issues/210)) ([51ed2fd](https://github.com/chalkos-dev/chalkos-k8s/commit/51ed2fd2caaca465abc2282656dd85d5a4274bfe))
+* **k8s:** wait for the cluster's own CNI after a restart of the node ([51ed2fd](https://github.com/chalkos-dev/chalkos-k8s/commit/51ed2fd2caaca465abc2282656dd85d5a4274bfe))
+
+
+### Bug Fixes
+
+* **agent:** do not count a node uncordoned by hand as cordoned ([#219](https://github.com/chalkos-dev/chalkos-k8s/issues/219)) ([6abd491](https://github.com/chalkos-dev/chalkos-k8s/commit/6abd4917d05a555400646cfa95053837eabce99f))
+* **agent:** do not count a status from before the node's boot ([#222](https://github.com/chalkos-dev/chalkos-k8s/issues/222)) ([b0579c3](https://github.com/chalkos-dev/chalkos-k8s/commit/b0579c3b4dee1f3bebe65bed10a75f1f2e60fc70))
+* **agent:** resume a bootstrap that failed after its marker ([#205](https://github.com/chalkos-dev/chalkos-k8s/issues/205)) ([fee7373](https://github.com/chalkos-dev/chalkos-k8s/commit/fee73730f4affb3b59a84de5aa5a75833416be75))
+* **agent:** stop saying that a failed drain leaves the node cordoned ([#193](https://github.com/chalkos-dev/chalkos-k8s/issues/193)) ([95d140e](https://github.com/chalkos-dev/chalkos-k8s/commit/95d140e1894a0777ce9d44fa0fcf542718a64d55))
+* **agent:** wait for etcd's new pod before the next control plane ([#188](https://github.com/chalkos-dev/chalkos-k8s/issues/188)) ([2588efa](https://github.com/chalkos-dev/chalkos-k8s/commit/2588efaaf216cbe151823a684ec59e53bc4523e0))
+* **k8s:** build images without flannel ([#190](https://github.com/chalkos-dev/chalkos-k8s/issues/190)) ([7b73d96](https://github.com/chalkos-dev/chalkos-k8s/commit/7b73d967080386513ccfeb818061fa28f93ae1a5))
+* **k8s:** find the boot of a node without a cluster healthy ([#197](https://github.com/chalkos-dev/chalkos-k8s/issues/197)) ([01e00a5](https://github.com/chalkos-dev/chalkos-k8s/commit/01e00a56f72f3c5592321da6cd5ef1d0540013aa))
+* **k8s:** keep valid control-plane certificates on a delivery ([#206](https://github.com/chalkos-dev/chalkos-k8s/issues/206)) ([f6bfa7c](https://github.com/chalkos-dev/chalkos-k8s/commit/f6bfa7c8b4f40661ce801517a6a55d1a5b708e82))
+* **k8s:** load changed Addon documents on a reload ([#196](https://github.com/chalkos-dev/chalkos-k8s/issues/196)) ([b42591c](https://github.com/chalkos-dev/chalkos-k8s/commit/b42591c6c661a14b2165b0db36e93ee7fb282414))
+* **k8s:** protect the identity and trust flags of etcd, the controller-manager and the scheduler ([#201](https://github.com/chalkos-dev/chalkos-k8s/issues/201)) ([f02a090](https://github.com/chalkos-dev/chalkos-k8s/commit/f02a090ce5ff46b9df095ffbe5090781fe9c2ad1))
+* **k8s:** refuse a CNI DaemonSet without its namespace ([#215](https://github.com/chalkos-dev/chalkos-k8s/issues/215)) ([8b8b77e](https://github.com/chalkos-dev/chalkos-k8s/commit/8b8b77e9df239323793daf0e94d80c692d771a1e))
+* **k8s:** remove a node that never registered ([#199](https://github.com/chalkos-dev/chalkos-k8s/issues/199)) ([9b033b5](https://github.com/chalkos-dev/chalkos-k8s/commit/9b033b57c4bbf7de4438c75610e87ed7c6599c9e))
+* **k8s:** resume node removal after a completed etcd leave ([#187](https://github.com/chalkos-dev/chalkos-k8s/issues/187)) ([1daba30](https://github.com/chalkos-dev/chalkos-k8s/commit/1daba30218c0620dc0f82918e80c59bbb8274cca))
+* **k8s:** upgrade a node that is still cordoned first ([#209](https://github.com/chalkos-dev/chalkos-k8s/issues/209)) ([b131684](https://github.com/chalkos-dev/chalkos-k8s/commit/b1316847f29eff3688942cad62ad0b70591aebd9))
+* **registry:** list digest-only repositories and report a stopped registry ([#200](https://github.com/chalkos-dev/chalkos-k8s/issues/200)) ([6b26121](https://github.com/chalkos-dev/chalkos-k8s/commit/6b26121bde1d98ee3824a3b8ce0071cb2fa9fa7d))
+* **registry:** present the node's certificate to a Registry that asks for it ([#194](https://github.com/chalkos-dev/chalkos-k8s/issues/194)) ([72fed9c](https://github.com/chalkos-dev/chalkos-k8s/commit/72fed9cbc5ae6e1c4bdf7f74bc9b7a3b35628544)), closes [#182](https://github.com/chalkos-dev/chalkos-k8s/issues/182)
+* **rotation:** replace the pods of an interrupted restart before reporting success ([#204](https://github.com/chalkos-dev/chalkos-k8s/issues/204)) ([e7d78bb](https://github.com/chalkos-dev/chalkos-k8s/commit/e7d78bb77aa815b3698ec3f2ed922a1bc5b4fda1))
+* **vip:** release the VIPs on removal and end the stand-down of a called-off reboot ([#202](https://github.com/chalkos-dev/chalkos-k8s/issues/202)) ([4097ccc](https://github.com/chalkos-dev/chalkos-k8s/commit/4097ccc4cec1415f4135a7c0f1f7517e5c9d2065))
+
+
+### Dependencies
+
+* update chalkos to v0.41.0 ([#216](https://github.com/chalkos-dev/chalkos-k8s/issues/216)) ([8dd2a17](https://github.com/chalkos-dev/chalkos-k8s/commit/8dd2a17e93a857f963dc40c4b08cc61b7080c53e))
+* update chalkos to v0.42.0 ([#223](https://github.com/chalkos-dev/chalkos-k8s/issues/223)) ([fe90c1c](https://github.com/chalkos-dev/chalkos-k8s/commit/fe90c1c2d00b41d944ff44eb54b51d2feab1321c))
+* update chalkos-router to v0.18.2 ([#220](https://github.com/chalkos-dev/chalkos-k8s/issues/220)) ([c3187a3](https://github.com/chalkos-dev/chalkos-k8s/commit/c3187a3cbd67c850f071705123399205fa92f1ce))
+* update chalkos-router to v0.18.3 ([#224](https://github.com/chalkos-dev/chalkos-k8s/issues/224)) ([6a74f62](https://github.com/chalkos-dev/chalkos-k8s/commit/6a74f62d155dca6d732759cd50bab2ab1a772871))
+
 ## [0.16.0](https://github.com/chalkos-dev/chalkos-k8s/compare/v0.15.2...v0.16.0) (2026-12-24)
 
 
