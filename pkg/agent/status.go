@@ -171,7 +171,9 @@ func (k *side) status(ctx context.Context) (*Status, error) {
 		return st, nil
 	}
 	st.NodeReady, st.NodeReadyReason, st.NodeReadyMessage = nodeReady(node)
-	_, st.UpgradeCordoned = node.Annotations[upgradeCordon]
+	// kubectl uncordon keeps the mark, so the mark alone does not mean that the node is cordoned.
+	_, marked := node.Annotations[upgradeCordon]
+	st.UpgradeCordoned = marked && node.Spec.Unschedulable
 	if pods, err := k.hooks.Pods(ctx, node.Name); err != nil {
 		st.PodsError = err.Error()
 	} else {

@@ -21,7 +21,8 @@ type Facts struct {
 	// NodeReady is the status of the Node's Ready condition (True, False or Unknown), or the reason
 	// it could not be read. It is empty before the node joined.
 	NodeReady string `json:"nodeReady"`
-	// UpgradeCordoned is set while a run holds the node: a run cordoned it and has not uncordoned it.
+	// UpgradeCordoned is set while a run holds the node: a run cordoned it, and neither a run nor
+	// kubectl uncordon has made it schedulable again.
 	UpgradeCordoned bool `json:"upgradeCordoned,omitempty"`
 	// Versions are the Kubernetes releases the node runs.
 	Versions Versions `json:"versions"`
